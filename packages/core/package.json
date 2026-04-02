@@ -5,7 +5,10 @@
   "description": "The core 3D engine of Cerebro3D-SDK based on Three.js",
   "main": "src/index.ts",
   "module": "src/index.ts",
+  "types": "src/index.ts",
   "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

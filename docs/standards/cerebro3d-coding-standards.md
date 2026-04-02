@@ -6,7 +6,7 @@
 
 本文档关注的是“代码怎么写”，与以下文档配套使用：
 
-- [cerebro3d-task-plan.md](./cerebro3d-task-plan.md)：定义做什么
+- [../cerebro3d-task-plan.md](../cerebro3d-task-plan.md)：定义做什么
 - [cerebro3d-sdk-development-guidelines.md](./cerebro3d-sdk-development-guidelines.md)：定义怎么设计
 - [cerebro3d-directory-template-guidelines.md](./cerebro3d-directory-template-guidelines.md)：定义目录怎么分层、文件应该如何建骨架
 - [cerebro3d-error-diagnostics-guidelines.md](./cerebro3d-error-diagnostics-guidelines.md)：定义怎么处理错误与诊断

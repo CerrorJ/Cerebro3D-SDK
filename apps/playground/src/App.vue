@@ -19,23 +19,20 @@ const fileName = ref(''); // 当前加载的文件名
 
 // 2. 生命周期管理
 onMounted(() => {
-  // 初始化引擎实例
-  const engine = new CerebroEngine('webgl-container', {
-    // 这里的路径对应的是 apps/playground/public/draco/gltf/
-    dracoPath: '/draco/gltf/' 
-  });
-  
-  // 启动引擎渲染循环
-  engine.init();
-  engineRef.value = engine;
+  void (async () => {
+    const engine = await CerebroEngine.create('webgl-container', {
+      dracoPath: '/draco/gltf/' 
+    });
 
-  console.log('[App] Cerebro3D Playground initialized.');
+    engineRef.value = engine;
+    console.log('[App] Cerebro3D Playground initialized.');
+  })();
 });
 
 onBeforeUnmount(() => {
   // 组件销毁时必须严格执行引擎的清理管道，防止内存泄漏
   if (engineRef.value) {
-    engineRef.value.dispose();
+    void engineRef.value.dispose();
   }
 });
 

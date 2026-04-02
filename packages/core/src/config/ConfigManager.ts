@@ -1,0 +1,70 @@
+import { DEFAULT_ENGINE_CONFIG } from './defaults'
+import type {
+  CameraConfig,
+  ControlsConfig,
+  DiagnosticsConfig,
+  EngineConfig,
+  EngineOptions,
+  RendererConfig,
+} from './types'
+
+export class ConfigManager {
+  private readonly resolvedConfig: EngineConfig
+
+  constructor(options: EngineOptions = {}) {
+    this.resolvedConfig = deepFreeze({
+      dracoPath: options.dracoPath ?? DEFAULT_ENGINE_CONFIG.dracoPath,
+      renderer: this.mergeSection(DEFAULT_ENGINE_CONFIG.renderer, options.renderer),
+      camera: this.mergeSection(DEFAULT_ENGINE_CONFIG.camera, options.camera),
+      controls: this.mergeSection(DEFAULT_ENGINE_CONFIG.controls, options.controls),
+      diagnostics: this.mergeSection(
+        DEFAULT_ENGINE_CONFIG.diagnostics,
+        options.diagnostics
+      ),
+    })
+  }
+
+  public get config(): Readonly<EngineConfig> {
+    return this.resolvedConfig
+  }
+
+  public get renderer(): Readonly<RendererConfig> {
+    return this.resolvedConfig.renderer
+  }
+
+  public get camera(): Readonly<CameraConfig> {
+    return this.resolvedConfig.camera
+  }
+
+  public get controls(): Readonly<ControlsConfig> {
+    return this.resolvedConfig.controls
+  }
+
+  public get diagnostics(): Readonly<DiagnosticsConfig> {
+    return this.resolvedConfig.diagnostics
+  }
+
+  private mergeSection<T extends object>(
+    defaults: T,
+    overrides?: Partial<T>
+  ): T {
+    if (!overrides) {
+      return { ...defaults }
+    }
+
+    return {
+      ...defaults,
+      ...overrides,
+    }
+  }
+}
+
+function deepFreeze<T extends object>(value: T): T {
+  Object.values(value).forEach((entry) => {
+    if (entry && typeof entry === 'object') {
+      deepFreeze(entry as object)
+    }
+  })
+
+  return Object.freeze(value)
+}

@@ -6,7 +6,7 @@
 
 本文档关注的是“文件应该放在哪里、应该长什么样”，与以下文档配套使用：
 
-- [cerebro3d-task-plan.md](./cerebro3d-task-plan.md)
+- [../cerebro3d-task-plan.md](../cerebro3d-task-plan.md)
 - [cerebro3d-sdk-development-guidelines.md](./cerebro3d-sdk-development-guidelines.md)
 - [cerebro3d-coding-standards.md](./cerebro3d-coding-standards.md)
 - [cerebro3d-error-diagnostics-guidelines.md](./cerebro3d-error-diagnostics-guidelines.md)

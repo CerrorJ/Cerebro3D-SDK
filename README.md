@@ -91,13 +91,19 @@ pnpm build:all
 
 如果你是第一次进入这个仓库，推荐按下面顺序阅读：
 
+- [docs/README.md](./docs/README.md)
+
 1. [docs/cerebro3d-task-plan.md](./docs/cerebro3d-task-plan.md)
 2. [docs/cerebro3d-architecture-v2.md](./docs/cerebro3d-architecture-v2.md)
-3. [docs/cerebro3d-sdk-development-guidelines.md](./docs/cerebro3d-sdk-development-guidelines.md)
-4. [docs/cerebro3d-coding-standards.md](./docs/cerebro3d-coding-standards.md)
-5. [docs/cerebro3d-directory-template-guidelines.md](./docs/cerebro3d-directory-template-guidelines.md)
-6. [docs/cerebro3d-error-diagnostics-guidelines.md](./docs/cerebro3d-error-diagnostics-guidelines.md)
+3. [docs/standards/cerebro3d-sdk-development-guidelines.md](./docs/standards/cerebro3d-sdk-development-guidelines.md)
+4. [docs/standards/cerebro3d-coding-standards.md](./docs/standards/cerebro3d-coding-standards.md)
+5. [docs/standards/cerebro3d-directory-template-guidelines.md](./docs/standards/cerebro3d-directory-template-guidelines.md)
+6. [docs/standards/cerebro3d-error-diagnostics-guidelines.md](./docs/standards/cerebro3d-error-diagnostics-guidelines.md)
 7. [docs/cerebro3d-phase-a-scaffold-checklist.md](./docs/cerebro3d-phase-a-scaffold-checklist.md)
+
+规范目录导航：
+
+- [docs/standards/README.md](./docs/standards/README.md)
 
 补充参考：
 

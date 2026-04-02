@@ -12,10 +12,10 @@
 本文档默认配合以下文档一起使用：
 
 - [cerebro3d-task-plan.md](./cerebro3d-task-plan.md)
-- [cerebro3d-directory-template-guidelines.md](./cerebro3d-directory-template-guidelines.md)
-- [cerebro3d-sdk-development-guidelines.md](./cerebro3d-sdk-development-guidelines.md)
-- [cerebro3d-coding-standards.md](./cerebro3d-coding-standards.md)
-- [cerebro3d-error-diagnostics-guidelines.md](./cerebro3d-error-diagnostics-guidelines.md)
+- [standards/cerebro3d-directory-template-guidelines.md](./standards/cerebro3d-directory-template-guidelines.md)
+- [standards/cerebro3d-sdk-development-guidelines.md](./standards/cerebro3d-sdk-development-guidelines.md)
+- [standards/cerebro3d-coding-standards.md](./standards/cerebro3d-coding-standards.md)
+- [standards/cerebro3d-error-diagnostics-guidelines.md](./standards/cerebro3d-error-diagnostics-guidelines.md)
 
 ## 2. 阶段 A 目标复述
 
