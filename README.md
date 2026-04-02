@@ -1,5 +1,7 @@
 # Cerebro3D-SDK
 
+语言 / Language: 简体中文 | [English](./README.en.md)
+
 `Cerebro3D-SDK` 是一个面向业务研发团队的工业级 3D SDK 仓库，目标是把当前基于 Three.js 的模型浏览能力，逐步演进为一个接入简单、API 稳定、内部可演进、可灰度、可降级、可观测、可诊断的统一 3D 能力底座。
 
 当前项目以 monorepo 形式组织，包含 SDK 核心包与 playground，用于承载核心能力开发、架构演进和接入验证。
@@ -46,7 +48,7 @@
 
 - [packages/core/src/index.ts](./packages/core/src/index.ts)
 - [packages/core/src/managers](./packages/core/src/managers)
-- [packages/core/src/utils/EventBus.ts](./packages/core/src/utils/EventBus.ts)
+- [packages/core/src/events/EventBus.ts](./packages/core/src/events/EventBus.ts)
 
 ## 快速开始
 
@@ -91,24 +93,26 @@ pnpm build:all
 
 如果你是第一次进入这个仓库，推荐按下面顺序阅读：
 
-- [docs/README.md](./docs/README.md)
+- [中文文档导航](./docs/zh/README.md)
+- [English Docs Navigation](./docs/en/README.md)
 
-1. [docs/cerebro3d-task-plan.md](./docs/cerebro3d-task-plan.md)
-2. [docs/cerebro3d-architecture-v2.md](./docs/cerebro3d-architecture-v2.md)
-3. [docs/standards/cerebro3d-sdk-development-guidelines.md](./docs/standards/cerebro3d-sdk-development-guidelines.md)
-4. [docs/standards/cerebro3d-coding-standards.md](./docs/standards/cerebro3d-coding-standards.md)
-5. [docs/standards/cerebro3d-directory-template-guidelines.md](./docs/standards/cerebro3d-directory-template-guidelines.md)
-6. [docs/standards/cerebro3d-error-diagnostics-guidelines.md](./docs/standards/cerebro3d-error-diagnostics-guidelines.md)
-7. [docs/cerebro3d-phase-a-scaffold-checklist.md](./docs/cerebro3d-phase-a-scaffold-checklist.md)
+1. [docs/zh/cerebro3d-task-plan.md](./docs/zh/cerebro3d-task-plan.md)
+2. [docs/zh/cerebro3d-architecture-v2.md](./docs/zh/cerebro3d-architecture-v2.md)
+3. [docs/zh/standards/cerebro3d-sdk-development-guidelines.md](./docs/zh/standards/cerebro3d-sdk-development-guidelines.md)
+4. [docs/zh/standards/cerebro3d-coding-standards.md](./docs/zh/standards/cerebro3d-coding-standards.md)
+5. [docs/zh/standards/cerebro3d-directory-template-guidelines.md](./docs/zh/standards/cerebro3d-directory-template-guidelines.md)
+6. [docs/zh/standards/cerebro3d-error-diagnostics-guidelines.md](./docs/zh/standards/cerebro3d-error-diagnostics-guidelines.md)
+7. [docs/zh/cerebro3d-phase-a-scaffold-checklist.md](./docs/zh/cerebro3d-phase-a-scaffold-checklist.md)
 
 规范目录导航：
 
-- [docs/standards/README.md](./docs/standards/README.md)
+- [docs/zh/standards/README.md](./docs/zh/standards/README.md)
+- [docs/en/standards/README.md](./docs/en/standards/README.md)
 
 补充参考：
 
-- [docs/threejs-capability-roadmap.md](./docs/threejs-capability-roadmap.md)
-- [docs/threejs-full-capability-checklist.md](./docs/threejs-full-capability-checklist.md)
+- [docs/zh/threejs-capability-roadmap.md](./docs/zh/threejs-capability-roadmap.md)
+- [docs/zh/threejs-full-capability-checklist.md](./docs/zh/threejs-full-capability-checklist.md)
 
 ## 设计原则
 
@@ -137,7 +141,7 @@ pnpm build:all
 
 具体文件级落地清单见：
 
-- [docs/cerebro3d-phase-a-scaffold-checklist.md](./docs/cerebro3d-phase-a-scaffold-checklist.md)
+- [docs/zh/cerebro3d-phase-a-scaffold-checklist.md](./docs/zh/cerebro3d-phase-a-scaffold-checklist.md)
 
 ## 开发建议
 
