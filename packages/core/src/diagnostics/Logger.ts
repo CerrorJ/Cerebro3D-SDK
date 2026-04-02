@@ -8,10 +8,15 @@ const LOG_LEVEL_PRIORITY: Record<LogLevel, number> = {
   fatal: 50,
 }
 
+/**
+ * 诊断日志输出适配器。
+ * 目前直接桥接到控制台，后续也可以替换为平台日志通道。
+ */
 export class Logger {
   constructor(private readonly level: LogLevel) {}
 
   public log(record: DiagnosticRecord): void {
+    // 先做级别裁剪，避免低优先级日志进入控制台污染排查视野。
     if (LOG_LEVEL_PRIORITY[record.level] < LOG_LEVEL_PRIORITY[this.level]) {
       return
     }

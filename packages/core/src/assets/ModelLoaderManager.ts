@@ -9,16 +9,21 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
-import { ConfigManager } from '../config/ConfigManager'
+import type {
+  ModelLoadRequestContext,
+  SupportedModelExtension,
+} from './types'
+import type { EngineContext } from '../core/EngineContext'
 import {
   CerebroError,
   createCerebroErrorFromPayload,
   normalizeToCerebroErrorPayload,
 } from '../diagnostics/CerebroError'
 import { ASSET_ERROR_CODES } from '../diagnostics/error-codes'
-import type { DiagnosticsManager } from '../diagnostics/DiagnosticsManager'
-import { EventBus } from '../events/EventBus'
 
+/**
+ * 负责根据扩展名选择对应加载器，并统一模型加载诊断语义。
+ */
 export class ModelLoaderManager {
   private readonly manager = new LoadingManager()
 
@@ -27,18 +32,14 @@ export class ModelLoaderManager {
   private objLoader: OBJLoader | null = null
   private stlLoader: STLLoader | null = null
 
-  constructor(
-    private readonly configManager: ConfigManager,
-    private readonly eventBus: EventBus,
-    private readonly diagnosticsManager: DiagnosticsManager
-  ) {
+  constructor(private readonly context: EngineContext) {
     this.manager.onStart = (url, itemsLoaded, itemsTotal) => {
-      this.eventBus.emit('modelLoadStart', { url, itemsLoaded, itemsTotal })
+      this.context.eventBus.emit('modelLoadStart', { url, itemsLoaded, itemsTotal })
     }
 
     this.manager.onProgress = (url, itemsLoaded, itemsTotal) => {
       const progress = (itemsLoaded / itemsTotal) * 100
-      this.eventBus.emit('modelLoadProgress', {
+      this.context.eventBus.emit('modelLoadProgress', {
         url,
         itemsLoaded,
         itemsTotal,
@@ -47,19 +48,23 @@ export class ModelLoaderManager {
     }
 
     this.manager.onError = (url) => {
-      this.eventBus.emit('modelLoadError', { url })
-      this.diagnosticsManager.recordError({
-        code: ASSET_ERROR_CODES.LOAD_FAILED,
-        level: 'error',
-        message: `Failed to load resource: ${url}`,
+      this.context.diagnosticsManager.recordEvent({
+        level: 'warn',
         module: 'ModelLoaderManager',
+        event: 'resourceLoadError',
+        message: 'Underlying loader reported a resource error.',
         phase: 'runtime',
-        action: 'loadResource',
-        context: { url },
+        context: {
+          url,
+        },
       })
     }
   }
 
+  /**
+   * 从远程地址加载模型。
+   * 如果未显式传入扩展名，会尝试根据 URL 后缀推断。
+   */
   public async loadFromURL(url: string, extension?: string): Promise<Object3D> {
     const ext = extension ?? url.split('.').pop()?.toLowerCase()
 
@@ -73,7 +78,7 @@ export class ModelLoaderManager {
         action: 'loadFromURL',
         context: { url },
       })
-      this.diagnosticsManager.recordError(error.payload)
+      this.context.diagnosticsManager.recordError(error.payload)
       throw error
     }
 
@@ -83,6 +88,9 @@ export class ModelLoaderManager {
     })
   }
 
+  /**
+   * 从业务侧提供的本地文件加载模型。
+   */
   public async loadFromFile(file: File): Promise<Object3D> {
     const extension = file.name.split('.').pop()?.toLowerCase()
     if (!extension) {
@@ -95,7 +103,7 @@ export class ModelLoaderManager {
         action: 'loadFromFile',
         context: { fileName: file.name },
       })
-      this.diagnosticsManager.recordError(error.payload)
+      this.context.diagnosticsManager.recordError(error.payload)
       throw error
     }
 
@@ -107,10 +115,14 @@ export class ModelLoaderManager {
         extension,
       })
     } finally {
+      // 本地文件通过 blob URL 进入 three loader，加载结束后必须主动释放避免长期滞留。
       URL.revokeObjectURL(blobUrl)
     }
   }
 
+  /**
+   * 释放内部缓存的各类 loader 实例引用。
+   */
   public dispose(): void {
     this.gltfLoader = null
     this.fbxLoader = null
@@ -122,7 +134,7 @@ export class ModelLoaderManager {
     if (!this.gltfLoader) {
       this.gltfLoader = new GLTFLoader(this.manager)
       const dracoLoader = new DRACOLoader()
-      dracoLoader.setDecoderPath(this.configManager.config.dracoPath)
+      dracoLoader.setDecoderPath(this.context.configManager.dracoPath)
       this.gltfLoader.setDRACOLoader(dracoLoader)
     }
 
@@ -156,29 +168,60 @@ export class ModelLoaderManager {
   private async loadModel(
     url: string,
     extension: string,
-    context: Record<string, unknown>
+    context: ModelLoadRequestContext
   ): Promise<Object3D> {
+    this.context.diagnosticsManager.trackResourceLoadStart(url)
+    this.context.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'ModelLoaderManager',
+      event: 'modelLoadStart',
+      message: 'Model load request started.',
+      phase: 'runtime',
+      context,
+    })
+
     try {
-      return await this.loadByExtension(url, extension)
+      const model = await this.loadByExtension(url, extension)
+      this.context.diagnosticsManager.trackResourceLoadSuccess(url)
+      this.context.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'ModelLoaderManager',
+        event: 'modelLoadSuccess',
+        message: 'Model resource loaded successfully.',
+        phase: 'runtime',
+        context,
+      })
+      return model
     } catch (error) {
+      // three loader 的底层异常类型并不稳定，这里统一折叠为“加载失败”或“解析失败”两条业务语义。
+      const isLoadFailure = this.isLoadFailure(error)
       const normalizedError = normalizeToCerebroErrorPayload(error, {
-        code: ASSET_ERROR_CODES.PARSE_FAILED,
+        code: isLoadFailure
+          ? ASSET_ERROR_CODES.LOAD_FAILED
+          : ASSET_ERROR_CODES.PARSE_FAILED,
         level: 'error',
-        message: `Failed to load model resource: ${extension}`,
+        message: isLoadFailure
+          ? 'Failed to load model resource.'
+          : `Failed to parse model resource: ${extension}`,
         module: 'ModelLoaderManager',
         phase: 'runtime',
-        action: 'loadModel',
+        action: isLoadFailure ? 'loadResource' : 'parseModel',
         context,
       })
 
-      this.diagnosticsManager.recordError(normalizedError)
+      this.context.diagnosticsManager.trackResourceLoadFailure(url, normalizedError.code)
+      this.context.diagnosticsManager.recordError(normalizedError)
+      this.context.eventBus.emit('modelLoadError', {
+        url,
+        error: normalizedError,
+      })
       throw createCerebroErrorFromPayload(normalizedError)
     }
   }
 
   private loadByExtension(url: string, extension: string): Promise<Object3D> {
     return new Promise<Object3D>((resolve, reject) => {
-      switch (extension) {
+      switch (extension as SupportedModelExtension) {
         case 'gltf':
         case 'glb':
           this.getGLTFLoader().load(url, (gltf) => resolve(gltf.scene), undefined, reject)
@@ -217,5 +260,31 @@ export class ModelLoaderManager {
           )
       }
     })
+  }
+
+  private isLoadFailure(error: unknown): boolean {
+    if (error instanceof CerebroError) {
+      return error.payload.code === ASSET_ERROR_CODES.LOAD_FAILED
+    }
+
+    if (typeof ProgressEvent !== 'undefined' && error instanceof ProgressEvent) {
+      return true
+    }
+
+    if (typeof ErrorEvent !== 'undefined' && error instanceof ErrorEvent) {
+      return true
+    }
+
+    if (error instanceof Event) {
+      return error.type === 'error'
+    }
+
+    if (error instanceof Error) {
+      return /failed to fetch|network|load|loading|404|not found|response|status/i.test(
+        error.message
+      )
+    }
+
+    return false
   }
 }

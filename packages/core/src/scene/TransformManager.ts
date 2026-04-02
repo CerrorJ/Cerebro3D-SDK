@@ -1,6 +1,9 @@
 import type { Object3D, Vector3Like } from 'three'
 import type { TransformInput } from './types'
 
+/**
+ * 提供对象变换的便捷封装。
+ */
 export class TransformManager {
   public setPosition(object: Object3D, position: Vector3Like): void {
     object.position.set(position.x, position.y, position.z)

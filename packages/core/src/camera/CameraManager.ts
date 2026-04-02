@@ -1,37 +1,46 @@
 import { PerspectiveCamera } from 'three'
-import type { ConfigManager } from '../config/ConfigManager'
-import { EventBus } from '../events/EventBus'
+import type { EngineContext } from '../core/EngineContext'
 
+/**
+ * 管理默认透视相机及其尺寸同步。
+ */
 export class CameraManager {
-  public readonly instance: PerspectiveCamera
+  private readonly camera: PerspectiveCamera
 
-  constructor(
-    private readonly container: HTMLElement,
-    private readonly configManager: ConfigManager,
-    private readonly eventBus: EventBus
-  ) {
-    const { clientWidth, clientHeight } = this.container
-    const cameraConfig = this.configManager.camera
+  constructor(private readonly context: EngineContext) {
+    const { clientWidth, clientHeight } = this.context.container
+    const cameraConfig = this.context.configManager.camera
 
-    this.instance = new PerspectiveCamera(
+    this.camera = new PerspectiveCamera(
       cameraConfig.fov,
-      clientWidth / clientHeight,
+      this.resolveAspect(clientWidth, clientHeight),
       cameraConfig.near,
       cameraConfig.far
     )
-    this.instance.position.set(...cameraConfig.position)
+    this.camera.position.set(...cameraConfig.position)
+  }
+
+  /**
+   * 当前默认透视相机。
+   */
+  public get activeCamera(): PerspectiveCamera {
+    return this.camera
   }
 
   public init(): void {
-    this.eventBus.on('resize', this.handleResize)
+    this.context.eventBus.on('resize', this.handleResize)
   }
 
   public dispose(): void {
-    this.eventBus.off('resize', this.handleResize)
+    this.context.eventBus.off('resize', this.handleResize)
   }
 
   private handleResize = (width: number, height: number): void => {
-    this.instance.aspect = width / height
-    this.instance.updateProjectionMatrix()
+    this.camera.aspect = this.resolveAspect(width, height)
+    this.camera.updateProjectionMatrix()
+  }
+
+  private resolveAspect(width: number, height: number): number {
+    return width / Math.max(height, 1)
   }
 }

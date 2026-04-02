@@ -1,15 +1,17 @@
 import type { Box3, Object3D, Vector3 } from 'three'
 
-export interface ObjectQueryOptions {
-  name?: string
-}
-
+/**
+ * 对象变换输入。
+ */
 export interface TransformInput {
   position?: [number, number, number]
   rotation?: [number, number, number]
   scale?: [number, number, number]
 }
 
+/**
+ * 场景对象包围信息。
+ */
 export interface SceneBounds {
   box: Box3
   center: Vector3

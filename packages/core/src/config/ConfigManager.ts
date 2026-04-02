@@ -8,6 +8,9 @@ import type {
   RendererConfig,
 } from './types'
 
+/**
+ * 负责合并、冻结并分发引擎配置。
+ */
 export class ConfigManager {
   private readonly resolvedConfig: EngineConfig
 
@@ -24,8 +27,15 @@ export class ConfigManager {
     })
   }
 
+  /**
+   * 合并并冻结后的完整配置。
+   */
   public get config(): Readonly<EngineConfig> {
     return this.resolvedConfig
+  }
+
+  public get dracoPath(): string {
+    return this.resolvedConfig.dracoPath
   }
 
   public get renderer(): Readonly<RendererConfig> {

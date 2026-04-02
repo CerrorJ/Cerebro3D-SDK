@@ -1,20 +1,20 @@
-import { EventBus } from '../events/EventBus'
-import type { ConfigManager } from '../config/ConfigManager'
+import type { EngineContext } from '../core/EngineContext'
 import { RendererManager } from './RendererManager'
 import type { ViewportState } from './types'
 
+/**
+ * 管理画布尺寸与像素比同步。
+ */
 export class ViewportManager {
-  private state: ViewportState
+  private viewportState: ViewportState
 
   constructor(
-    private readonly container: HTMLElement,
-    private readonly configManager: ConfigManager,
+    private readonly context: EngineContext,
     private readonly rendererManager: RendererManager,
-    private readonly eventBus: EventBus
   ) {
-    this.state = {
-      width: container.clientWidth,
-      height: container.clientHeight,
+    this.viewportState = {
+      width: this.context.container.clientWidth,
+      height: this.context.container.clientHeight,
       pixelRatio: 1,
     }
   }
@@ -23,12 +23,18 @@ export class ViewportManager {
     window.addEventListener('resize', this.handleResize)
   }
 
+  /**
+   * 立即同步一次容器尺寸与像素比。
+   */
   public sync(): void {
     this.updateViewport()
   }
 
-  public getState(): ViewportState {
-    return this.state
+  /**
+   * 当前视口状态快照。
+   */
+  public get state(): Readonly<ViewportState> {
+    return { ...this.viewportState }
   }
 
   public dispose(): void {
@@ -40,16 +46,18 @@ export class ViewportManager {
   }
 
   private updateViewport(): void {
-    const width = this.container.clientWidth
-    const height = this.container.clientHeight
-    const pixelRatioSetting = this.configManager.renderer.pixelRatio
+    const width = this.context.container.clientWidth
+    const height = this.context.container.clientHeight
+    const pixelRatioSetting = this.context.configManager.renderer.pixelRatio
     const pixelRatio =
       pixelRatioSetting === 'auto'
+        // 自动模式下限制到 2，避免高 DPI 设备把离屏缓冲区放大得过于激进。
         ? Math.min(window.devicePixelRatio, 2)
         : pixelRatioSetting
 
-    this.state = { width, height, pixelRatio }
+    this.viewportState = { width, height, pixelRatio }
+    this.context.diagnosticsManager.setViewportState(this.viewportState)
     this.rendererManager.resize(width, height, pixelRatio)
-    this.eventBus.emit('resize', width, height)
+    this.context.eventBus.emit('resize', width, height)
   }
 }

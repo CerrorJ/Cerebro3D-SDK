@@ -1,19 +1,49 @@
 import { Logger } from './Logger'
 import type {
+  CapabilitySummary,
   CerebroErrorPayload,
   DiagnosticRecord,
+  DiagnosticsRuntimeState,
   DiagnosticsSnapshot,
+  EnvironmentSummary,
+  RendererDiagnosticsStateInput,
+  ResourceLoadSummary,
+  ViewportDiagnosticsState,
 } from './types'
 
 interface DiagnosticsManagerOptions {
   enabled: boolean
   maxStoredErrors: number
   maxStoredEvents: number
+  sdkVersion: string
 }
 
+/**
+ * 收敛运行期诊断信息，向外提供可序列化的只读快照。
+ */
 export class DiagnosticsManager {
   private readonly errors: CerebroErrorPayload[] = []
   private readonly events: DiagnosticRecord[] = []
+  private backend: DiagnosticsSnapshot['backend'] = 'unknown'
+  private features: string[] = []
+  private capabilities: CapabilitySummary = {
+    webgl2: null,
+    antialias: null,
+    precision: null,
+  }
+  private resources: ResourceLoadSummary = {
+    started: 0,
+    succeeded: 0,
+    failed: 0,
+    lastResourceUrl: null,
+    lastFailureCode: null,
+  }
+  private readonly environment: EnvironmentSummary = this.captureEnvironmentSummary()
+  private runtimeState: DiagnosticsRuntimeState = {
+    engineState: 'idle',
+    rendererInitialized: false,
+    viewport: null,
+  }
 
   constructor(
     private readonly logger: Logger,
@@ -60,12 +90,92 @@ export class DiagnosticsManager {
     })
   }
 
+  public setEngineState(state: DiagnosticsRuntimeState['engineState']): void {
+    this.runtimeState = {
+      ...this.runtimeState,
+      engineState: state,
+    }
+  }
+
+  public setRendererState(input: RendererDiagnosticsStateInput): void {
+    this.backend = input.backend
+    this.features = [...input.features]
+    this.capabilities = { ...input.capabilities }
+    this.runtimeState = {
+      ...this.runtimeState,
+      rendererInitialized: input.initialized,
+    }
+  }
+
+  public setViewportState(state: ViewportDiagnosticsState | null): void {
+    this.runtimeState = {
+      ...this.runtimeState,
+      viewport: state ? { ...state } : null,
+    }
+  }
+
+  public trackResourceLoadStart(resourceUrl: string): void {
+    this.resources = {
+      ...this.resources,
+      started: this.resources.started + 1,
+      lastResourceUrl: resourceUrl,
+    }
+  }
+
+  public trackResourceLoadSuccess(resourceUrl: string): void {
+    this.resources = {
+      ...this.resources,
+      succeeded: this.resources.succeeded + 1,
+      lastResourceUrl: resourceUrl,
+      lastFailureCode: null,
+    }
+  }
+
+  public trackResourceLoadFailure(resourceUrl: string, errorCode: string): void {
+    this.resources = {
+      ...this.resources,
+      failed: this.resources.failed + 1,
+      lastResourceUrl: resourceUrl,
+      lastFailureCode: errorCode,
+    }
+  }
+
+  /**
+   * 获取当前诊断快照。
+   */
   public getSnapshot(): DiagnosticsSnapshot {
+    // 返回副本而不是内部引用，避免外部调用方误改诊断缓冲区中的运行态数据。
     return {
-      backend: 'webgl',
-      features: [],
+      sdkVersion: this.options.sdkVersion,
+      backend: this.backend,
+      features: [...this.features],
+      capabilities: { ...this.capabilities },
+      resources: { ...this.resources },
+      environment: { ...this.environment },
+      runtime: {
+        ...this.runtimeState,
+        viewport: this.runtimeState.viewport
+          ? { ...this.runtimeState.viewport }
+          : null,
+      },
       recentEvents: [...this.events],
       recentErrors: [...this.errors],
+    }
+  }
+
+  private captureEnvironmentSummary(): EnvironmentSummary {
+    if (typeof navigator === 'undefined') {
+      return {
+        language: null,
+        platform: null,
+        userAgent: null,
+      }
+    }
+
+    return {
+      language: navigator.language ?? null,
+      platform: navigator.platform ?? null,
+      userAgent: navigator.userAgent ?? null,
     }
   }
 
@@ -74,6 +184,7 @@ export class DiagnosticsManager {
       return
     }
 
+    // 固定长度缓冲区优先保留最近记录，避免诊断数据在长时间运行后无界增长。
     collection.splice(0, collection.length - maxSize)
   }
 }

@@ -1,5 +1,9 @@
 import type { EngineConfig } from './types'
 
+/**
+ * SDK 默认配置。
+ * 作为所有引擎实例的基础配置，再由业务侧传入项做增量覆盖。
+ */
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   dracoPath: '/draco/gltf/',
   renderer: {

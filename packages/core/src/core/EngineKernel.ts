@@ -1,9 +1,8 @@
-import { ModelLoaderManager } from '../assets/ModelLoaderManager'
-import { CameraFitManager } from '../camera/CameraFitManager'
-import { CameraManager } from '../camera/CameraManager'
+import type { Object3D } from 'three'
 import { ConfigManager } from '../config/ConfigManager'
 import type { EngineOptions } from '../config/types'
-import { ControlsManager } from '../controls/ControlsManager'
+import { createEngineModules, registerEngineLifecycle } from './EngineModules'
+import { SDK_VERSION } from './constants'
 import {
   CerebroError,
   createCerebroErrorFromPayload,
@@ -14,100 +13,50 @@ import { Logger } from '../diagnostics/Logger'
 import { CORE_ERROR_CODES } from '../diagnostics/error-codes'
 import type { DiagnosticsSnapshot } from '../diagnostics/types'
 import { EventBus } from '../events/EventBus'
-import { HelperManager } from '../helpers/HelperManager'
+import type { EventHandler, EventKey } from '../events/event-types'
+import type { EngineEventMap } from '../events/event-map'
 import { LifecycleManager } from '../lifecycle/LifecycleManager'
-import { LightingManager } from '../lighting/LightingManager'
-import { BoundsManager } from '../scene/BoundsManager'
-import { ObjectManager } from '../scene/ObjectManager'
-import { SceneManager } from '../scene/SceneManager'
-import { RenderLoopManager } from '../render/RenderLoopManager'
-import { RendererManager } from '../render/RendererManager'
-import { ViewportManager } from '../render/ViewportManager'
+import { EngineContext } from './EngineContext'
+import type { EngineModules } from './EngineModules'
 import type { EngineContainer, EngineRuntimeState } from './types'
+import type { SupportedModelExtension } from '../assets/types'
+import type { ViewportState } from '../render/types'
+import type { CameraState } from './facades'
 
+/**
+ * 引擎内部内核。
+ * 负责协调配置、模块装配、生命周期和错误兜底。
+ */
 export class EngineKernel {
-  private readonly configManager: ConfigManager
-  private readonly eventBus: EventBus
-  private readonly diagnosticsManager: DiagnosticsManager
+  private readonly context: EngineContext
   private readonly lifecycleManager: LifecycleManager
+  private readonly modules: EngineModules
 
-  private readonly sceneManager: SceneManager
-  private readonly objectManager: ObjectManager
-  private readonly boundsManager: BoundsManager
-
-  private readonly rendererManager: RendererManager
-  private readonly viewportManager: ViewportManager
-  private readonly cameraManager: CameraManager
-  private readonly controlsManager: ControlsManager
-  private readonly cameraFitManager: CameraFitManager
-  private readonly renderLoopManager: RenderLoopManager
-
-  private readonly lightingManager: LightingManager
-  private readonly helperManager: HelperManager
-  private readonly modelLoaderManager: ModelLoaderManager
-
-  private state: EngineRuntimeState = 'idle'
+  private runtimeState: EngineRuntimeState = 'idle'
+  private readonly loadedModels = new Set<Object3D>()
 
   private constructor(private readonly container: HTMLElement, options: EngineOptions) {
-    this.configManager = new ConfigManager(options)
-    this.eventBus = new EventBus()
-    this.diagnosticsManager = new DiagnosticsManager(
-      new Logger(this.configManager.diagnostics.logLevel),
+    const configManager = new ConfigManager(options)
+    const diagnosticsManager = new DiagnosticsManager(
+      new Logger(configManager.diagnostics.logLevel),
       {
-        enabled: this.configManager.diagnostics.enabled,
-        maxStoredErrors: this.configManager.diagnostics.maxStoredErrors,
-        maxStoredEvents: this.configManager.diagnostics.maxStoredEvents,
+        enabled: configManager.diagnostics.enabled,
+        maxStoredErrors: configManager.diagnostics.maxStoredErrors,
+        maxStoredEvents: configManager.diagnostics.maxStoredEvents,
+        sdkVersion: SDK_VERSION,
       }
     )
+    diagnosticsManager.setEngineState(this.runtimeState)
+    const eventBus = new EventBus(diagnosticsManager)
+    this.context = new EngineContext(
+      this.container,
+      configManager,
+      eventBus,
+      diagnosticsManager
+    )
     this.lifecycleManager = new LifecycleManager()
-
-    this.sceneManager = new SceneManager(this.configManager)
-    this.objectManager = new ObjectManager(this.sceneManager)
-    this.boundsManager = new BoundsManager()
-
-    this.rendererManager = new RendererManager(
-      this.container,
-      this.configManager,
-      this.diagnosticsManager
-    )
-    this.viewportManager = new ViewportManager(
-      this.container,
-      this.configManager,
-      this.rendererManager,
-      this.eventBus
-    )
-    this.cameraManager = new CameraManager(
-      this.container,
-      this.configManager,
-      this.eventBus
-    )
-    this.controlsManager = new ControlsManager(
-      this.cameraManager,
-      this.rendererManager,
-      this.configManager,
-      this.eventBus
-    )
-    this.cameraFitManager = new CameraFitManager(
-      this.cameraManager,
-      this.controlsManager,
-      this.eventBus
-    )
-    this.renderLoopManager = new RenderLoopManager(
-      this.rendererManager,
-      this.eventBus,
-      this.sceneManager.instance,
-      this.cameraManager.instance
-    )
-
-    this.lightingManager = new LightingManager(this.sceneManager.instance)
-    this.helperManager = new HelperManager(this.sceneManager.instance)
-    this.modelLoaderManager = new ModelLoaderManager(
-      this.configManager,
-      this.eventBus,
-      this.diagnosticsManager
-    )
-
-    this.registerLifecycle()
+    this.modules = createEngineModules(this.context)
+    registerEngineLifecycle(this.lifecycleManager, this.modules)
   }
 
   public static async create(
@@ -121,26 +70,111 @@ export class EngineKernel {
   }
 
   public async loadLocalModel(file: File): Promise<void> {
-    const model = await this.modelLoaderManager.loadFromFile(file)
+    this.assertRunning('loadLocalModel')
+    const model = await this.modules.modelLoaderManager.loadFromFile(file)
     this.integrateModel(model)
   }
 
-  public async loadModelFromURL(url: string): Promise<void> {
-    const model = await this.modelLoaderManager.loadFromURL(url)
+  public async loadModelFromURL(
+    url: string,
+    extension?: SupportedModelExtension
+  ): Promise<void> {
+    this.assertRunning('loadModelFromURL')
+    const model = await this.modules.modelLoaderManager.loadFromURL(url, extension)
     this.integrateModel(model)
   }
 
   public setGridVisible(visible: boolean): void {
-    this.helperManager.setGridVisible(visible)
+    this.assertRunning('setGridVisible')
+    this.modules.helperManager.setGridVisible(visible)
+  }
+
+  public setAxesVisible(visible: boolean): void {
+    this.assertRunning('setAxesVisible')
+    this.modules.helperManager.setAxesVisible(visible)
+  }
+
+  public resize(): void {
+    this.assertRunning('resize')
+    this.modules.viewportManager.sync()
+  }
+
+  public getCanvasElement(): HTMLCanvasElement {
+    this.assertRunning('getCanvasElement')
+    return this.modules.rendererManager.domElement
+  }
+
+  public getViewportState(): Readonly<ViewportState> {
+    this.assertRunning('getViewportState')
+    return this.modules.viewportManager.state
+  }
+
+  public getCameraState(): Readonly<CameraState> {
+    this.assertRunning('getCameraState')
+    const camera = this.modules.cameraManager.activeCamera
+    return {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      aspect: camera.aspect,
+      fov: camera.fov,
+      near: camera.near,
+      far: camera.far,
+    }
+  }
+
+  public clearModels(): void {
+    this.assertRunning('clearModels')
+
+    if (this.loadedModels.size === 0) {
+      return
+    }
+
+    const models = [...this.loadedModels]
+    models.forEach((model) => {
+      this.modules.objectManager.disposeObject(model)
+      this.loadedModels.delete(model)
+    })
+
+    this.context.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'EngineKernel',
+      event: 'modelsCleared',
+      message: 'Loaded models cleared successfully.',
+      phase: 'runtime',
+      context: {
+        count: models.length,
+      },
+    })
+  }
+
+  public on<TEventKey extends EventKey<EngineEventMap>>(
+    event: TEventKey,
+    handler: EventHandler<EngineEventMap, TEventKey>
+  ): () => void {
+    this.assertRunning('on')
+    this.context.eventBus.on(event, handler)
+    return (): void => {
+      this.off(event, handler)
+    }
+  }
+
+  public off<TEventKey extends EventKey<EngineEventMap>>(
+    event: TEventKey,
+    handler: EventHandler<EngineEventMap, TEventKey>
+  ): void {
+    if (this.runtimeState === 'disposed') {
+      return
+    }
+
+    this.context.eventBus.off(event, handler)
   }
 
   public getDiagnosticsSnapshot(): DiagnosticsSnapshot {
-    return this.diagnosticsManager.getSnapshot()
+    return this.context.diagnosticsManager.getSnapshot()
   }
 
   public async dispose(): Promise<void> {
-    if (this.state === 'disposed') {
-      this.diagnosticsManager.recordError({
+    if (this.runtimeState === 'disposed') {
+      this.context.diagnosticsManager.recordError({
         code: CORE_ERROR_CODES.ENGINE_ALREADY_DISPOSED,
         level: 'warn',
         message: 'Engine kernel has already been disposed.',
@@ -151,26 +185,66 @@ export class EngineKernel {
       return
     }
 
-    await this.lifecycleManager.runPhase('dispose')
-    this.eventBus.clear()
-    this.container.innerHTML = ''
-    this.state = 'disposed'
+    this.context.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'EngineKernel',
+      event: 'engineDisposeStart',
+      message: 'Engine kernel dispose started.',
+      phase: 'dispose',
+    })
+
+    try {
+      await this.lifecycleManager.runPhase('dispose')
+      this.setState('disposed')
+      this.context.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'EngineKernel',
+        event: 'engineDisposed',
+        message: 'Engine kernel disposed successfully.',
+        phase: 'dispose',
+      })
+    } catch (error) {
+      const normalizedError = normalizeToCerebroErrorPayload(error, {
+        code: CORE_ERROR_CODES.ENGINE_DISPOSE_FAILED,
+        level: 'error',
+        message: 'Engine kernel dispose failed.',
+        module: 'EngineKernel',
+        phase: 'dispose',
+        action: 'dispose',
+      })
+
+      this.context.diagnosticsManager.recordError(normalizedError)
+      throw createCerebroErrorFromPayload(normalizedError)
+    } finally {
+      // 即使模块销毁过程中出现异常，也要尽量保证事件监听和 DOM 容器被兜底清空。
+      this.loadedModels.clear()
+      this.context.eventBus.clear()
+      this.container.innerHTML = ''
+      this.setState('disposed')
+    }
   }
 
-  public getState(): EngineRuntimeState {
-    return this.state
+  public get state(): EngineRuntimeState {
+    return this.runtimeState
   }
 
   private async initialize(): Promise<void> {
-    this.state = 'initializing'
+    this.setState('initializing')
+    this.context.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'EngineKernel',
+      event: 'engineInitializeStart',
+      message: 'Engine kernel initialization started.',
+      phase: 'init',
+    })
 
     try {
       await this.lifecycleManager.runPhase('register')
       await this.lifecycleManager.runPhase('init')
-      this.viewportManager.sync()
+      this.modules.viewportManager.sync()
       await this.lifecycleManager.runPhase('start')
 
-      this.diagnosticsManager.recordEvent({
+      this.context.diagnosticsManager.recordEvent({
         level: 'info',
         module: 'EngineKernel',
         event: 'engineInitialized',
@@ -178,7 +252,7 @@ export class EngineKernel {
         phase: 'start',
       })
 
-      this.state = 'running'
+      this.setState('running')
     } catch (error) {
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: CORE_ERROR_CODES.ENGINE_INIT_FAILED,
@@ -189,19 +263,32 @@ export class EngineKernel {
         action: 'initialize',
       })
 
-      this.diagnosticsManager.recordError(normalizedError)
+      this.context.diagnosticsManager.recordError(normalizedError)
+      this.context.diagnosticsManager.recordEvent({
+        level: 'error',
+        module: 'EngineKernel',
+        event: 'engineInitializeFailed',
+        message: 'Engine kernel initialization failed.',
+        code: normalizedError.code,
+        phase: 'init',
+        context: {
+          state: this.runtimeState,
+        },
+      })
+      // 初始化失败后的清理不能覆盖主错误，但仍然必须执行，避免留下半初始化状态。
       await this.safeCleanupAfterInitializationFailure()
-      this.state = 'idle'
+      this.setState('idle')
       throw createCerebroErrorFromPayload(normalizedError)
     }
   }
 
-  private integrateModel(model: import('three').Object3D): void {
-    this.objectManager.add(model)
-    const bounds = this.boundsManager.calculate(model)
-    this.lightingManager.adjustToBounds(model, bounds)
+  private integrateModel(model: Object3D): void {
+    this.modules.objectManager.add(model)
+    this.loadedModels.add(model)
+    const bounds = this.modules.boundsManager.calculate(model)
+    this.modules.lightingManager.adjustToBounds(model, bounds)
 
-    this.eventBus.emit('modelBoundsCalculated', {
+    this.context.eventBus.emit('modelBoundsCalculated', {
       box: bounds.box,
       center: bounds.center,
       size: bounds.size,
@@ -209,26 +296,52 @@ export class EngineKernel {
     })
   }
 
-  private registerLifecycle(): void {
-    this.lifecycleManager.register('scene', this.sceneManager)
-    this.lifecycleManager.register('renderer', this.rendererManager)
-    this.lifecycleManager.register('viewport', this.viewportManager)
-    this.lifecycleManager.register('camera', this.cameraManager)
-    this.lifecycleManager.register('controls', this.controlsManager)
-    this.lifecycleManager.register('cameraFit', this.cameraFitManager)
-    this.lifecycleManager.register('lighting', this.lightingManager)
-    this.lifecycleManager.register('helpers', this.helperManager)
-    this.lifecycleManager.register('renderLoop', this.renderLoopManager)
-    this.lifecycleManager.register('modelLoader', this.modelLoaderManager)
+  private assertRunning(action: string): void {
+    if (this.runtimeState === 'running') {
+      return
+    }
+
+    const error = new CerebroError({
+      code: CORE_ERROR_CODES.ENGINE_INVALID_STATE,
+      level: 'error',
+      message: `Engine is not ready for "${action}" while state is "${this.runtimeState}".`,
+      module: 'EngineKernel',
+      phase: 'runtime',
+      action,
+      context: {
+        state: this.runtimeState,
+      },
+      suggestion: 'Wait for create() to resolve successfully before calling engine APIs.',
+    })
+
+    this.context.diagnosticsManager.recordError(error.payload)
+    throw error
   }
 
   private async safeCleanupAfterInitializationFailure(): Promise<void> {
     try {
       await this.lifecycleManager.runPhase('dispose')
+    } catch (cleanupError) {
+      this.context.diagnosticsManager.recordError({
+        code: CORE_ERROR_CODES.ENGINE_CLEANUP_FAILED,
+        level: 'error',
+        message: 'Failed to cleanup partially initialized engine kernel.',
+        module: 'EngineKernel',
+        phase: 'dispose',
+        action: 'safeCleanupAfterInitializationFailure',
+        cause: cleanupError,
+        fallbackApplied: true,
+        fallbackTarget: 'eventBus.clear/container.innerHTML',
+      })
     } finally {
-      this.eventBus.clear()
+      this.context.eventBus.clear()
       this.container.innerHTML = ''
     }
+  }
+
+  private setState(state: EngineRuntimeState): void {
+    this.runtimeState = state
+    this.context.diagnosticsManager.setEngineState(state)
   }
 }
 

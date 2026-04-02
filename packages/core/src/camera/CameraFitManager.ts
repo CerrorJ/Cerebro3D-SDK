@@ -5,7 +5,12 @@ import { CameraManager } from './CameraManager'
 import { ControlsManager } from '../controls/ControlsManager'
 import type { ModelBoundsPayload } from '../events/event-map'
 
+/**
+ * 根据模型包围盒自动调整相机观察位置。
+ */
 export class CameraFitManager {
+  private isInitialized = false
+
   constructor(
     private readonly cameraManager: CameraManager,
     private readonly controlsManager: ControlsManager,
@@ -13,24 +18,34 @@ export class CameraFitManager {
   ) {}
 
   public init(): void {
+    if (this.isInitialized) {
+      return
+    }
+
     this.eventBus.on('modelBoundsCalculated', this.handleModelBoundsCalculated)
+    this.isInitialized = true
   }
 
   public dispose(): void {
-    this.eventBus.off('modelBoundsCalculated', this.handleModelBoundsCalculated)
-    gsap.killTweensOf(this.cameraManager.instance.position)
-    if (this.controlsManager.instance) {
-      gsap.killTweensOf(this.controlsManager.instance.target)
+    if (!this.isInitialized) {
+      return
     }
+
+    this.eventBus.off('modelBoundsCalculated', this.handleModelBoundsCalculated)
+    gsap.killTweensOf(this.cameraManager.activeCamera.position)
+    if (this.controlsManager.isReady) {
+      gsap.killTweensOf(this.controlsManager.orbitControls.target)
+    }
+    this.isInitialized = false
   }
 
   private handleModelBoundsCalculated = (payload: ModelBoundsPayload): void => {
     const { center, maxDim } = payload
-    const camera = this.cameraManager.instance
-    const controls = this.controlsManager.instance
+    const camera = this.cameraManager.activeCamera
+    const controls = this.controlsManager.orbitControls
 
     const fovRad = (camera.fov * Math.PI) / 180
-    let distance = maxDim / (2 * Math.tan(fovRad / 2))
+    let distance = Math.max(maxDim, 1) / (2 * Math.tan(fovRad / 2))
 
     if (camera.aspect < 1) {
       distance = distance / camera.aspect
