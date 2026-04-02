@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Vortex3D 业务测试平台 - App.vue
+ * Cerebro3D 业务测试平台 - App.vue
  * * 核心功能：
  * 1. 引擎初始化与销毁管理
  * 2. 本地模型文件 (GLB/FBX/OBJ/STL) 上传预览
@@ -8,11 +8,11 @@
  * 4. 采用 shallowRef 隔离响应式，确保渲染性能
  */
 import { ref, onMounted, onBeforeUnmount, shallowRef } from 'vue';
-import { VortexEngine } from '@vortex3d/core';
+import { CerebroEngine } from '@cerebro3d/core';
 
 // 1. 响应式状态管理
 // 使用 shallowRef 避免 Vue 对 Three.js 内部数万个对象进行深度代理，防止卡顿
-const engineRef = shallowRef<VortexEngine | null>(null);
+const engineRef = shallowRef<CerebroEngine | null>(null);
 const showGrid = ref(true); // 默认显示网格
 const statusMessage = ref('Ready'); // 当前状态提示
 const fileName = ref(''); // 当前加载的文件名
@@ -20,7 +20,7 @@ const fileName = ref(''); // 当前加载的文件名
 // 2. 生命周期管理
 onMounted(() => {
   // 初始化引擎实例
-  const engine = new VortexEngine('webgl-container', {
+  const engine = new CerebroEngine('webgl-container', {
     // 这里的路径对应的是 apps/playground/public/draco/gltf/
     dracoPath: '/draco/gltf/' 
   });
@@ -29,7 +29,7 @@ onMounted(() => {
   engine.init();
   engineRef.value = engine;
 
-  console.log('[App] Vortex3D Playground initialized.');
+  console.log('[App] Cerebro3D Playground initialized.');
 });
 
 onBeforeUnmount(() => {
@@ -84,7 +84,7 @@ const onGridToggle = () => {
   <div class="ui-layer">
     <div class="upload-card">
       <header>
-        <h2>Vortex3D Engine</h2>
+        <h2>Cerebro3D Engine</h2>
         <span class="version">v1.0.0</span>
       </header>
       

@@ -10,7 +10,7 @@ importers:
 
   apps/playground:
     dependencies:
-      '@vortex3d/core':
+      '@cerebro3d/core':
         specifier: workspace:*
         version: link:../../packages/core
       vue:

@@ -15,7 +15,7 @@ export class RendererManager {
     this.instance.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.instance.domElement.setAttribute(
       'data-engine',
-      'Vortex3D Engine v1.0.0'
+      'Cerebro3D Engine v1.0.0'
     )
     container.appendChild(this.instance.domElement)
 

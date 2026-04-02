@@ -15,10 +15,10 @@ export interface EngineOptions {
 }
 
 /**
- * Vortex3D 引擎核心类
+ * Cerebro3D 引擎核心类
  * 作为整个 SDK 的门面，统筹协调各个管理器的运行
  */
-export class VortexEngine {
+export class CerebroEngine {
   private container: HTMLElement
   private eventBus: EventBus
 
@@ -33,7 +33,7 @@ export class VortexEngine {
     const el = document.getElementById(containerId)
     if (!el) {
       throw new Error(
-        `[Vortex3D] Specified DOM container not found: ${containerId}`
+        `[Cerebro3D] Specified DOM container not found: ${containerId}`
       )
     }
     this.container = el
@@ -67,7 +67,7 @@ export class VortexEngine {
     // 5. 初始化模型加载器
     this.modelLoaderManager = new ModelLoaderManager(this.eventBus, dracoPath)
 
-    console.log('[Vortex3D Core] Engine core modules with interaction loaded.')
+    console.log('[Cerebro3D Core] Engine core modules with interaction loaded.')
   }
 
   /**
@@ -90,7 +90,7 @@ export class VortexEngine {
     // 触发灯光自动适配
     this.lightingManager.adjustToModel(model)
 
-    console.log('[Vortex3D Core] Model integrated with lighting system.')
+    console.log('[Cerebro3D Core] Model integrated with lighting system.')
   }
 
   /**
@@ -101,7 +101,7 @@ export class VortexEngine {
       const model = await this.modelLoaderManager.loadFromFile(file)
       await this.addModelToScene(model)
     } catch (error) {
-      console.error('[Vortex3D Core] Error loading local model.', error)
+      console.error('[Cerebro3D Core] Error loading local model.', error)
     }
   }
 
@@ -113,7 +113,7 @@ export class VortexEngine {
       const model = await this.modelLoaderManager.loadFromURL(url)
       await this.addModelToScene(model)
     } catch (error) {
-      console.error('[Vortex3D Core] Error loading model from URL.', error)
+      console.error('[Cerebro3D Core] Error loading model from URL.', error)
     }
   }
 
@@ -135,7 +135,7 @@ export class VortexEngine {
    * 销毁引擎实例
    */
   public dispose() {
-    console.log('[Vortex3D Core] Starting engine disposal pipeline...')
+    console.log('[Cerebro3D Core] Starting engine disposal pipeline...')
     window.removeEventListener('resize', this.onWindowResize)
 
     this.rendererManager.dispose()

@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "vue": "^3.5.25",
-    "@vortex3d/core": "workspace:*"
+    "@cerebro3d/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
