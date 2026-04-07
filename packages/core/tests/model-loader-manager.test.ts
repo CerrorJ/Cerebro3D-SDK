@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AssetCacheManager } from '../src/assets/AssetCacheManager'
+import { Mesh, MeshStandardMaterial, Object3D } from 'three'
+import { ModelLoaderManager } from '../src/assets/ModelLoaderManager'
+import { ConfigManager } from '../src/config/ConfigManager'
+import { EngineContext } from '../src/core/EngineContext'
+import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
+import { ASSET_ERROR_CODES } from '../src/diagnostics/error-codes'
+import { Logger } from '../src/diagnostics/Logger'
+import { EventBus } from '../src/events/EventBus'
+
+function createTestHarness() {
+  const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+    enabled: true,
+    maxStoredErrors: 20,
+    maxStoredEvents: 20,
+    sdkVersion: 'test-sdk',
+  })
+  const eventBus = new EventBus(diagnosticsManager)
+  const context = new EngineContext(
+    { innerHTML: '' } as HTMLElement,
+    new ConfigManager(),
+    eventBus,
+    diagnosticsManager
+  )
+  const assetCacheManager = new AssetCacheManager()
+
+  return {
+    assetCacheManager,
+    diagnosticsManager,
+    eventBus,
+    manager: new ModelLoaderManager(context, assetCacheManager),
+  }
+}
+
+describe('ModelLoaderManager diagnostics', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  it('normalizes loader fetch failures, tracks resource failure, and emits modelLoadError', async () => {
+    const { diagnosticsManager, eventBus, manager } = createTestHarness()
+    const emittedErrors: unknown[] = []
+    const networkError = new Error('Failed to fetch resource')
+
+    eventBus.on('modelLoadError', ({ error }) => {
+      emittedErrors.push(error)
+    })
+
+    ;(manager as unknown as { loadByExtension: (url: string, extension: string) => Promise<Object3D> })
+      .loadByExtension = vi.fn(async () => {
+      throw networkError
+    })
+
+    await expect(manager.loadFromURL('/models/robot.glb')).rejects.toMatchObject({
+      payload: {
+        code: ASSET_ERROR_CODES.LOAD_FAILED,
+        level: 'error',
+        module: 'ModelLoaderManager',
+        action: 'loadResource',
+        cause: networkError,
+      },
+    })
+
+    const snapshot = diagnosticsManager.getSnapshot()
+    const lastError = snapshot.recentErrors[snapshot.recentErrors.length - 1]
+
+    expect(snapshot.resources).toMatchObject({
+      started: 1,
+      succeeded: 0,
+      failed: 1,
+      lastResourceUrl: '/models/robot.glb',
+      lastFailureCode: ASSET_ERROR_CODES.LOAD_FAILED,
+    })
+    expect(lastError).toMatchObject({
+      code: ASSET_ERROR_CODES.LOAD_FAILED,
+      action: 'loadResource',
+      context: {
+        url: '/models/robot.glb',
+        extension: 'glb',
+      },
+    })
+    expect(emittedErrors).toHaveLength(1)
+    expect(emittedErrors[0]).toMatchObject({
+      code: ASSET_ERROR_CODES.LOAD_FAILED,
+    })
+  })
+
+  it('normalizes parse failures separately from resource load failures', async () => {
+    const { diagnosticsManager, manager } = createTestHarness()
+    const parseError = new Error('Unexpected token while parsing')
+
+    ;(manager as unknown as { loadByExtension: (url: string, extension: string) => Promise<Object3D> })
+      .loadByExtension = vi.fn(async () => {
+      throw parseError
+    })
+
+    await expect(manager.loadFromURL('/models/robot.glb')).rejects.toMatchObject({
+      payload: {
+        code: ASSET_ERROR_CODES.PARSE_FAILED,
+        level: 'error',
+        module: 'ModelLoaderManager',
+        action: 'parseModel',
+        cause: parseError,
+      },
+    })
+
+    const snapshot = diagnosticsManager.getSnapshot()
+    const lastError = snapshot.recentErrors[snapshot.recentErrors.length - 1]
+
+    expect(lastError).toMatchObject({
+      code: ASSET_ERROR_CODES.PARSE_FAILED,
+      action: 'parseModel',
+      context: {
+        url: '/models/robot.glb',
+        extension: 'glb',
+      },
+    })
+    expect(snapshot.resources.lastFailureCode).toBe(ASSET_ERROR_CODES.PARSE_FAILED)
+  })
+
+  it('reuses cached remote model sources, returns cloned instances, and releases cache handles', async () => {
+    const { assetCacheManager, manager } = createTestHarness()
+    const sourceModel = new Mesh(undefined, new MeshStandardMaterial())
+    sourceModel.name = 'robot'
+
+    ;(manager as unknown as { loadByExtension: (url: string, extension: string) => Promise<Object3D> })
+      .loadByExtension = vi.fn(async () => sourceModel)
+
+    const firstModel = await manager.loadFromURL('/models/robot.glb')
+    const secondModel = await manager.loadFromURL('/models/robot.glb')
+
+    expect(
+      (manager as unknown as { loadByExtension: ReturnType<typeof vi.fn> }).loadByExtension
+    ).toHaveBeenCalledTimes(1)
+    expect(firstModel).not.toBe(sourceModel)
+    expect(secondModel).not.toBe(sourceModel)
+    expect(firstModel).not.toBe(secondModel)
+    expect(assetCacheManager.getState()).toEqual({
+      totalEntryCount: 1,
+      textureEntryCount: 0,
+      modelEntryCount: 1,
+      environmentEntryCount: 0,
+    })
+
+    manager.releaseLoadedModel(firstModel)
+    expect(assetCacheManager.getState().modelEntryCount).toBe(1)
+    manager.releaseLoadedModel(secondModel)
+    expect(assetCacheManager.getState().modelEntryCount).toBe(0)
+  })
+})

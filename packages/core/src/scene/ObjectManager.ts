@@ -41,6 +41,13 @@ export class ObjectManager {
   }
 
   /**
+   * 按稳定对象 ID 查找场景对象。
+   */
+  public findById(objectId: string): Object3D | null {
+    return this.sceneManager.sceneGraph.getObjectByProperty('uuid', objectId) ?? null
+  }
+
+  /**
    * 遍历根场景中的全部对象。
    */
   public traverse(callback: (object: Object3D) => void): void {

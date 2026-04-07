@@ -3,15 +3,88 @@ import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { CerebroEngine, CerebroError, SDK_VERSION } from '@cerebro3d/core'
 
 const engineRef = shallowRef<CerebroEngine | null>(null)
+const cleanupCallbacks: Array<() => void> = []
+
 const showGrid = ref(true)
+const showAxes = ref(true)
 const statusMessage = ref('Ready')
 const fileName = ref('')
+const backendLabel = ref('-')
+const featureLabel = ref('-')
+const sceneLabel = ref('-')
+const viewportLabel = ref('-')
+const cameraLabel = ref('-')
+const interactionLabel = ref('-')
+const selectionLabel = ref('-')
+const environmentLabel = ref('-')
+const materialLabel = ref('-')
+const highlightLabel = ref('-')
+const textureLabel = ref('-')
+const transformLabel = ref('-')
+const shadowLabel = ref('-')
+const gizmoLabel = ref('-')
+const postprocessingLabel = ref('-')
+const timeLabel = ref('-')
+const animationLabel = ref('-')
+const useAltBackground = ref(false)
+const selectionWireframe = ref(false)
+const hoverHighlightEnabled = ref(true)
+const selectionHighlightEnabled = ref(true)
+const timePaused = ref(false)
+const shadowEnabled = ref(false)
+const selectionCastShadow = ref(false)
+const selectionReceiveShadow = ref(false)
+const shadowQuality = ref<'low' | 'medium' | 'high'>('medium')
+const shadowBias = ref(-0.0006)
+const shadowNormalBias = ref(0.01)
+const shadowCoverage = ref(40)
+const shadowMaxDistance = ref(200)
+const gizmoEnabled = ref(false)
+const gizmoMode = ref<'translate' | 'rotate' | 'scale'>('translate')
+const gizmoSpace = ref<'world' | 'local'>('world')
+const postprocessingEnabled = ref(false)
+const outlineEnabled = ref(false)
+const bloomEnabled = ref(false)
+const fxaaEnabled = ref(false)
+const bloomStrength = ref(0.8)
+const bloomRadius = ref(0.2)
+const bloomThreshold = ref(0.85)
+
+const sampleTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="#1a2433"/>
+  <rect x="0" y="0" width="80" height="80" fill="#ffd166"/>
+  <rect x="80" y="80" width="80" height="80" fill="#ffd166"/>
+  <circle cx="80" cy="80" r="26" fill="#5ec8ff"/>
+  <path d="M18 142 L142 18" stroke="#f8fafc" stroke-width="10" stroke-linecap="round"/>
+</svg>
+`)}`
+
+const sampleEnvironmentUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512" viewBox="0 0 1024 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7bc7ff"/>
+      <stop offset="58%" stop-color="#f7d0a3"/>
+      <stop offset="100%" stop-color="#28405f"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="512" fill="url(#sky)"/>
+  <circle cx="820" cy="118" r="56" fill="#fff3c6" opacity="0.9"/>
+  <path d="M0 336 C120 292 220 348 330 324 C472 292 604 374 708 330 C804 288 904 304 1024 348 L1024 512 L0 512 Z" fill="#304764"/>
+  <path d="M0 390 C140 360 250 420 382 388 C520 356 652 426 768 396 C878 368 950 376 1024 404 L1024 512 L0 512 Z" fill="#172537" opacity="0.84"/>
+</svg>
+`)}`
 
 onMounted(() => {
+  window.addEventListener('resize', handleWindowResize)
   void bootstrapEngine()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleWindowResize)
+  cleanupSubscriptions()
+
   if (engineRef.value) {
     void engineRef.value.dispose()
   }
@@ -20,8 +93,9 @@ onBeforeUnmount(() => {
 const handleFileUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
+  const engine = engineRef.value
 
-  if (!file || !engineRef.value) {
+  if (!file || !engine) {
     return
   }
 
@@ -29,21 +103,41 @@ const handleFileUpload = async (event: Event) => {
     statusMessage.value = 'Parsing...'
     fileName.value = file.name
 
-    await engineRef.value.assets.loadLocalModel(file)
-
+    await engine.assets.loadLocalModel(file)
+    syncRuntimeSnapshot(engine)
     statusMessage.value = 'Model Loaded Successfully'
   } catch (error) {
     statusMessage.value = resolveErrorMessage(error)
   } finally {
-    // Allow selecting the same file again without requiring an intermediate choice.
     input.value = ''
   }
 }
 
 const onGridToggle = () => {
-  if (engineRef.value) {
-    engineRef.value.helpers.setGridVisible(showGrid.value)
+  const engine = engineRef.value
+
+  if (engine) {
+    engine.helpers.setGridVisible(showGrid.value)
   }
+}
+
+const onAxesToggle = () => {
+  const engine = engineRef.value
+
+  if (engine) {
+    engine.helpers.setAxesVisible(showAxes.value)
+  }
+}
+
+const handleWindowResize = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.render.resize()
+  syncRuntimeSnapshot(engine)
 }
 
 const bootstrapEngine = async (): Promise<void> => {
@@ -55,10 +149,688 @@ const bootstrapEngine = async (): Promise<void> => {
     })
 
     engineRef.value = engine
+    engine.helpers.setGridVisible(showGrid.value)
+    engine.helpers.setAxesVisible(showAxes.value)
+    registerEngineSubscriptions(engine)
+    syncRuntimeSnapshot(engine)
     statusMessage.value = 'Engine Ready'
   } catch (error) {
     statusMessage.value = resolveErrorMessage(error)
   }
+}
+
+const registerEngineSubscriptions = (engine: CerebroEngine) => {
+  cleanupSubscriptions()
+
+  cleanupCallbacks.push(
+    engine.events.on('modelLoadStart', ({ url }) => {
+      statusMessage.value = `Loading ${getResourceLabel(url)}...`
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('modelLoadProgress', ({ progress, url }) => {
+      statusMessage.value = `Loading ${getResourceLabel(url)}... ${Math.round(progress * 100)}%`
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('modelBoundsCalculated', () => {
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('resize', () => {
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('modelLoadError', ({ error }) => {
+      statusMessage.value = resolveErrorMessage(error)
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('objectHovered', (payload) => {
+      interactionLabel.value = payload ? (payload.name ?? payload.type) : 'none'
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('objectClicked', (payload) => {
+      if (!payload) {
+        statusMessage.value = 'Clicked empty space'
+        return
+      }
+
+      const label = payload.name ?? payload.type
+      statusMessage.value = `Picked ${label}`
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('selectionChanged', (payload) => {
+      selectionLabel.value = payload ? (payload.name ?? payload.type) : 'none'
+      syncRuntimeSnapshot(engine)
+    })
+  )
+}
+
+const onEnvironmentToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (useAltBackground.value) {
+    engine.environment.setBackgroundColor('#f3efe4')
+  } else {
+    engine.environment.setBackgroundColor('#07111f')
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const applyBackgroundPanorama = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    await engine.environment.setBackgroundMapFromURL(sampleEnvironmentUrl)
+    statusMessage.value = 'Applied background panorama'
+    syncRuntimeSnapshot(engine)
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+}
+
+const applyEnvironmentMap = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    await engine.environment.setEnvironmentMapFromURL(sampleEnvironmentUrl)
+    statusMessage.value = 'Applied environment map'
+    syncRuntimeSnapshot(engine)
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+}
+
+const clearEnvironmentLayers = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.environment.clearBackground()
+  engine.environment.clearEnvironment()
+  useAltBackground.value = false
+  statusMessage.value = 'Cleared background and environment maps'
+  syncRuntimeSnapshot(engine)
+}
+
+const applySelectionHighlight = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const applied = engine.materials.applyColorToSelection('#ffb84d')
+  statusMessage.value = applied ? 'Applied selection highlight' : 'Select an object first'
+  syncRuntimeSnapshot(engine)
+}
+
+const onSelectionWireframeToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const applied = engine.materials.setWireframeOnSelection(selectionWireframe.value)
+
+  if (!applied) {
+    selectionWireframe.value = false
+    statusMessage.value = 'Select an object first'
+    return
+  }
+
+  statusMessage.value = selectionWireframe.value
+    ? 'Enabled selection wireframe'
+    : 'Disabled selection wireframe'
+  syncRuntimeSnapshot(engine)
+}
+
+const clearMaterialOverrides = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.materials.clearAll()
+  selectionWireframe.value = false
+  statusMessage.value = 'Cleared material overrides'
+  syncRuntimeSnapshot(engine)
+}
+
+const applySelectionTexture = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    const applied = await engine.textures.applyColorMapToSelection(sampleTextureUrl)
+    statusMessage.value = applied ? 'Applied selection texture' : 'Select an object first'
+    syncRuntimeSnapshot(engine)
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+}
+
+const clearTextureOverrides = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.textures.clearAll()
+  statusMessage.value = 'Cleared texture overrides'
+  syncRuntimeSnapshot(engine)
+}
+
+const liftSelection = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const applied = engine.transform.setOnSelection({
+    position: [0, 1.5, 0],
+  })
+
+  statusMessage.value = applied ? 'Moved selection upward' : 'Select an object first'
+  syncRuntimeSnapshot(engine)
+}
+
+const enlargeSelection = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const applied = engine.transform.setScaleOnSelection([1.6, 1.6, 1.6])
+
+  statusMessage.value = applied ? 'Scaled selection up' : 'Select an object first'
+  syncRuntimeSnapshot(engine)
+}
+
+const resetSelectionTransform = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const applied = engine.transform.resetSelection()
+
+  statusMessage.value = applied ? 'Reset selection transform' : 'Select an object first'
+  syncRuntimeSnapshot(engine)
+}
+
+const onHoverHighlightToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.highlight.setHoverEnabled(hoverHighlightEnabled.value)
+  statusMessage.value = hoverHighlightEnabled.value
+    ? 'Enabled hover highlight'
+    : 'Disabled hover highlight'
+  syncRuntimeSnapshot(engine)
+}
+
+const onSelectionHighlightToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.highlight.setSelectionEnabled(selectionHighlightEnabled.value)
+  statusMessage.value = selectionHighlightEnabled.value
+    ? 'Enabled selection highlight'
+    : 'Disabled selection highlight'
+  syncRuntimeSnapshot(engine)
+}
+
+const onShadowEnabledToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.shadow.setEnabled(shadowEnabled.value)
+  statusMessage.value = shadowEnabled.value ? 'Enabled shadows' : 'Disabled shadows'
+  syncRuntimeSnapshot(engine)
+}
+
+const onShadowQualityChange = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.shadow.setQuality(shadowQuality.value)
+  statusMessage.value = `Shadow quality: ${shadowQuality.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyShadowSettings = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.shadow.setBias(shadowBias.value)
+  engine.shadow.setNormalBias(shadowNormalBias.value)
+  engine.shadow.setCoverage(shadowCoverage.value)
+  engine.shadow.setMaxDistance(shadowMaxDistance.value)
+  statusMessage.value = 'Updated shadow tuning'
+  syncRuntimeSnapshot(engine)
+}
+
+const onSelectionCastShadowToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const applied = engine.shadow.setCastOnSelection(selectionCastShadow.value)
+
+  if (!applied) {
+    selectionCastShadow.value = false
+    statusMessage.value = 'Select an object first'
+    return
+  }
+
+  statusMessage.value = selectionCastShadow.value
+    ? 'Enabled selection cast shadow'
+    : 'Disabled selection cast shadow'
+  syncRuntimeSnapshot(engine)
+}
+
+const onSelectionReceiveShadowToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const applied = engine.shadow.setReceiveOnSelection(selectionReceiveShadow.value)
+
+  if (!applied) {
+    selectionReceiveShadow.value = false
+    statusMessage.value = 'Select an object first'
+    return
+  }
+
+  statusMessage.value = selectionReceiveShadow.value
+    ? 'Enabled selection receive shadow'
+    : 'Disabled selection receive shadow'
+  syncRuntimeSnapshot(engine)
+}
+
+const clearShadowOverrides = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.shadow.clearAll()
+  selectionCastShadow.value = false
+  selectionReceiveShadow.value = false
+  statusMessage.value = 'Cleared shadow object states'
+  syncRuntimeSnapshot(engine)
+}
+
+const onGizmoEnabledToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.gizmo.setEnabled(gizmoEnabled.value)
+  statusMessage.value = gizmoEnabled.value ? 'Enabled gizmo' : 'Disabled gizmo'
+  syncRuntimeSnapshot(engine)
+}
+
+const onGizmoModeChange = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.gizmo.setMode(gizmoMode.value)
+  statusMessage.value = `Gizmo mode: ${gizmoMode.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const onGizmoSpaceChange = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.gizmo.setSpace(gizmoSpace.value)
+  statusMessage.value = `Gizmo space: ${gizmoSpace.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const attachGizmoToSelection = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const attached = engine.gizmo.attachSelection()
+  statusMessage.value = attached ? 'Attached gizmo to selection' : 'Select an object first'
+  syncRuntimeSnapshot(engine)
+}
+
+const detachGizmo = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.gizmo.detach()
+  statusMessage.value = 'Detached gizmo'
+  syncRuntimeSnapshot(engine)
+}
+
+const onPostProcessingEnabledToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setEnabled(postprocessingEnabled.value)
+  statusMessage.value = postprocessingEnabled.value
+    ? 'Enabled post-processing'
+    : 'Disabled post-processing'
+  syncRuntimeSnapshot(engine)
+}
+
+const onOutlineEnabledToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setOutlineEnabled(outlineEnabled.value)
+  statusMessage.value = outlineEnabled.value ? 'Enabled outline' : 'Disabled outline'
+  syncRuntimeSnapshot(engine)
+}
+
+const onBloomEnabledToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setBloomEnabled(bloomEnabled.value)
+  statusMessage.value = bloomEnabled.value ? 'Enabled bloom' : 'Disabled bloom'
+  syncRuntimeSnapshot(engine)
+}
+
+const onFxaaEnabledToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setFxaaEnabled(fxaaEnabled.value)
+  statusMessage.value = fxaaEnabled.value ? 'Enabled FXAA' : 'Disabled FXAA'
+  syncRuntimeSnapshot(engine)
+}
+
+const applyBloomSettings = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setBloomStrength(bloomStrength.value)
+  engine.postprocessing.setBloomRadius(bloomRadius.value)
+  engine.postprocessing.setBloomThreshold(bloomThreshold.value)
+  statusMessage.value = 'Updated bloom settings'
+  syncRuntimeSnapshot(engine)
+}
+
+const onTimePauseToggle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (timePaused.value) {
+    engine.time.pause()
+    statusMessage.value = 'Paused engine time'
+  } else {
+    engine.time.resume()
+    statusMessage.value = 'Resumed engine time'
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const playSelectionAnimation = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const clips = engine.animation.listSelectionClips()
+
+  if (clips.length === 0) {
+    statusMessage.value = 'Selected object has no animation clips'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  const firstClip = clips[0]
+
+  if (!firstClip) {
+    statusMessage.value = 'Selected object has no animation clips'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  const played = engine.animation.playSelectionClip(firstClip.name)
+  statusMessage.value = played
+    ? `Playing ${firstClip.name}`
+    : 'Failed to play selection animation'
+  syncRuntimeSnapshot(engine)
+}
+
+const pauseSelectionAnimation = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const paused = engine.animation.pauseSelection()
+  statusMessage.value = paused ? 'Paused selection animation' : 'No active selection animation'
+  syncRuntimeSnapshot(engine)
+}
+
+const resumeSelectionAnimation = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const resumed = engine.animation.resumeSelection()
+  statusMessage.value = resumed ? 'Resumed selection animation' : 'No paused selection animation'
+  syncRuntimeSnapshot(engine)
+}
+
+const stopAllAnimations = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.animation.stopAll()
+  statusMessage.value = 'Stopped all animations'
+  syncRuntimeSnapshot(engine)
+}
+
+const cleanupSubscriptions = () => {
+  while (cleanupCallbacks.length > 0) {
+    const cleanup = cleanupCallbacks.pop()
+    cleanup?.()
+  }
+}
+
+const syncRuntimeSnapshot = (engine: CerebroEngine) => {
+  const diagnosticsSnapshot = engine.diagnostics.getSnapshot()
+  const cameraState = engine.camera.state
+  const environmentState = engine.environment.state
+  const materialState = engine.materials.state
+  const highlightState = engine.highlight.state
+  const textureState = engine.textures.state
+  const selectionState = engine.selection.current
+  const shadowState = engine.shadow.state
+  const gizmoState = engine.gizmo.state
+  const postProcessingState = engine.postprocessing.state
+  const timeState = engine.time.state
+  const animationState = engine.animation.state
+
+  backendLabel.value = diagnosticsSnapshot.backend.toUpperCase()
+  featureLabel.value = diagnosticsSnapshot.features.length > 0
+    ? diagnosticsSnapshot.features.join(', ')
+    : 'baseline-webgl'
+  sceneLabel.value = `${diagnosticsSnapshot.scene.loadedModelCount} models / ${diagnosticsSnapshot.scene.rootChildren} roots`
+  viewportLabel.value = diagnosticsSnapshot.runtime.viewport
+    ? `${diagnosticsSnapshot.runtime.viewport.width} x ${diagnosticsSnapshot.runtime.viewport.height} @ ${diagnosticsSnapshot.runtime.viewport.pixelRatio.toFixed(2)}`
+    : '-'
+  cameraLabel.value = cameraState.position.map((value) => value.toFixed(2)).join(', ')
+  environmentLabel.value = [
+    environmentState.backgroundColor ? `bg:${environmentState.backgroundColor}` : 'bg:none',
+    environmentState.backgroundMapUrl ? 'bg-map:on' : 'bg-map:off',
+    environmentState.environmentMapUrl ? 'env:on' : 'env:off',
+  ].join(' / ')
+  materialLabel.value = materialState.activeOverrideCount > 0
+    ? `${materialState.activeOverrideCount} overrides`
+    : 'none'
+  highlightLabel.value = [
+    highlightState.hoverEnabled ? 'hover:on' : 'hover:off',
+    highlightState.selectionEnabled ? 'selection:on' : 'selection:off',
+  ].join(' / ')
+  textureLabel.value = textureState.activeOverrideCount > 0
+    ? `${textureState.activeOverrideCount} overrides / ${textureState.cachedTextureCount} cached`
+    : `${textureState.cachedTextureCount} cached`
+  transformLabel.value = selectionState
+    ? `selection:${selectionState.name ?? selectionState.type}`
+    : 'selection:none'
+  shadowEnabled.value = shadowState.enabled
+  shadowQuality.value = shadowState.quality
+  shadowBias.value = shadowState.bias
+  shadowNormalBias.value = shadowState.normalBias
+  shadowCoverage.value = shadowState.coverage
+  shadowMaxDistance.value = shadowState.maxDistance
+  const selectedShadowState = selectionState
+    ? shadowState.objects.find((item) => item.objectId === selectionState.objectId) ?? null
+    : null
+  selectionCastShadow.value = selectedShadowState?.castShadow ?? false
+  selectionReceiveShadow.value = selectedShadowState?.receiveShadow ?? false
+  shadowLabel.value = [
+    shadowState.enabled ? 'enabled' : 'disabled',
+    `quality:${shadowState.quality}`,
+    `bias:${shadowState.bias.toFixed(4)}`,
+    `normal:${shadowState.normalBias.toFixed(2)}`,
+    `coverage:${shadowState.coverage}`,
+    `far:${shadowState.maxDistance}`,
+    `cast:${shadowState.castObjectCount}`,
+    `receive:${shadowState.receiveObjectCount}`,
+  ].join(' / ')
+  gizmoEnabled.value = gizmoState.enabled
+  gizmoMode.value = gizmoState.mode
+  gizmoSpace.value = gizmoState.space
+  gizmoLabel.value = [
+    gizmoState.enabled ? 'enabled' : 'disabled',
+    `mode:${gizmoState.mode}`,
+    `space:${gizmoState.space}`,
+    gizmoState.attachedObjectName
+      ? `attached:${gizmoState.attachedObjectName}`
+      : 'attached:none',
+    gizmoState.dragging ? 'dragging' : 'idle',
+  ].join(' / ')
+  postprocessingEnabled.value = postProcessingState.enabled
+  outlineEnabled.value = postProcessingState.outlineEnabled
+  bloomEnabled.value = postProcessingState.bloomEnabled
+  fxaaEnabled.value = postProcessingState.fxaaEnabled
+  bloomStrength.value = postProcessingState.bloomStrength
+  bloomRadius.value = postProcessingState.bloomRadius
+  bloomThreshold.value = postProcessingState.bloomThreshold
+  postprocessingLabel.value = [
+    postProcessingState.enabled ? 'enabled' : 'disabled',
+    postProcessingState.outlineEnabled ? 'outline:on' : 'outline:off',
+    postProcessingState.bloomEnabled ? 'bloom:on' : 'bloom:off',
+    postProcessingState.fxaaEnabled ? 'fxaa:on' : 'fxaa:off',
+  ].join(' / ')
+  timePaused.value = timeState.paused
+  timeLabel.value = `${timeState.paused ? 'paused' : 'running'} / ${timeState.elapsedSeconds.toFixed(2)}s`
+  animationLabel.value = animationState.activeActionCount > 0
+    ? `${animationState.activeActionCount} active / ${animationState.pausedObjectCount} paused / ${animationState.registeredObjectCount} animated`
+    : `${animationState.registeredObjectCount} animated`
+}
+
+const getResourceLabel = (url: string) => {
+  const parts = url.split('/')
+  return parts[parts.length - 1] || url
 }
 
 const resolveErrorMessage = (error: unknown): string => {
@@ -83,16 +855,14 @@ const resolveErrorMessage = (error: unknown): string => {
         <h2>Cerebro3D Engine</h2>
         <span class="version">v{{ SDK_VERSION }}</span>
       </header>
-      
-      <p class="description">支持拖入或选择本地 GLB, FBX, OBJ, STL 格式模型进行预览。</p>
-      
+
+      <p class="description">
+        该示例只使用稳定 facade：assets、helpers、scene、capabilities、render、events、camera、selection、environment、materials、highlight、textures、transform、shadow、postprocessing、time、animation。
+      </p>
+
       <div class="input-section">
         <label class="custom-file-upload">
-          <input 
-            type="file" 
-            accept=".glb,.gltf,.fbx,.obj,.stl" 
-            @change="handleFileUpload" 
-          />
+          <input type="file" accept=".glb,.gltf,.fbx,.obj,.stl" @change="handleFileUpload" />
           选择本地模型
         </label>
         <div v-if="fileName" class="file-info">
@@ -103,14 +873,90 @@ const resolveErrorMessage = (error: unknown): string => {
       <hr class="divider" />
 
       <div class="controls-section">
-        <label class="checkbox-item">
-          <input 
-            type="checkbox" 
-            v-model="showGrid" 
-            @change="onGridToggle" 
-          />
-          <span>显示网格辅助线</span>
+        <label class="checkbox-item"><input v-model="showGrid" type="checkbox" @change="onGridToggle" /><span>显示网格辅助线</span></label>
+        <label class="checkbox-item"><input v-model="showAxes" type="checkbox" @change="onAxesToggle" /><span>显示坐标轴辅助线</span></label>
+        <label class="checkbox-item"><input v-model="useAltBackground" type="checkbox" @change="onEnvironmentToggle" /><span>切换浅色背景</span></label>
+        <button class="action-button" type="button" @click="applyBackgroundPanorama">应用背景全景图</button>
+        <button class="action-button" type="button" @click="applyEnvironmentMap">应用环境贴图</button>
+        <button class="secondary-button" type="button" @click="clearEnvironmentLayers">清空环境层</button>
+        <label class="checkbox-item"><input v-model="shadowEnabled" type="checkbox" @change="onShadowEnabledToggle" /><span>启用阴影</span></label>
+        <label class="field-item">
+          <span>阴影质量</span>
+          <select v-model="shadowQuality" @change="onShadowQualityChange">
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+          </select>
         </label>
+        <label class="checkbox-item"><input v-model="selectionCastShadow" type="checkbox" @change="onSelectionCastShadowToggle" /><span>当前选中投射阴影</span></label>
+        <label class="checkbox-item"><input v-model="selectionReceiveShadow" type="checkbox" @change="onSelectionReceiveShadowToggle" /><span>当前选中接收阴影</span></label>
+        <button class="secondary-button" type="button" @click="clearShadowOverrides">清空阴影状态</button>
+        <label class="field-item"><span>阴影 Bias</span><input v-model.number="shadowBias" type="number" min="-0.05" max="0.05" step="0.0001" /></label>
+        <label class="field-item"><span>阴影 Normal Bias</span><input v-model.number="shadowNormalBias" type="number" min="0" max="5" step="0.01" /></label>
+        <label class="field-item"><span>阴影覆盖范围</span><input v-model.number="shadowCoverage" type="number" min="1" max="500" step="1" /></label>
+        <label class="field-item"><span>阴影最大距离</span><input v-model.number="shadowMaxDistance" type="number" min="1" max="1000" step="1" /></label>
+        <button class="secondary-button" type="button" @click="applyShadowSettings">应用阴影参数</button>
+        <label class="checkbox-item"><input v-model="postprocessingEnabled" type="checkbox" @change="onPostProcessingEnabledToggle" /><span>启用后处理</span></label>
+        <label class="checkbox-item"><input v-model="outlineEnabled" type="checkbox" @change="onOutlineEnabledToggle" /><span>启用轮廓高亮</span></label>
+        <label class="checkbox-item"><input v-model="bloomEnabled" type="checkbox" @change="onBloomEnabledToggle" /><span>启用 Bloom</span></label>
+        <label class="checkbox-item"><input v-model="fxaaEnabled" type="checkbox" @change="onFxaaEnabledToggle" /><span>启用 FXAA</span></label>
+        <label class="field-item"><span>Bloom Strength</span><input v-model.number="bloomStrength" type="number" min="0" max="3" step="0.1" /></label>
+        <label class="field-item"><span>Bloom Radius</span><input v-model.number="bloomRadius" type="number" min="0" max="1" step="0.05" /></label>
+        <label class="field-item"><span>Bloom Threshold</span><input v-model.number="bloomThreshold" type="number" min="0" max="1" step="0.05" /></label>
+        <button class="secondary-button" type="button" @click="applyBloomSettings">应用 Bloom 参数</button>
+        <label class="checkbox-item"><input v-model="hoverHighlightEnabled" type="checkbox" @change="onHoverHighlightToggle" /><span>启用悬停高亮</span></label>
+        <label class="checkbox-item"><input v-model="selectionHighlightEnabled" type="checkbox" @change="onSelectionHighlightToggle" /><span>启用选中高亮</span></label>
+        <button class="action-button" type="button" @click="applySelectionHighlight">高亮当前选中</button>
+        <label class="checkbox-item"><input v-model="selectionWireframe" type="checkbox" @change="onSelectionWireframeToggle" /><span>当前选中线框</span></label>
+        <button class="secondary-button" type="button" @click="clearMaterialOverrides">清空材质覆盖</button>
+        <button class="action-button" type="button" @click="applySelectionTexture">给当前选中应用纹理</button>
+        <button class="secondary-button" type="button" @click="clearTextureOverrides">清空纹理覆盖</button>
+        <button class="action-button" type="button" @click="liftSelection">抬起当前选中</button>
+        <button class="action-button" type="button" @click="enlargeSelection">放大当前选中</button>
+        <button class="secondary-button" type="button" @click="resetSelectionTransform">重置当前选中变换</button>
+        <label class="checkbox-item"><input v-model="gizmoEnabled" type="checkbox" @change="onGizmoEnabledToggle" /><span>启用 Gizmo</span></label>
+        <label class="field-item">
+          <span>Gizmo 模式</span>
+          <select v-model="gizmoMode" @change="onGizmoModeChange">
+            <option value="translate">translate</option>
+            <option value="rotate">rotate</option>
+            <option value="scale">scale</option>
+          </select>
+        </label>
+        <label class="field-item">
+          <span>Gizmo 空间</span>
+          <select v-model="gizmoSpace" @change="onGizmoSpaceChange">
+            <option value="world">world</option>
+            <option value="local">local</option>
+          </select>
+        </label>
+        <button class="action-button" type="button" @click="attachGizmoToSelection">将 Gizmo 附着到选中对象</button>
+        <button class="secondary-button" type="button" @click="detachGizmo">解除 Gizmo</button>
+        <label class="checkbox-item"><input v-model="timePaused" type="checkbox" @change="onTimePauseToggle" /><span>暂停时间推进</span></label>
+        <button class="action-button" type="button" @click="playSelectionAnimation">播放当前选中动画</button>
+        <button class="secondary-button" type="button" @click="pauseSelectionAnimation">暂停当前选中动画</button>
+        <button class="secondary-button" type="button" @click="resumeSelectionAnimation">恢复当前选中动画</button>
+        <button class="secondary-button" type="button" @click="stopAllAnimations">停止全部动画</button>
+      </div>
+
+      <div class="telemetry-card">
+        <div class="telemetry-row"><span class="telemetry-label">Backend</span><span>{{ backendLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Features</span><span>{{ featureLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Scene</span><span>{{ sceneLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Viewport</span><span>{{ viewportLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Camera</span><span>{{ cameraLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Interaction</span><span>{{ interactionLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Selection</span><span>{{ selectionLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Environment</span><span>{{ environmentLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Materials</span><span>{{ materialLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Highlight</span><span>{{ highlightLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Textures</span><span>{{ textureLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Transform</span><span>{{ transformLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Shadow</span><span>{{ shadowLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Gizmo</span><span>{{ gizmoLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">PostFX</span><span>{{ postprocessingLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Time</span><span>{{ timeLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Animation</span><span>{{ animationLabel }}</span></div>
       </div>
 
       <footer class="status-bar">
@@ -129,11 +975,12 @@ const resolveErrorMessage = (error: unknown): string => {
   width: 100vw;
   height: 100vh;
   z-index: 1;
-  background-color: #1a1a1a;
+  background:
+    radial-gradient(circle at top, rgba(72, 157, 255, 0.24), transparent 36%),
+    linear-gradient(180deg, #07111f 0%, #03070d 100%);
   outline: none;
 }
 
-/* Let pointer events fall through to the canvas so OrbitControls stays usable. */
 .ui-layer {
   position: absolute;
   top: 0;
@@ -149,19 +996,18 @@ const resolveErrorMessage = (error: unknown): string => {
   align-items: flex-start;
 }
 
-/* Restore pointer handling only inside the control panel. */
 .upload-card {
   pointer-events: auto;
-  width: 340px;
+  width: min(360px, calc(100vw - 32px));
   padding: 24px;
-  background: rgba(25, 25, 25, 0.85);
+  background: rgba(8, 14, 24, 0.84);
   backdrop-filter: blur(15px);
   -webkit-backdrop-filter: blur(15px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-  color: #fff;
-  font-family: 'Inter', -apple-system, sans-serif;
+  border: 1px solid rgba(129, 190, 255, 0.2);
+  border-radius: 18px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  color: #f2f7ff;
+  font-family: 'Segoe UI', 'PingFang SC', sans-serif;
 }
 
 header {
@@ -174,43 +1020,43 @@ header {
 h2 {
   margin: 0;
   font-size: 1.3rem;
-  color: #00ff00;
+  color: #8bd3ff;
   font-weight: 700;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.3px;
 }
 
 .version {
   font-size: 0.7rem;
-  background: rgba(0, 255, 0, 0.1);
-  color: #00ff00;
-  padding: 2px 8px;
+  background: rgba(139, 211, 255, 0.1);
+  color: #8bd3ff;
+  padding: 3px 8px;
   border-radius: 10px;
-  border: 1px solid rgba(0, 255, 0, 0.2);
+  border: 1px solid rgba(139, 211, 255, 0.2);
 }
 
 .description {
-  font-size: 0.85rem;
-  color: #999;
-  line-height: 1.5;
-  margin-bottom: 24px;
+  font-size: 0.86rem;
+  color: #a8bdd1;
+  line-height: 1.6;
+  margin-bottom: 20px;
 }
 
 .custom-file-upload {
   display: block;
   width: 100%;
   padding: 12px;
-  background: #00ff00;
-  color: #000;
+  background: linear-gradient(135deg, #8bd3ff 0%, #5eb6ff 100%);
+  color: #05101c;
   text-align: center;
-  border-radius: 8px;
-  font-weight: 600;
+  border-radius: 10px;
+  font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .custom-file-upload:hover {
-  background: #00cc00;
   transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(94, 182, 255, 0.28);
 }
 
 .custom-file-upload input[type="file"] {
@@ -219,8 +1065,8 @@ h2 {
 
 .file-info {
   margin-top: 10px;
-  font-size: 0.75rem;
-  color: #666;
+  font-size: 0.78rem;
+  color: #87a0b7;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -232,36 +1078,121 @@ h2 {
   margin: 20px 0;
 }
 
+.controls-section {
+  display: grid;
+  gap: 12px;
+}
+
 .checkbox-item {
   display: flex;
   align-items: center;
   gap: 12px;
   cursor: pointer;
   font-size: 0.9rem;
-  color: #ddd;
+  color: #d9e7f3;
 }
 
 .checkbox-item input[type="checkbox"] {
-  accent-color: #00ff00;
+  accent-color: #73c6ff;
   width: 18px;
   height: 18px;
   cursor: pointer;
 }
 
+.field-item {
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: #d9e7f3;
+}
+
+.field-item select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(139, 211, 255, 0.2);
+  background: rgba(255, 255, 255, 0.04);
+  color: #d9e7f3;
+}
+
+.field-item input[type="number"] {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(139, 211, 255, 0.2);
+  background: rgba(255, 255, 255, 0.04);
+  color: #d9e7f3;
+}
+
+.action-button,
+.secondary-button {
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(139, 211, 255, 0.2);
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.action-button {
+  background: linear-gradient(135deg, #ffc46b 0%, #ffb84d 100%);
+  color: #2a1500;
+}
+
+.secondary-button {
+  background: rgba(255, 255, 255, 0.04);
+  color: #d9e7f3;
+}
+
+.action-button:hover,
+.secondary-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+}
+
+.secondary-button:hover {
+  border-color: rgba(139, 211, 255, 0.34);
+}
+
+.telemetry-card {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: grid;
+  gap: 10px;
+}
+
+.telemetry-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 0.78rem;
+  color: #dbe7f3;
+}
+
+.telemetry-label {
+  color: #7f97ae;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
 .status-bar {
-  margin-top: 24px;
+  margin-top: 18px;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.75rem;
-  color: #888;
+  font-size: 0.76rem;
+  color: #9db2c6;
 }
 
 .status-indicator {
   width: 6px;
   height: 6px;
-  background: #00ff00;
+  background: #8bd3ff;
   border-radius: 50%;
-  box-shadow: 0 0 8px #00ff00;
+  box-shadow: 0 0 8px rgba(139, 211, 255, 0.9);
 }
 </style>

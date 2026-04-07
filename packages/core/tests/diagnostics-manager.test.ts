@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
+import { Logger } from '../src/diagnostics/Logger'
+
+function createDiagnosticsManager() {
+  return new DiagnosticsManager(new Logger('debug'), {
+    enabled: true,
+    maxStoredErrors: 2,
+    maxStoredEvents: 2,
+    sdkVersion: 'test-sdk',
+  })
+}
+
+describe('DiagnosticsManager', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('returns diagnostics snapshots with scene summary and defensive copies', () => {
+    const manager = createDiagnosticsManager()
+
+    manager.setRendererState({
+      backend: 'webgl',
+      capabilities: {
+        webgl2: true,
+        antialias: true,
+        precision: 'highp',
+      },
+      features: ['baseline-webgl'],
+      initialized: true,
+    })
+    manager.setViewportState({
+      width: 1280,
+      height: 720,
+      pixelRatio: 2,
+    })
+    manager.setSceneState({
+      rootChildren: 3,
+      totalObjects: 14,
+      loadedModelCount: 2,
+      loadedModelNames: ['robot', 'car'],
+    })
+    manager.trackResourceLoadStart('/models/robot.glb')
+    manager.trackResourceLoadSuccess('/models/robot.glb')
+    manager.recordEvent({
+      level: 'info',
+      module: 'DiagnosticsManager.test',
+      event: 'snapshotRequested',
+      message: 'Testing diagnostics snapshot.',
+      phase: 'runtime',
+    })
+    manager.recordError({
+      code: 'C3D-TEST-001',
+      level: 'error',
+      module: 'DiagnosticsManager.test',
+      message: 'Testing diagnostics error snapshot.',
+      phase: 'runtime',
+      action: 'testSnapshot',
+    })
+
+    const snapshot = manager.getSnapshot()
+
+    expect(snapshot.sdkVersion).toBe('test-sdk')
+    expect(snapshot.backend).toBe('webgl')
+    expect(snapshot.features).toEqual(['baseline-webgl'])
+    expect(snapshot.scene).toEqual({
+      rootChildren: 3,
+      totalObjects: 14,
+      loadedModelCount: 2,
+      loadedModelNames: ['robot', 'car'],
+    })
+    expect(snapshot.runtime.viewport).toEqual({
+      width: 1280,
+      height: 720,
+      pixelRatio: 2,
+    })
+    expect(snapshot.resources).toMatchObject({
+      started: 1,
+      succeeded: 1,
+      failed: 0,
+      lastResourceUrl: '/models/robot.glb',
+      lastFailureCode: null,
+    })
+
+    snapshot.features.push('mutated-feature')
+    snapshot.scene.loadedModelNames.push('mutated-model')
+    snapshot.recentEvents.length = 0
+
+    const nextSnapshot = manager.getSnapshot()
+
+    expect(nextSnapshot.features).toEqual(['baseline-webgl'])
+    expect(nextSnapshot.scene.loadedModelNames).toEqual(['robot', 'car'])
+    expect(nextSnapshot.recentEvents).toHaveLength(1)
+  })
+
+  it('trims stored events and errors to the configured max size', () => {
+    const manager = createDiagnosticsManager()
+
+    manager.recordEvent({
+      level: 'info',
+      module: 'DiagnosticsManager.test',
+      event: 'event-1',
+      message: 'event-1',
+    })
+    manager.recordEvent({
+      level: 'info',
+      module: 'DiagnosticsManager.test',
+      event: 'event-2',
+      message: 'event-2',
+    })
+    manager.recordEvent({
+      level: 'info',
+      module: 'DiagnosticsManager.test',
+      event: 'event-3',
+      message: 'event-3',
+    })
+
+    manager.recordError({
+      code: 'C3D-TEST-001',
+      level: 'error',
+      module: 'DiagnosticsManager.test',
+      message: 'error-1',
+    })
+    manager.recordError({
+      code: 'C3D-TEST-002',
+      level: 'error',
+      module: 'DiagnosticsManager.test',
+      message: 'error-2',
+    })
+    manager.recordError({
+      code: 'C3D-TEST-003',
+      level: 'error',
+      module: 'DiagnosticsManager.test',
+      message: 'error-3',
+    })
+
+    const snapshot = manager.getSnapshot()
+
+    expect(snapshot.recentEvents).toHaveLength(2)
+    expect(snapshot.recentEvents.map((record) => record.event)).toEqual([
+      'event-2',
+      'event-3',
+    ])
+    expect(snapshot.recentErrors).toHaveLength(2)
+    expect(snapshot.recentErrors.map((record) => record.code)).toEqual([
+      'C3D-TEST-002',
+      'C3D-TEST-003',
+    ])
+  })
+})

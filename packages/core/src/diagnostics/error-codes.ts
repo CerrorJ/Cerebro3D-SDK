@@ -48,3 +48,18 @@ export const ASSET_ERROR_CODES = {
 export const EVENT_ERROR_CODES = {
   LISTENER_FAILED: 'C3D-EVENT-001',
 } as const
+
+/**
+ * 纹理相关错误码。
+ */
+export const TEXTURE_ERROR_CODES = {
+  LOAD_FAILED: 'C3D-TEXTURE-001',
+} as const
+
+/**
+ * 环境资源相关错误码。
+ */
+export const ENVIRONMENT_ERROR_CODES = {
+  LOAD_FAILED: 'C3D-ENVIRONMENT-001',
+  PMREM_FAILED: 'C3D-ENVIRONMENT-002',
+} as const

@@ -1,18 +1,34 @@
+import type {
+  AnimationFacade,
+  GizmoFacade,
+  PostProcessingFacade,
+  ShadowFacade,
+  TimeFacade,
+} from './facades'
+import type { SupportedModelExtension } from '../assets/types'
 import type { EngineOptions } from '../config/types'
 import type { DiagnosticsFacade, DiagnosticsSnapshot } from '../diagnostics/types'
+import type { EngineEventMap } from '../events/event-map'
+import type { EventHandler, EventKey } from '../events/event-types'
 import { SDK_VERSION } from './constants'
 import { EngineKernel } from './EngineKernel'
-import type { EngineContainer, EngineRuntimeState } from './types'
-import type { SupportedModelExtension } from '../assets/types'
-import type { EventHandler, EventKey } from '../events/event-types'
-import type { EngineEventMap } from '../events/event-map'
 import type {
   AssetFacade,
   CameraFacade,
+  CapabilityFacade,
+  EnvironmentFacade,
   EventFacade,
   HelperFacade,
+  HighlightFacade,
+  MaterialFacade,
   RenderFacade,
+  SceneFacade,
+  SelectionFacade,
+  TextureFacade,
+  TransformFacade,
 } from './facades'
+import type { EngineContainer, EngineRuntimeState } from './types'
+import type { TransformInput } from '../scene/types'
 
 /**
  * `packages/core` 提供给业务侧的主入口。
@@ -23,26 +39,91 @@ export class CerebroEngine {
    * 资源相关稳定门面。
    */
   public readonly assets: AssetFacade = {
-    loadLocalModel: async (file: File): Promise<void> => this.loadLocalModel(file),
+    loadLocalModel: async (file: File): Promise<void> => this.kernel.loadLocalModel(file),
     loadModelFromURL: async (
       url: string,
       extension?: SupportedModelExtension
-    ): Promise<void> => this.loadModelFromURL(url, extension),
-    clear: (): void => this.clearModels(),
+    ): Promise<void> => this.kernel.loadModelFromURL(url, extension),
+    clear: (): void => this.kernel.clearModels(),
   }
 
   /**
    * 辅助对象相关稳定门面。
    */
   public readonly helpers: HelperFacade = {
-    setGridVisible: (visible: boolean): void => this.setGridVisible(visible),
-    setAxesVisible: (visible: boolean): void => this.setAxesVisible(visible),
+    setGridVisible: (visible: boolean): void => this.kernel.setGridVisible(visible),
+    setAxesVisible: (visible: boolean): void => this.kernel.setAxesVisible(visible),
   }
+
+  /**
+   * 当前渲染后端与能力状态门面。
+   */
+  public readonly capabilities: CapabilityFacade
+
+  /**
+   * 场景相关稳定门面。
+   */
+  public readonly scene: SceneFacade
 
   /**
    * 相机相关稳定门面。
    */
   public readonly camera: CameraFacade
+
+  /**
+   * 环境相关稳定门面。
+   */
+  public readonly environment: EnvironmentFacade
+
+  /**
+   * 选择相关稳定门面。
+   */
+  public readonly selection: SelectionFacade
+
+  /**
+   * Gizmo facade.
+   */
+  public readonly gizmo: GizmoFacade
+
+  /**
+   * 材质相关稳定门面。
+   */
+  public readonly materials: MaterialFacade
+
+  /**
+   * 高亮相关稳定门面。
+   */
+  public readonly highlight: HighlightFacade
+
+  /**
+   * 纹理相关稳定门面。
+   */
+  public readonly textures: TextureFacade
+
+  /**
+   * 变换相关稳定门面。
+   */
+  public readonly transform: TransformFacade
+
+  /**
+   * 阴影相关稳定门面。
+   */
+  public readonly shadow: ShadowFacade
+
+  /**
+   * 后处理相关稳定门面。
+   */
+  public readonly postprocessing: PostProcessingFacade
+
+  /**
+   * 时间相关稳定门面。
+   */
+  public readonly time: TimeFacade
+
+  /**
+   * 动画相关稳定门面。
+   */
+  public readonly animation: AnimationFacade
 
   /**
    * 渲染相关稳定门面。
@@ -56,11 +137,11 @@ export class CerebroEngine {
     on: <TEventKey extends EventKey<EngineEventMap>>(
       event: TEventKey,
       handler: EventHandler<EngineEventMap, TEventKey>
-    ): (() => void) => this.on(event, handler),
+    ): (() => void) => this.kernel.on(event, handler),
     off: <TEventKey extends EventKey<EngineEventMap>>(
       event: TEventKey,
       handler: EventHandler<EngineEventMap, TEventKey>
-    ): void => this.off(event, handler),
+    ): void => this.kernel.off(event, handler),
   }
 
   /**
@@ -71,10 +152,193 @@ export class CerebroEngine {
   }
 
   private constructor(private readonly kernel: EngineKernel) {
+    this.capabilities = {
+      get state() {
+        return kernel.getCapabilityState()
+      },
+      hasFeature: (feature: string): boolean => kernel.hasFeature(feature),
+    }
+
+    this.scene = {
+      get summary() {
+        return kernel.getSceneSummary()
+      },
+      findByName: (name: string) => kernel.findSceneObjectByName(name),
+      getBoundsByName: (name: string) => kernel.getSceneBoundsByName(name),
+    }
+
     this.camera = {
       get state() {
         return kernel.getCameraState()
       },
+    }
+
+    this.environment = {
+      get state() {
+        return kernel.getEnvironmentState()
+      },
+      setBackgroundColor: (color: string | number): void =>
+        kernel.setBackgroundColor(color),
+      setBackgroundMapFromURL: async (url: string): Promise<void> =>
+        kernel.setBackgroundMapFromURL(url),
+      clearBackground: (): void => kernel.clearBackground(),
+      setEnvironmentMapFromURL: async (url: string): Promise<void> =>
+        kernel.setEnvironmentMapFromURL(url),
+      clearEnvironment: (): void => kernel.clearEnvironment(),
+    }
+
+    this.selection = {
+      get current() {
+        return kernel.getSelectionState()
+      },
+      clear: (): void => kernel.clearSelection(),
+    }
+
+    this.gizmo = {
+      get state() {
+        return kernel.getGizmoState()
+      },
+      setEnabled: (enabled: boolean): void => kernel.setGizmoEnabled(enabled),
+      setMode: (mode) => kernel.setGizmoMode(mode),
+      setSpace: (space) => kernel.setGizmoSpace(space),
+      attachByName: (name: string): boolean => kernel.attachGizmoByName(name),
+      attachSelection: (): boolean => kernel.attachGizmoToSelection(),
+      detach: (): void => kernel.detachGizmo(),
+    }
+
+    this.materials = {
+      get state() {
+        return kernel.getMaterialState()
+      },
+      applyColorByName: (name: string, color: string | number): boolean =>
+        kernel.applyMaterialColorByName(name, color),
+      applyColorToSelection: (color: string | number): boolean =>
+        kernel.applyMaterialColorToSelection(color),
+      setWireframeByName: (name: string, enabled: boolean): boolean =>
+        kernel.setMaterialWireframeByName(name, enabled),
+      setWireframeOnSelection: (enabled: boolean): boolean =>
+        kernel.setSelectionMaterialWireframe(enabled),
+      clearByName: (name: string): boolean => kernel.clearMaterialByName(name),
+      clearSelection: (): boolean => kernel.clearSelectionMaterial(),
+      clearAll: (): void => kernel.clearAllMaterialOverrides(),
+    }
+
+    this.highlight = {
+      get state() {
+        return kernel.getHighlightState()
+      },
+      setHoverEnabled: (enabled: boolean): void => kernel.setHoverHighlightEnabled(enabled),
+      setSelectionEnabled: (enabled: boolean): void =>
+        kernel.setSelectionHighlightEnabled(enabled),
+      setHoverColor: (color: string | number): void => kernel.setHoverHighlightColor(color),
+      setSelectionColor: (color: string | number): void =>
+        kernel.setSelectionHighlightColor(color),
+      clear: (): void => kernel.clearHighlights(),
+    }
+
+    this.textures = {
+      get state() {
+        return kernel.getTextureState()
+      },
+      applyColorMapByName: async (name: string, url: string): Promise<boolean> =>
+        kernel.applyTextureByName(name, url),
+      applyColorMapToSelection: async (url: string): Promise<boolean> =>
+        kernel.applyTextureToSelection(url),
+      clearByName: (name: string): boolean => kernel.clearTextureByName(name),
+      clearSelection: (): boolean => kernel.clearSelectionTexture(),
+      clearAll: (): void => kernel.clearAllTextureOverrides(),
+    }
+
+    this.transform = {
+      setPositionByName: (name: string, position: [number, number, number]): boolean =>
+        kernel.setSceneObjectPositionByName(name, position),
+      setPositionOnSelection: (position: [number, number, number]): boolean =>
+        kernel.setSelectionPosition(position),
+      setRotationByName: (name: string, rotation: [number, number, number]): boolean =>
+        kernel.setSceneObjectRotationByName(name, rotation),
+      setRotationOnSelection: (rotation: [number, number, number]): boolean =>
+        kernel.setSelectionRotation(rotation),
+      setScaleByName: (name: string, scale: [number, number, number]): boolean =>
+        kernel.setSceneObjectScaleByName(name, scale),
+      setScaleOnSelection: (scale: [number, number, number]): boolean =>
+        kernel.setSelectionScale(scale),
+      setByName: (name: string, transform: TransformInput): boolean =>
+        kernel.setSceneObjectTransformByName(name, transform),
+      setOnSelection: (transform: TransformInput): boolean =>
+        kernel.setSelectionTransform(transform),
+      lookAtByName: (name: string, target: [number, number, number]): boolean =>
+        kernel.lookAtSceneObjectByName(name, target),
+      lookAtSelection: (target: [number, number, number]): boolean =>
+        kernel.lookAtSelection(target),
+      resetByName: (name: string): boolean => kernel.resetSceneObjectTransformByName(name),
+      resetSelection: (): boolean => kernel.resetSelectionTransform(),
+    }
+
+    this.shadow = {
+      get state() {
+        return kernel.getShadowState()
+      },
+      setEnabled: (enabled: boolean): void => kernel.setShadowEnabled(enabled),
+      setQuality: (quality) => kernel.setShadowQuality(quality),
+      setBias: (bias: number): void => kernel.setShadowBias(bias),
+      setNormalBias: (normalBias: number): void => kernel.setShadowNormalBias(normalBias),
+      setCoverage: (coverage: number): void => kernel.setShadowCoverage(coverage),
+      setMaxDistance: (maxDistance: number): void => kernel.setShadowMaxDistance(maxDistance),
+      setCastByName: (name: string, enabled: boolean): boolean =>
+        kernel.setSceneObjectCastShadowByName(name, enabled),
+      setCastOnSelection: (enabled: boolean): boolean =>
+        kernel.setSelectionCastShadow(enabled),
+      setReceiveByName: (name: string, enabled: boolean): boolean =>
+        kernel.setSceneObjectReceiveShadowByName(name, enabled),
+      setReceiveOnSelection: (enabled: boolean): boolean =>
+        kernel.setSelectionReceiveShadow(enabled),
+      clearByName: (name: string): boolean => kernel.clearShadowByName(name),
+      clearSelection: (): boolean => kernel.clearSelectionShadow(),
+      clearAll: (): void => kernel.clearAllShadows(),
+    }
+
+    this.postprocessing = {
+      get state() {
+        return kernel.getPostProcessingState()
+      },
+      setEnabled: (enabled: boolean): void => kernel.setPostProcessingEnabled(enabled),
+      setOutlineEnabled: (enabled: boolean): void => kernel.setOutlineEnabled(enabled),
+      setBloomEnabled: (enabled: boolean): void => kernel.setBloomEnabled(enabled),
+      setFxaaEnabled: (enabled: boolean): void => kernel.setFxaaEnabled(enabled),
+      setBloomStrength: (strength: number): void => kernel.setBloomStrength(strength),
+      setBloomRadius: (radius: number): void => kernel.setBloomRadius(radius),
+      setBloomThreshold: (threshold: number): void => kernel.setBloomThreshold(threshold),
+    }
+
+    this.time = {
+      get state() {
+        return kernel.getTimeState()
+      },
+      setTimeScale: (scale: number): void => kernel.setTimeScale(scale),
+      pause: (): void => kernel.pauseTime(),
+      resume: (): void => kernel.resumeTime(),
+      reset: (): void => kernel.resetTime(),
+    }
+
+    this.animation = {
+      get state() {
+        return kernel.getAnimationState()
+      },
+      listClipsByName: (name: string) => kernel.listAnimationClipsByName(name),
+      listSelectionClips: () => kernel.listSelectionAnimationClips(),
+      playClipByName: (name: string, clipName?: string): boolean =>
+        kernel.playAnimationClipByName(name, clipName),
+      playSelectionClip: (clipName?: string): boolean =>
+        kernel.playSelectionAnimationClip(clipName),
+      pauseByName: (name: string): boolean => kernel.pauseAnimationByName(name),
+      pauseSelection: (): boolean => kernel.pauseSelectionAnimation(),
+      pauseAll: (): void => kernel.pauseAllAnimations(),
+      resumeByName: (name: string): boolean => kernel.resumeAnimationByName(name),
+      resumeSelection: (): boolean => kernel.resumeSelectionAnimation(),
+      resumeAll: (): void => kernel.resumeAllAnimations(),
+      stopByName: (name: string): boolean => kernel.stopAnimationByName(name),
+      stopSelection: (): boolean => kernel.stopSelectionAnimation(),
+      stopAll: (): void => kernel.stopAllAnimations(),
     }
 
     this.render = {
@@ -84,7 +348,7 @@ export class CerebroEngine {
       get viewport() {
         return kernel.getViewportState()
       },
-      resize: (): void => this.resize(),
+      resize: (): void => kernel.resize(),
     }
   }
 
@@ -98,82 +362,6 @@ export class CerebroEngine {
   ): Promise<CerebroEngine> {
     const kernel = await EngineKernel.create(container, options)
     return new CerebroEngine(kernel)
-  }
-
-  /**
-   * 加载业务侧选择的本地模型文件。
-   */
-  public async loadLocalModel(file: File): Promise<void> {
-    await this.kernel.loadLocalModel(file)
-  }
-
-  /**
-   * 从远程地址加载模型资源。
-   */
-  public async loadModelFromURL(
-    url: string,
-    extension?: SupportedModelExtension
-  ): Promise<void> {
-    await this.kernel.loadModelFromURL(url, extension)
-  }
-
-  /**
-   * 控制默认网格辅助线是否可见。
-   */
-  public setGridVisible(visible: boolean): void {
-    this.kernel.setGridVisible(visible)
-  }
-
-  /**
-   * 控制默认坐标轴辅助线是否可见。
-   */
-  public setAxesVisible(visible: boolean): void {
-    this.kernel.setAxesVisible(visible)
-  }
-
-  /**
-   * 手动同步容器尺寸与像素比。
-   * 适用于宿主侧完成布局变化后主动触发一次视口刷新。
-   */
-  public resize(): void {
-    this.kernel.resize()
-  }
-
-  /**
-   * 清理当前已加载的模型对象及其关联 GPU/材质资源。
-   * 默认灯光、辅助线和渲染器本身不会被销毁。
-   */
-  public clearModels(): void {
-    this.kernel.clearModels()
-  }
-
-  /**
-   * 订阅引擎事件。
-   * 返回一个取消订阅函数，便于宿主侧在组件卸载时直接清理。
-   */
-  public on<TEventKey extends EventKey<EngineEventMap>>(
-    event: TEventKey,
-    handler: EventHandler<EngineEventMap, TEventKey>
-  ): () => void {
-    return this.kernel.on(event, handler)
-  }
-
-  /**
-   * 取消订阅引擎事件。
-   */
-  public off<TEventKey extends EventKey<EngineEventMap>>(
-    event: TEventKey,
-    handler: EventHandler<EngineEventMap, TEventKey>
-  ): void {
-    this.kernel.off(event, handler)
-  }
-
-  /**
-   * 兼容性诊断入口。
-   * 如果业务侧不希望依赖 `diagnostics` 门面，可以直接调用这个方法。
-   */
-  public getDiagnosticsSnapshot(): DiagnosticsSnapshot {
-    return this.kernel.getDiagnosticsSnapshot()
   }
 
   /**

@@ -20,6 +20,14 @@ export class RendererManager implements RendererFacade {
     return this.getRenderer().domElement
   }
 
+  /**
+   * 当前底层 WebGLRenderer 实例。
+   * 仅供内部模块协作使用，不属于对外业务 API。
+   */
+  public get instance(): WebGLRenderer {
+    return this.getRenderer()
+  }
+
   public init(): void {
     if (this.isInitialized) {
       return

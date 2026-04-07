@@ -8,6 +8,7 @@ import type {
   EnvironmentSummary,
   RendererDiagnosticsStateInput,
   ResourceLoadSummary,
+  SceneDiagnosticsSummary,
   ViewportDiagnosticsState,
 } from './types'
 
@@ -39,6 +40,12 @@ export class DiagnosticsManager {
     lastFailureCode: null,
   }
   private readonly environment: EnvironmentSummary = this.captureEnvironmentSummary()
+  private scene: SceneDiagnosticsSummary = {
+    rootChildren: 0,
+    totalObjects: 0,
+    loadedModelCount: 0,
+    loadedModelNames: [],
+  }
   private runtimeState: DiagnosticsRuntimeState = {
     engineState: 'idle',
     rendererInitialized: false,
@@ -114,6 +121,13 @@ export class DiagnosticsManager {
     }
   }
 
+  public setSceneState(state: SceneDiagnosticsSummary): void {
+    this.scene = {
+      ...state,
+      loadedModelNames: [...state.loadedModelNames],
+    }
+  }
+
   public trackResourceLoadStart(resourceUrl: string): void {
     this.resources = {
       ...this.resources,
@@ -152,6 +166,10 @@ export class DiagnosticsManager {
       capabilities: { ...this.capabilities },
       resources: { ...this.resources },
       environment: { ...this.environment },
+      scene: {
+        ...this.scene,
+        loadedModelNames: [...this.scene.loadedModelNames],
+      },
       runtime: {
         ...this.runtimeState,
         viewport: this.runtimeState.viewport

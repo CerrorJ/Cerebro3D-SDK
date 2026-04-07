@@ -84,6 +84,17 @@ export interface EnvironmentSummary {
 }
 
 /**
+ * 场景摘要。
+ * 用于从诊断视角观察当前已接入场景的核心结构信息。
+ */
+export interface SceneDiagnosticsSummary {
+  rootChildren: number
+  totalObjects: number
+  loadedModelCount: number
+  loadedModelNames: string[]
+}
+
+/**
  * 诊断系统观察到的运行时状态。
  */
 export interface DiagnosticsRuntimeState {
@@ -113,6 +124,7 @@ export interface DiagnosticsSnapshot {
   capabilities: CapabilitySummary
   resources: ResourceLoadSummary
   environment: EnvironmentSummary
+  scene: SceneDiagnosticsSummary
   runtime: DiagnosticsRuntimeState
   recentEvents: DiagnosticRecord[]
   recentErrors: CerebroErrorPayload[]

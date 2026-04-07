@@ -1,7 +1,22 @@
+import type {
+  AnimationClipSnapshot,
+  AnimationState,
+} from '../animation/types'
 import type { SupportedModelExtension } from '../assets/types'
+import type { CapabilitySummary } from '../diagnostics/types'
+import type { EnvironmentState } from '../environment/types'
 import type { EngineEventMap } from '../events/event-map'
 import type { EventHandler, EventKey } from '../events/event-types'
+import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
+import type { HighlightState } from '../highlight/types'
+import type { SelectionSnapshot } from '../interaction/types'
+import type { MaterialState } from '../materials/types'
+import type { PostProcessingState } from '../postprocessing/types'
+import type { TextureState } from '../textures/types'
 import type { ViewportState } from '../render/types'
+import type { TransformInput } from '../scene/types'
+import type { ShadowQualityPreset, ShadowState } from '../shadow/types'
+import type { TimeState } from '../time/types'
 
 /**
  * 资源门面。
@@ -42,6 +57,81 @@ export interface HelperFacade {
 }
 
 /**
+ * 当前渲染后端与能力摘要。
+ */
+export interface CapabilityState {
+  backend: 'webgl' | 'unknown'
+  features: string[]
+  summary: CapabilitySummary
+}
+
+/**
+ * 能力门面。
+ * 用于以稳定语义读取当前渲染后端和能力状态。
+ */
+export interface CapabilityFacade {
+  /**
+   * 当前能力状态快照。
+   */
+  readonly state: Readonly<CapabilityState>
+
+  /**
+   * 判断当前运行环境是否具备某项已启用特性。
+   */
+  hasFeature(feature: string): boolean
+}
+
+/**
+ * 场景对象快照。
+ */
+export interface SceneObjectSnapshot {
+  name: string | null
+  type: string
+  visible: boolean
+  childCount: number
+}
+
+/**
+ * 场景对象包围快照。
+ */
+export interface SceneBoundsSnapshot {
+  center: [number, number, number]
+  size: [number, number, number]
+  maxDim: number
+}
+
+/**
+ * 场景摘要快照。
+ */
+export interface SceneSummary {
+  rootChildren: number
+  totalObjects: number
+  loadedModelCount: number
+  loadedModelNames: string[]
+}
+
+/**
+ * 场景门面。
+ * 先提供只读和最小查询能力，避免直接暴露 Three.js 根场景实例。
+ */
+export interface SceneFacade {
+  /**
+   * 当前场景摘要快照。
+   */
+  readonly summary: Readonly<SceneSummary>
+
+  /**
+   * 按名称查找场景对象快照。
+   */
+  findByName(name: string): SceneObjectSnapshot | null
+
+  /**
+   * 按名称获取对象包围信息快照。
+   */
+  getBoundsByName(name: string): SceneBoundsSnapshot | null
+}
+
+/**
  * 相机状态快照。
  */
 export interface CameraState {
@@ -60,6 +150,443 @@ export interface CameraFacade {
    * 当前相机状态快照。
    */
   readonly state: Readonly<CameraState>
+}
+
+/**
+ * 选择门面。
+ */
+export interface SelectionFacade {
+  /**
+   * 当前选中对象快照。
+   */
+  readonly current: Readonly<SelectionSnapshot> | null
+
+  /**
+   * 清空当前选择。
+   */
+  clear(): void
+}
+
+export interface GizmoFacade {
+  readonly state: Readonly<GizmoState>
+  setEnabled(enabled: boolean): void
+  setMode(mode: GizmoMode): void
+  setSpace(space: GizmoSpace): void
+  attachByName(name: string): boolean
+  attachSelection(): boolean
+  detach(): void
+}
+
+/**
+ * 环境门面。
+ */
+export interface EnvironmentFacade {
+  /**
+   * 当前环境状态快照。
+   */
+  readonly state: Readonly<EnvironmentState>
+
+  /**
+   * 设置场景背景色。
+   */
+  setBackgroundColor(color: string | number): void
+
+  /**
+   * 从远程地址加载背景贴图；支持常规等距全景图和 `.hdr`。
+   */
+  setBackgroundMapFromURL(url: string): Promise<void>
+
+  /**
+   * 清空当前背景。
+   */
+  clearBackground(): void
+
+  /**
+   * 从远程地址加载环境贴图；支持常规等距全景图和 `.hdr`。
+   */
+  setEnvironmentMapFromURL(url: string): Promise<void>
+
+  /**
+   * 清空当前环境贴图。
+   */
+  clearEnvironment(): void
+}
+
+/**
+ * 材质门面。
+ */
+export interface MaterialFacade {
+  /**
+   * 当前材质覆盖状态快照。
+   */
+  readonly state: Readonly<MaterialState>
+
+  /**
+   * 按名称对目标对象应用颜色覆盖。
+   */
+  applyColorByName(name: string, color: string | number): boolean
+
+  /**
+   * 对当前选中对象应用颜色覆盖。
+   */
+  applyColorToSelection(color: string | number): boolean
+
+  /**
+   * 按名称切换目标对象的线框状态。
+   */
+  setWireframeByName(name: string, enabled: boolean): boolean
+
+  /**
+   * 切换当前选中对象的线框状态。
+   */
+  setWireframeOnSelection(enabled: boolean): boolean
+
+  /**
+   * 按名称清理目标对象上的材质覆盖。
+   */
+  clearByName(name: string): boolean
+
+  /**
+   * 清理当前选中对象上的材质覆盖。
+   */
+  clearSelection(): boolean
+
+  /**
+   * 清理当前全部材质覆盖。
+   */
+  clearAll(): void
+}
+
+/**
+ * 高亮门面。
+ */
+export interface HighlightFacade {
+  /**
+   * 当前高亮状态快照。
+   */
+  readonly state: Readonly<HighlightState>
+
+  /**
+   * 切换 hover 高亮。
+   */
+  setHoverEnabled(enabled: boolean): void
+
+  /**
+   * 切换 selection 高亮。
+   */
+  setSelectionEnabled(enabled: boolean): void
+
+  /**
+   * 设置 hover 高亮颜色。
+   */
+  setHoverColor(color: string | number): void
+
+  /**
+   * 设置 selection 高亮颜色。
+   */
+  setSelectionColor(color: string | number): void
+
+  /**
+   * 清理当前全部高亮状态。
+   */
+  clear(): void
+}
+
+/**
+ * 纹理门面。
+ */
+export interface TextureFacade {
+  /**
+   * 当前纹理覆盖与缓存状态快照。
+   */
+  readonly state: Readonly<TextureState>
+
+  /**
+   * 按名称对目标对象应用颜色贴图。
+   */
+  applyColorMapByName(name: string, url: string): Promise<boolean>
+
+  /**
+   * 对当前选中对象应用颜色贴图。
+   */
+  applyColorMapToSelection(url: string): Promise<boolean>
+
+  /**
+   * 按名称清理目标对象上的纹理覆盖。
+   */
+  clearByName(name: string): boolean
+
+  /**
+   * 清理当前选中对象上的纹理覆盖。
+   */
+  clearSelection(): boolean
+
+  /**
+   * 清理当前全部纹理覆盖。
+   */
+  clearAll(): void
+}
+
+/**
+ * 变换门面。
+ */
+export interface TransformFacade {
+  /**
+   * 按名称设置目标对象位置。
+   */
+  setPositionByName(name: string, position: [number, number, number]): boolean
+
+  /**
+   * 设置当前选中对象位置。
+   */
+  setPositionOnSelection(position: [number, number, number]): boolean
+
+  /**
+   * 按名称设置目标对象旋转。
+   */
+  setRotationByName(name: string, rotation: [number, number, number]): boolean
+
+  /**
+   * 设置当前选中对象旋转。
+   */
+  setRotationOnSelection(rotation: [number, number, number]): boolean
+
+  /**
+   * 按名称设置目标对象缩放。
+   */
+  setScaleByName(name: string, scale: [number, number, number]): boolean
+
+  /**
+   * 设置当前选中对象缩放。
+   */
+  setScaleOnSelection(scale: [number, number, number]): boolean
+
+  /**
+   * 按名称设置目标对象完整变换。
+   */
+  setByName(name: string, transform: TransformInput): boolean
+
+  /**
+   * 设置当前选中对象完整变换。
+   */
+  setOnSelection(transform: TransformInput): boolean
+
+  /**
+   * 按名称让目标对象朝向某个世界坐标。
+   */
+  lookAtByName(name: string, target: [number, number, number]): boolean
+
+  /**
+   * 让当前选中对象朝向某个世界坐标。
+   */
+  lookAtSelection(target: [number, number, number]): boolean
+
+  /**
+   * 按名称重置目标对象变换。
+   */
+  resetByName(name: string): boolean
+
+  /**
+   * 重置当前选中对象变换。
+   */
+  resetSelection(): boolean
+}
+
+/**
+ * 阴影门面。
+ */
+export interface ShadowFacade {
+  /**
+   * 当前阴影状态快照。
+   */
+  readonly state: Readonly<ShadowState>
+
+  /**
+   * 切换全局阴影开关。
+   */
+  setEnabled(enabled: boolean): void
+
+  /**
+   * 设置阴影质量预设。
+   */
+  setQuality(quality: ShadowQualityPreset): void
+
+  /**
+   * 设置阴影 bias。
+   */
+  setBias(bias: number): void
+
+  /**
+   * 设置阴影 normal bias。
+   */
+  setNormalBias(normalBias: number): void
+
+  /**
+   * 设置阴影视锥覆盖范围。
+   */
+  setCoverage(coverage: number): void
+
+  /**
+   * 设置阴影最大作用距离。
+   */
+  setMaxDistance(maxDistance: number): void
+
+  /**
+   * 按名称切换对象投射阴影。
+   */
+  setCastByName(name: string, enabled: boolean): boolean
+
+  /**
+   * 切换当前选中对象投射阴影。
+   */
+  setCastOnSelection(enabled: boolean): boolean
+
+  /**
+   * 按名称切换对象接收阴影。
+   */
+  setReceiveByName(name: string, enabled: boolean): boolean
+
+  /**
+   * 切换当前选中对象接收阴影。
+   */
+  setReceiveOnSelection(enabled: boolean): boolean
+
+  /**
+   * 按名称清理对象阴影状态。
+   */
+  clearByName(name: string): boolean
+
+  /**
+   * 清理当前选中对象阴影状态。
+   */
+  clearSelection(): boolean
+
+  /**
+   * 清理全部阴影对象状态。
+   */
+  clearAll(): void
+}
+
+/**
+ * 后处理门面。
+ */
+export interface PostProcessingFacade {
+  /**
+   * 当前后处理状态快照。
+   */
+  readonly state: Readonly<PostProcessingState>
+
+  /**
+   * 切换后处理主开关。
+   */
+  setEnabled(enabled: boolean): void
+  setOutlineEnabled(enabled: boolean): void
+
+  /**
+   * 切换 Bloom。
+   */
+  setBloomEnabled(enabled: boolean): void
+
+  /**
+   * 切换 FXAA。
+   */
+  setFxaaEnabled(enabled: boolean): void
+
+  /**
+   * 设置 Bloom 强度。
+   */
+  setBloomStrength(strength: number): void
+
+  /**
+   * 设置 Bloom 半径。
+   */
+  setBloomRadius(radius: number): void
+
+  /**
+   * 设置 Bloom 阈值。
+   */
+  setBloomThreshold(threshold: number): void
+}
+
+/**
+ * 时间门面。
+ */
+export interface TimeFacade {
+  /**
+   * 当前时间状态快照。
+   */
+  readonly state: Readonly<TimeState>
+
+  /**
+   * 设置时间缩放倍率。
+   */
+  setTimeScale(scale: number): void
+
+  /**
+   * 暂停时间推进。
+   */
+  pause(): void
+
+  /**
+   * 恢复时间推进。
+   */
+  resume(): void
+
+  /**
+   * 重置时间状态。
+   */
+  reset(): void
+}
+
+/**
+ * 动画门面。
+ */
+export interface AnimationFacade {
+  /**
+   * 当前动画状态快照。
+   */
+  readonly state: Readonly<AnimationState>
+
+  /**
+   * 按名称列出对象上的动画片段。
+   */
+  listClipsByName(name: string): AnimationClipSnapshot[]
+
+  /**
+   * 列出当前选中对象上的动画片段。
+   */
+  listSelectionClips(): AnimationClipSnapshot[]
+
+  /**
+   * 按名称播放对象上的动画片段；未指定名称时默认播放第一个。
+   */
+  playClipByName(name: string, clipName?: string): boolean
+
+  /**
+   * 播放当前选中对象上的动画片段；未指定名称时默认播放第一个。
+   */
+  playSelectionClip(clipName?: string): boolean
+  pauseByName(name: string): boolean
+  pauseSelection(): boolean
+  pauseAll(): void
+  resumeByName(name: string): boolean
+  resumeSelection(): boolean
+  resumeAll(): void
+
+  /**
+   * 按名称停止对象上的动画。
+   */
+  stopByName(name: string): boolean
+
+  /**
+   * 停止当前选中对象上的动画。
+   */
+  stopSelection(): boolean
+
+  /**
+   * 停止全部动画。
+   */
+  stopAll(): void
 }
 
 /**

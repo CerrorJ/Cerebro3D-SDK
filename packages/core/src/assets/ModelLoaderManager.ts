@@ -1,14 +1,20 @@
 import {
+  AnimationClip,
   LoadingManager,
   Mesh,
   MeshStandardMaterial,
   Object3D,
+  type Material,
+  type Texture,
 } from 'three'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
+import { CEREBRO_ANIMATION_CLIPS_KEY } from '../animation/types'
+import type { AssetCacheManager } from './AssetCacheManager'
 import type {
   ModelLoadRequestContext,
   SupportedModelExtension,
@@ -32,7 +38,10 @@ export class ModelLoaderManager {
   private objLoader: OBJLoader | null = null
   private stlLoader: STLLoader | null = null
 
-  constructor(private readonly context: EngineContext) {
+  constructor(
+    private readonly context: EngineContext,
+    private readonly assetCacheManager: AssetCacheManager
+  ) {
     this.manager.onStart = (url, itemsLoaded, itemsTotal) => {
       this.context.eventBus.emit('modelLoadStart', { url, itemsLoaded, itemsTotal })
     }
@@ -82,7 +91,7 @@ export class ModelLoaderManager {
       throw error
     }
 
-    return this.loadModel(url, ext, {
+    return this.loadCachedModel(url, ext, {
       url,
       extension: ext,
     })
@@ -128,6 +137,20 @@ export class ModelLoaderManager {
     this.fbxLoader = null
     this.objLoader = null
     this.stlLoader = null
+  }
+
+  /**
+   * 释放通过远程 URL 缓存加载得到的模型引用。
+   */
+  public releaseLoadedModel(model: Object3D): void {
+    const cacheUrl = this.getCachedModelUrl(model)
+
+    if (!cacheUrl) {
+      return
+    }
+
+    this.assetCacheManager.release('model', cacheUrl)
+    delete model.userData.__cerebroModelCacheUrl
   }
 
   private getGLTFLoader(): GLTFLoader {
@@ -219,18 +242,104 @@ export class ModelLoaderManager {
     }
   }
 
+  private async loadCachedModel(
+    url: string,
+    extension: string,
+    context: ModelLoadRequestContext
+  ): Promise<Object3D> {
+    this.context.diagnosticsManager.trackResourceLoadStart(url)
+    this.context.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'ModelLoaderManager',
+      event: 'modelLoadStart',
+      message: 'Model load request started.',
+      phase: 'runtime',
+      context,
+    })
+
+    try {
+      const sourceModel = await this.assetCacheManager.acquire(
+        'model',
+        url,
+        () => this.loadByExtension(url, extension),
+        (model) => {
+          this.disposeCachedModel(model)
+        }
+      )
+      const clonedModel = this.cloneLoadedModel(sourceModel)
+
+      clonedModel.userData.__cerebroModelCacheUrl = url
+
+      this.context.diagnosticsManager.trackResourceLoadSuccess(url)
+      this.context.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'ModelLoaderManager',
+        event: 'modelLoadSuccess',
+        message: 'Model resource loaded successfully.',
+        phase: 'runtime',
+        context,
+      })
+
+      return clonedModel
+    } catch (error) {
+      const isLoadFailure = this.isLoadFailure(error)
+      const normalizedError = normalizeToCerebroErrorPayload(error, {
+        code: isLoadFailure
+          ? ASSET_ERROR_CODES.LOAD_FAILED
+          : ASSET_ERROR_CODES.PARSE_FAILED,
+        level: 'error',
+        message: isLoadFailure
+          ? 'Failed to load model resource.'
+          : `Failed to parse model resource: ${extension}`,
+        module: 'ModelLoaderManager',
+        phase: 'runtime',
+        action: isLoadFailure ? 'loadResource' : 'parseModel',
+        context,
+      })
+
+      this.context.diagnosticsManager.trackResourceLoadFailure(url, normalizedError.code)
+      this.context.diagnosticsManager.recordError(normalizedError)
+      this.context.eventBus.emit('modelLoadError', {
+        url,
+        error: normalizedError,
+      })
+      throw createCerebroErrorFromPayload(normalizedError)
+    }
+  }
+
   private loadByExtension(url: string, extension: string): Promise<Object3D> {
     return new Promise<Object3D>((resolve, reject) => {
       switch (extension as SupportedModelExtension) {
         case 'gltf':
         case 'glb':
-          this.getGLTFLoader().load(url, (gltf) => resolve(gltf.scene), undefined, reject)
+          this.getGLTFLoader().load(
+            url,
+            (gltf) => resolve(this.attachAnimationClips(gltf.scene, gltf.animations)),
+            undefined,
+            reject
+          )
           return
         case 'fbx':
-          this.getFBXLoader().load(url, (fbx) => resolve(fbx), undefined, reject)
+          this.getFBXLoader().load(
+            url,
+            (fbx) =>
+              resolve(
+                this.attachAnimationClips(
+                  fbx,
+                  (fbx as Object3D & { animations?: AnimationClip[] }).animations ?? []
+                )
+              ),
+            undefined,
+            reject
+          )
           return
         case 'obj':
-          this.getOBJLoader().load(url, (obj) => resolve(obj), undefined, reject)
+          this.getOBJLoader().load(
+            url,
+            (obj) => resolve(this.attachAnimationClips(obj, [])),
+            undefined,
+            reject
+          )
           return
         case 'stl':
           this.getSTLLoader().load(
@@ -240,7 +349,7 @@ export class ModelLoaderManager {
                 geometry,
                 new MeshStandardMaterial({ color: 0x888888 })
               )
-              resolve(mesh)
+              resolve(this.attachAnimationClips(mesh, []))
             },
             undefined,
             reject
@@ -286,5 +395,89 @@ export class ModelLoaderManager {
     }
 
     return false
+  }
+
+  private cloneLoadedModel(model: Object3D): Object3D {
+    const clonedModel = cloneSkeleton(model)
+    const clips = this.getAnimationClips(model)
+
+    if (clips.length > 0) {
+      clonedModel.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [...clips]
+    }
+
+    return clonedModel
+  }
+
+  private getCachedModelUrl(model: Object3D): string | null {
+    const cacheUrl = model.userData.__cerebroModelCacheUrl
+
+    return typeof cacheUrl === 'string' ? cacheUrl : null
+  }
+
+  private disposeCachedModel(model: Object3D): void {
+    const disposedGeometries = new Set<{ dispose(): void }>()
+    const disposedMaterials = new Set<Material>()
+    const disposedTextures = new Set<Texture>()
+
+    model.traverse((node) => {
+      const geometry = (node as Object3D & { geometry?: { dispose(): void } }).geometry
+
+      if (geometry && !disposedGeometries.has(geometry)) {
+        geometry.dispose()
+        disposedGeometries.add(geometry)
+      }
+
+      const material = (node as Object3D & { material?: Material | Material[] }).material
+
+      if (!material) {
+        return
+      }
+
+      const materials = Array.isArray(material) ? material : [material]
+      materials.forEach((item) => {
+        if (disposedMaterials.has(item)) {
+          return
+        }
+
+        Object.values(item).forEach((value) => {
+          if (
+            typeof value === 'object' &&
+            value !== null &&
+            'isTexture' in value &&
+            value.isTexture === true &&
+            !disposedTextures.has(value as Texture)
+          ) {
+            ;(value as Texture).dispose()
+            disposedTextures.add(value as Texture)
+          }
+        })
+
+        item.dispose()
+        disposedMaterials.add(item)
+      })
+    })
+  }
+
+  private attachAnimationClips<TModel extends Object3D>(
+    model: TModel,
+    clips: AnimationClip[]
+  ): TModel {
+    if (clips.length > 0) {
+      model.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [...clips]
+    } else {
+      delete model.userData[CEREBRO_ANIMATION_CLIPS_KEY]
+    }
+
+    return model
+  }
+
+  private getAnimationClips(model: Object3D): AnimationClip[] {
+    const clips = model.userData[CEREBRO_ANIMATION_CLIPS_KEY]
+
+    if (!Array.isArray(clips)) {
+      return []
+    }
+
+    return clips.filter((clip): clip is AnimationClip => clip instanceof AnimationClip)
   }
 }

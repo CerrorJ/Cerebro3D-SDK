@@ -1,0 +1,300 @@
+import {
+  BasicShadowMap,
+  Object3D,
+  PCFShadowMap,
+  PCFSoftShadowMap,
+  type OrthographicCamera,
+} from 'three'
+import type { LifecycleParticipant } from '../lifecycle/types'
+import type { LightingManager } from '../lighting/LightingManager'
+import type { RendererManager } from '../render/RendererManager'
+import type { ObjectManager } from '../scene/ObjectManager'
+import type {
+  ShadowObjectSnapshot,
+  ShadowQualityPreset,
+  ShadowState,
+} from './types'
+
+interface ShadowRecord {
+  objectId: string
+  name: string | null
+  castShadow: boolean
+  receiveShadow: boolean
+}
+
+/**
+ * 统一维护阴影全局开关、质量预设与对象级 cast/receive 语义。
+ */
+export class ShadowManager implements LifecycleParticipant {
+  private enabled = false
+  private quality: ShadowQualityPreset = 'medium'
+  private bias = -0.0006
+  private normalBias = 0
+  private coverage = 40
+  private maxDistance = 200
+  private readonly records = new Map<string, ShadowRecord>()
+
+  constructor(
+    private readonly rendererManager: RendererManager,
+    private readonly lightingManager: LightingManager,
+    private readonly objectManager: ObjectManager
+  ) {}
+
+  public init(): void {
+    this.applyRendererShadowState()
+    this.applyQuality()
+  }
+
+  public dispose(): void {
+    this.clearAll()
+    this.enabled = false
+    this.applyRendererShadowState()
+  }
+
+  /**
+   * 当前阴影状态快照。
+   */
+  public get state(): Readonly<ShadowState> {
+    const objects = [...this.records.values()].map<ShadowObjectSnapshot>((record) => ({
+      objectId: record.objectId,
+      name: record.name,
+      castShadow: record.castShadow,
+      receiveShadow: record.receiveShadow,
+    }))
+
+    return {
+      enabled: this.enabled,
+      quality: this.quality,
+      bias: this.bias,
+      normalBias: this.normalBias,
+      coverage: this.coverage,
+      maxDistance: this.maxDistance,
+      castObjectCount: objects.filter((item) => item.castShadow).length,
+      receiveObjectCount: objects.filter((item) => item.receiveShadow).length,
+      objects,
+    }
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled
+    this.applyRendererShadowState()
+  }
+
+  public setQuality(quality: ShadowQualityPreset): void {
+    this.quality = quality
+    this.applyQuality()
+  }
+
+  public setBias(bias: number): void {
+    this.bias = clampNumber(bias, -0.05, 0.05, this.bias)
+    this.applyShadowCameraSettings()
+  }
+
+  public setNormalBias(normalBias: number): void {
+    this.normalBias = clampNumber(normalBias, 0, 5, this.normalBias)
+    this.applyShadowCameraSettings()
+  }
+
+  public setCoverage(coverage: number): void {
+    this.coverage = clampNumber(coverage, 1, 500, this.coverage)
+    this.applyShadowCameraSettings()
+  }
+
+  public setMaxDistance(maxDistance: number): void {
+    this.maxDistance = clampNumber(maxDistance, 1, 1000, this.maxDistance)
+    this.applyShadowCameraSettings()
+  }
+
+  public setCastShadowByName(name: string, enabled: boolean): boolean {
+    const object = this.objectManager.findByName(name)
+
+    if (!object) {
+      return false
+    }
+
+    return this.setCastShadow(object, enabled)
+  }
+
+  public setCastShadowById(objectId: string, enabled: boolean): boolean {
+    const object = this.objectManager.findById(objectId)
+
+    if (!object) {
+      return false
+    }
+
+    return this.setCastShadow(object, enabled)
+  }
+
+  public setReceiveShadowByName(name: string, enabled: boolean): boolean {
+    const object = this.objectManager.findByName(name)
+
+    if (!object) {
+      return false
+    }
+
+    return this.setReceiveShadow(object, enabled)
+  }
+
+  public setReceiveShadowById(objectId: string, enabled: boolean): boolean {
+    const object = this.objectManager.findById(objectId)
+
+    if (!object) {
+      return false
+    }
+
+    return this.setReceiveShadow(object, enabled)
+  }
+
+  public clearByName(name: string): boolean {
+    const object = this.objectManager.findByName(name)
+
+    if (!object) {
+      return false
+    }
+
+    return this.clearObjectState(object)
+  }
+
+  public clearById(objectId: string): boolean {
+    const object = this.objectManager.findById(objectId)
+
+    if (!object) {
+      return false
+    }
+
+    return this.clearObjectState(object)
+  }
+
+  public clearAll(): void {
+    const objectIds = [...this.records.keys()]
+
+    objectIds.forEach((objectId) => {
+      const object = this.objectManager.findById(objectId)
+
+      if (!object) {
+        this.records.delete(objectId)
+        return
+      }
+
+      this.applyShadowFlags(object, false, false)
+      this.records.delete(objectId)
+    })
+  }
+
+  private setCastShadow(object: Object3D, enabled: boolean): boolean {
+    const record = this.ensureRecord(object)
+    this.applyShadowFlags(object, enabled, record.receiveShadow)
+    record.castShadow = enabled
+    this.records.set(record.objectId, record)
+    return true
+  }
+
+  private setReceiveShadow(object: Object3D, enabled: boolean): boolean {
+    const record = this.ensureRecord(object)
+    this.applyShadowFlags(object, record.castShadow, enabled)
+    record.receiveShadow = enabled
+    this.records.set(record.objectId, record)
+    return true
+  }
+
+  private clearObjectState(object: Object3D): boolean {
+    if (!this.records.has(object.uuid)) {
+      this.applyShadowFlags(object, false, false)
+      return true
+    }
+
+    this.applyShadowFlags(object, false, false)
+    this.records.delete(object.uuid)
+    return true
+  }
+
+  private ensureRecord(object: Object3D): ShadowRecord {
+    return this.records.get(object.uuid) ?? {
+      objectId: object.uuid,
+      name: object.name.length > 0 ? object.name : null,
+      castShadow: false,
+      receiveShadow: false,
+    }
+  }
+
+  private applyShadowFlags(
+    root: Object3D,
+    castShadow: boolean,
+    receiveShadow: boolean
+  ): void {
+    root.traverse((object) => {
+      const shadowObject = object as Object3D & {
+        castShadow?: boolean
+        receiveShadow?: boolean
+      }
+
+      if ('castShadow' in shadowObject) {
+        shadowObject.castShadow = castShadow
+      }
+
+      if ('receiveShadow' in shadowObject) {
+        shadowObject.receiveShadow = receiveShadow
+      }
+    })
+  }
+
+  private applyRendererShadowState(): void {
+    const renderer = this.rendererManager.instance
+    const mainLight = this.lightingManager.mainDirectionalLight
+
+    renderer.shadowMap.enabled = this.enabled
+    mainLight.castShadow = this.enabled
+  }
+
+  private applyQuality(): void {
+    const renderer = this.rendererManager.instance
+    const mainLight = this.lightingManager.mainDirectionalLight
+
+    switch (this.quality) {
+      case 'low':
+        renderer.shadowMap.type = BasicShadowMap
+        mainLight.shadow.mapSize.set(512, 512)
+        this.bias = -0.0012
+        this.normalBias = 0
+        break
+      case 'high':
+        renderer.shadowMap.type = PCFSoftShadowMap
+        mainLight.shadow.mapSize.set(2048, 2048)
+        this.bias = -0.0002
+        this.normalBias = 0.02
+        break
+      case 'medium':
+      default:
+        renderer.shadowMap.type = PCFShadowMap
+        mainLight.shadow.mapSize.set(1024, 1024)
+        this.bias = -0.0006
+        this.normalBias = 0.01
+        break
+    }
+
+    this.applyShadowCameraSettings()
+  }
+
+  private applyShadowCameraSettings(): void {
+    const mainLight = this.lightingManager.mainDirectionalLight
+    const shadowCamera = mainLight.shadow.camera as OrthographicCamera
+
+    mainLight.shadow.bias = this.bias
+    mainLight.shadow.normalBias = this.normalBias
+    shadowCamera.near = 0.5
+    shadowCamera.far = this.maxDistance
+    shadowCamera.left = -this.coverage
+    shadowCamera.right = this.coverage
+    shadowCamera.top = this.coverage
+    shadowCamera.bottom = -this.coverage
+    shadowCamera.updateProjectionMatrix()
+  }
+}
+
+function clampNumber(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) {
+    return fallback
+  }
+
+  return Math.min(max, Math.max(min, value))
+}

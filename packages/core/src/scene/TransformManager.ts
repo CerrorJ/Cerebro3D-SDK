@@ -5,6 +5,10 @@ import type { TransformInput } from './types'
  * 提供对象变换的便捷封装。
  */
 export class TransformManager {
+  public dispose(): void {
+    // 当前变换层为纯无状态工具，不持有额外运行时资源。
+  }
+
   public setPosition(object: Object3D, position: Vector3Like): void {
     object.position.set(position.x, position.y, position.z)
   }

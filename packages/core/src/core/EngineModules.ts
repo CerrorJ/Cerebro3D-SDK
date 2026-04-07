@@ -1,33 +1,59 @@
+import { AnimationManager } from '../animation/AnimationManager'
+import { AssetCacheManager } from '../assets/AssetCacheManager'
 import { ModelLoaderManager } from '../assets/ModelLoaderManager'
 import { CameraFitManager } from '../camera/CameraFitManager'
 import { CameraManager } from '../camera/CameraManager'
 import { ControlsManager } from '../controls/ControlsManager'
+import { EnvironmentManager } from '../environment/EnvironmentManager'
+import { GizmoManager } from '../gizmo/GizmoManager'
 import { HelperManager } from '../helpers/HelperManager'
+import { HighlightManager } from '../highlight/HighlightManager'
+import { InteractionManager } from '../interaction/InteractionManager'
+import { SelectionManager } from '../interaction/SelectionManager'
 import { LifecycleManager } from '../lifecycle/LifecycleManager'
 import { LightingManager } from '../lighting/LightingManager'
+import { MaterialManager } from '../materials/MaterialManager'
+import { PostProcessingManager } from '../postprocessing/PostProcessingManager'
 import { RenderLoopManager } from '../render/RenderLoopManager'
 import { RendererManager } from '../render/RendererManager'
 import { ViewportManager } from '../render/ViewportManager'
 import { BoundsManager } from '../scene/BoundsManager'
 import { ObjectManager } from '../scene/ObjectManager'
 import { SceneManager } from '../scene/SceneManager'
+import { TransformManager } from '../scene/TransformManager'
+import { ShadowManager } from '../shadow/ShadowManager'
+import { TextureManager } from '../textures/TextureManager'
+import { TimeManager } from '../time/TimeManager'
 import type { EngineContext } from './EngineContext'
 
 /**
  * 引擎内部模块集合。
  */
 export interface EngineModules {
+  animationManager: AnimationManager
+  assetCacheManager: AssetCacheManager
   boundsManager: BoundsManager
   cameraFitManager: CameraFitManager
   cameraManager: CameraManager
   controlsManager: ControlsManager
+  environmentManager: EnvironmentManager
+  gizmoManager: GizmoManager
   helperManager: HelperManager
+  highlightManager: HighlightManager
+  interactionManager: InteractionManager
   lightingManager: LightingManager
+  materialManager: MaterialManager
   modelLoaderManager: ModelLoaderManager
   objectManager: ObjectManager
+  postProcessingManager: PostProcessingManager
+  selectionManager: SelectionManager
+  shadowManager: ShadowManager
+  textureManager: TextureManager
+  timeManager: TimeManager
   renderLoopManager: RenderLoopManager
   rendererManager: RendererManager
   sceneManager: SceneManager
+  transformManager: TransformManager
   viewportManager: ViewportManager
 }
 
@@ -35,7 +61,9 @@ export interface EngineModules {
  * 创建一组已经建立依赖关系的内部模块实例。
  */
 export function createEngineModules(context: EngineContext): EngineModules {
-  const sceneManager = new SceneManager(context)
+  const timeManager = new TimeManager()
+  const assetCacheManager = new AssetCacheManager()
+  const sceneManager = new SceneManager()
   const rendererManager = new RendererManager(context)
   const cameraManager = new CameraManager(context)
   const controlsManager = new ControlsManager(
@@ -43,8 +71,29 @@ export function createEngineModules(context: EngineContext): EngineModules {
     cameraManager,
     rendererManager
   )
+  const objectManager = new ObjectManager(sceneManager)
+  const lightingManager = new LightingManager(sceneManager.sceneGraph)
+  const materialManager = new MaterialManager(objectManager)
+  const selectionManager = new SelectionManager(context)
+  const highlightManager = new HighlightManager(context, materialManager)
+  const textureManager = new TextureManager(
+    context,
+    assetCacheManager,
+    objectManager,
+    materialManager
+  )
+  const postProcessingManager = new PostProcessingManager(
+    context.eventBus,
+    rendererManager,
+    sceneManager.sceneGraph,
+    cameraManager.activeCamera,
+    objectManager,
+    () => highlightManager.state
+  )
 
   return {
+    animationManager: new AnimationManager(context.eventBus),
+    assetCacheManager,
     boundsManager: new BoundsManager(),
     cameraFitManager: new CameraFitManager(
       cameraManager,
@@ -53,19 +102,51 @@ export function createEngineModules(context: EngineContext): EngineModules {
     ),
     cameraManager,
     controlsManager,
-    helperManager: new HelperManager(sceneManager.sceneGraph),
-    lightingManager: new LightingManager(sceneManager.sceneGraph),
-    modelLoaderManager: new ModelLoaderManager(context),
-    objectManager: new ObjectManager(sceneManager),
-    renderLoopManager: new RenderLoopManager(
-      rendererManager,
+    environmentManager: new EnvironmentManager(
+      context,
+      sceneManager,
+      assetCacheManager,
+      rendererManager
+    ),
+    gizmoManager: new GizmoManager(
       context.eventBus,
-      context.diagnosticsManager,
+      cameraManager.activeCamera,
+      rendererManager,
+      controlsManager,
+      objectManager,
       sceneManager.sceneGraph,
-      cameraManager.activeCamera
+      () => selectionManager.current
+    ),
+    helperManager: new HelperManager(sceneManager.sceneGraph),
+    highlightManager,
+    interactionManager: new InteractionManager(
+      context,
+      cameraManager,
+      rendererManager,
+      objectManager
+    ),
+    lightingManager,
+    materialManager,
+    modelLoaderManager: new ModelLoaderManager(context, assetCacheManager),
+    objectManager,
+    postProcessingManager,
+    selectionManager,
+    shadowManager: new ShadowManager(
+      rendererManager,
+      lightingManager,
+      objectManager
+    ),
+    textureManager,
+    timeManager,
+    renderLoopManager: new RenderLoopManager(
+      postProcessingManager,
+      timeManager,
+      context.eventBus,
+      context.diagnosticsManager
     ),
     rendererManager,
     sceneManager,
+    transformManager: new TransformManager(),
     viewportManager: new ViewportManager(context, rendererManager),
   }
 }
@@ -77,13 +158,26 @@ export function registerEngineLifecycle(
   lifecycleManager: LifecycleManager,
   modules: EngineModules
 ): void {
+  lifecycleManager.register('time', modules.timeManager)
+  lifecycleManager.register('assetCache', modules.assetCacheManager)
   lifecycleManager.register('scene', modules.sceneManager)
+  lifecycleManager.register('transform', modules.transformManager)
   lifecycleManager.register('renderer', modules.rendererManager)
+  lifecycleManager.register('postProcessing', modules.postProcessingManager)
   lifecycleManager.register('viewport', modules.viewportManager)
   lifecycleManager.register('camera', modules.cameraManager)
   lifecycleManager.register('controls', modules.controlsManager)
+  lifecycleManager.register('environment', modules.environmentManager)
+  lifecycleManager.register('interaction', modules.interactionManager)
+  lifecycleManager.register('selection', modules.selectionManager)
+  lifecycleManager.register('gizmo', modules.gizmoManager)
+  lifecycleManager.register('materials', modules.materialManager)
+  lifecycleManager.register('textures', modules.textureManager)
+  lifecycleManager.register('animation', modules.animationManager)
+  lifecycleManager.register('highlight', modules.highlightManager)
   lifecycleManager.register('cameraFit', modules.cameraFitManager)
   lifecycleManager.register('lighting', modules.lightingManager)
+  lifecycleManager.register('shadow', modules.shadowManager)
   lifecycleManager.register('helpers', modules.helperManager)
   lifecycleManager.register('renderLoop', modules.renderLoopManager)
   lifecycleManager.register('modelLoader', modules.modelLoaderManager)

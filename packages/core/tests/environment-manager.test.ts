@@ -1,0 +1,159 @@
+import { Color, Scene, Texture } from 'three'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AssetCacheManager } from '../src/assets/AssetCacheManager'
+import { ConfigManager } from '../src/config/ConfigManager'
+import { EngineContext } from '../src/core/EngineContext'
+import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
+import { Logger } from '../src/diagnostics/Logger'
+import { EnvironmentManager } from '../src/environment/EnvironmentManager'
+import { EventBus } from '../src/events/EventBus'
+
+describe('EnvironmentManager', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('initializes scene background from the resolved config clear color', () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager({
+        renderer: {
+          clearColor: 0x123456,
+        },
+      }),
+      eventBus,
+      diagnosticsManager
+    )
+    const scene = new Scene()
+    const manager = new EnvironmentManager(
+      context,
+      {
+        sceneGraph: scene,
+      } as never,
+      new AssetCacheManager(),
+      {
+        instance: {} as never,
+      } as never,
+      {
+        createPmremGenerator: () => ({
+          compileEquirectangularShader: () => undefined,
+          fromEquirectangular: () => ({
+            texture: new Texture(),
+            dispose: () => undefined,
+          }) as never,
+          dispose: () => undefined,
+        }),
+      }
+    )
+
+    manager.init()
+
+    expect(manager.state).toEqual({
+      backgroundColor: '#123456',
+      backgroundMapUrl: null,
+      environmentMapUrl: null,
+      usesPmrem: false,
+      cachedEnvironmentCount: 0,
+    })
+    expect(scene.background).toBeInstanceOf(Color)
+  })
+
+  it('supports background/environment separation and environment cache reuse for the same HDR url', async () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager(),
+      eventBus,
+      diagnosticsManager
+    )
+    const assetCacheManager = new AssetCacheManager()
+    const scene = new Scene()
+    const sourceTexture = new Texture()
+    const environmentTexture = new Texture()
+    const sourceDisposeSpy = vi.spyOn(sourceTexture, 'dispose')
+    const renderTargetDisposeSpy = vi.fn()
+    const hdrLoader = {
+      loadAsync: vi.fn(async () => sourceTexture),
+    }
+    const manager = new EnvironmentManager(
+      context,
+      {
+        sceneGraph: scene,
+      } as never,
+      assetCacheManager,
+      {
+        instance: {} as never,
+      } as never,
+      {
+        hdrLoader,
+        createPmremGenerator: () => ({
+          compileEquirectangularShader: () => undefined,
+          fromEquirectangular: () => ({
+            texture: environmentTexture,
+            dispose: renderTargetDisposeSpy,
+          }) as never,
+          dispose: () => undefined,
+        }),
+      }
+    )
+
+    manager.init()
+    await manager.setBackgroundMapFromURL('/env/studio.hdr')
+    await manager.setEnvironmentMapFromURL('/env/studio.hdr')
+
+    expect(hdrLoader.loadAsync).toHaveBeenCalledTimes(1)
+    expect(manager.state).toEqual({
+      backgroundColor: null,
+      backgroundMapUrl: '/env/studio.hdr',
+      environmentMapUrl: '/env/studio.hdr',
+      usesPmrem: true,
+      cachedEnvironmentCount: 1,
+    })
+    expect(scene.background).toBe(sourceTexture)
+    expect(scene.environment).toBe(environmentTexture)
+    expect(assetCacheManager.getState()).toEqual({
+      totalEntryCount: 1,
+      textureEntryCount: 0,
+      modelEntryCount: 0,
+      environmentEntryCount: 1,
+    })
+
+    manager.clearBackground()
+
+    expect(manager.state.backgroundMapUrl).toBeNull()
+    expect(manager.state.environmentMapUrl).toBe('/env/studio.hdr')
+    expect(assetCacheManager.getState().environmentEntryCount).toBe(1)
+
+    manager.clearEnvironment()
+
+    expect(scene.background).toBeNull()
+    expect(scene.environment).toBeNull()
+    expect(sourceDisposeSpy).toHaveBeenCalled()
+    expect(renderTargetDisposeSpy).toHaveBeenCalled()
+    expect(assetCacheManager.getState()).toEqual({
+      totalEntryCount: 0,
+      textureEntryCount: 0,
+      modelEntryCount: 0,
+      environmentEntryCount: 0,
+    })
+  })
+})

@@ -1,0 +1,240 @@
+# Cerebro3D-SDK 阶段 C 视觉与业务增强层清单
+
+## 1. 文档目的
+
+本文档用于把阶段 C 的目标拆成可执行 checklist，帮助团队明确：
+
+- 阶段 C 应该新增哪些视觉与业务增强能力
+- 当前哪些能力已经提前落入最小闭环
+- 哪些能力尚未开始
+- 下一轮实现建议先从哪里切入
+
+本文档默认配合以下文档一起使用：
+
+- [cerebro3d-task-plan.md](./cerebro3d-task-plan.md)
+- [cerebro3d-phase-b-checklist.md](./cerebro3d-phase-b-checklist.md)
+- [cerebro3d-standards-alignment-check.md](./cerebro3d-standards-alignment-check.md)
+- [standards/cerebro3d-sdk-development-guidelines.md](./standards/cerebro3d-sdk-development-guidelines.md)
+
+## 2. 阶段 C 目标复述
+
+阶段 C 的目标不是单纯增加几个图形特效，而是让 SDK 开始具备更真实的业务项目接入能力。
+
+这一阶段优先解决：
+
+- 缺少统一阴影控制层
+- 缺少后处理管线入口
+- 缺少时间驱动与动画控制
+- 缺少更完整的视觉反馈层
+- 缺少面向对象编辑的 gizmo 入口
+
+## 3. 当前阶段结论
+
+结合当前实现，阶段 C 当前状态建议定义为：
+
+- `HighlightManager` 已经提前完成最小闭环
+- `TimeManager / AnimationManager / ShadowManager / PostProcessingManager / GizmoManager` 已完成首轮最小闭环
+- 阶段 C 已具备第一轮视觉与编辑增强能力基座，后续重点转向补强深度而不是从零起步
+
+当前阶段 C 状态建议口径：
+
+- `HighlightManager`：已提前落地最小闭环
+- `ShadowManager`：已完成最小闭环
+- `PostProcessingManager`：已完成最小闭环
+- `AnimationManager`：已完成最小闭环
+- `TimeManager`：已完成最小闭环
+- `GizmoManager`：已完成最小闭环
+
+## 4. 推荐落地顺序
+
+建议阶段 C 按以下顺序推进：
+
+1. `TimeManager`
+2. `AnimationManager`
+3. `ShadowManager`
+4. `PostProcessingManager`
+5. `GizmoManager`
+
+原因是：
+
+- 时间驱动是动画、业务 update、后处理动态参数的共同基础
+- 动画能力补齐后，可以更快验证模型资产在真实业务中的可用性
+- 阴影和后处理都依赖渲染层稳定入口
+- Gizmo 依赖交互、选择和变换语义已经稳定
+
+## 5. 核心模块清单
+
+### 5.1 `TimeManager`
+
+职责：
+
+- 提供统一时间推进语义
+- 管理 `delta / elapsed / timeScale / pause`
+- 为动画、业务 update、未来后处理动态参数提供基础时间源
+
+当前状态：
+
+- 已完成最小闭环
+
+首轮建议：
+
+- 已完成统一时间推进
+- 已完成时间状态快照
+- 已完成与渲染循环的帧驱动边界接入
+
+### 5.2 `AnimationManager`
+
+职责：
+
+- 统一承接模型动画片段播放
+- 管理 `AnimationMixer`
+- 提供 clip 播放、停止、暂停、恢复等稳定语义
+
+当前状态：
+
+- 已完成最小闭环
+
+首轮建议：
+
+- 已支持读取模型已有 clip
+- 已支持单对象 clip 播放 / 停止 / 暂停 / 恢复
+- 已接入 `TimeManager` 的统一时间驱动
+
+后续待补：
+
+- 更丰富的播放控制语义
+- 多 clip 编排与混合
+- 动画事件与状态回调
+
+### 5.3 `ShadowManager`
+
+职责：
+
+- 收口阴影能力配置
+- 统一 `castShadow / receiveShadow`
+- 管理 `shadowMapType` 与阴影质量预设
+
+当前状态：
+
+- 已完成最小闭环
+
+首轮建议：
+
+- 已完成全局开关
+- 已完成按对象投射 / 接收阴影控制
+- 已完成第一版质量档位
+- 已支持 `bias / normalBias / coverage / maxDistance` 高级调参
+
+后续待补：
+
+- 更丰富的灯光阴影策略
+- 更复杂的阴影相机 / 级联阴影策略
+- 与环境、后处理联动的更完整视觉调优
+
+### 5.4 `PostProcessingManager`
+
+职责：
+
+- 统一后处理管线
+- 收口 `EffectComposer` 与基础 pass
+- 为 outline、bloom、FXAA 等能力提供统一入口
+
+当前状态：
+
+- 已完成最小闭环
+
+首轮建议：
+
+- 已完成 composer 骨架与 RenderPass
+- 已完成 Outline、Bloom 与 FXAA 基础接入
+
+后续待补：
+
+- 更丰富的后处理组合与排序控制
+- Tone mapping、输出控制与性能策略
+
+### 5.5 `HighlightManager`
+
+职责：
+
+- 承接 hover / selection 的视觉高亮
+- 与材质层协同，不污染业务手动覆盖
+- 为后续 outline 与 selection 视觉联动提供过渡基础
+
+当前状态：
+
+- 已提前完成最小闭环
+
+当前已完成：
+
+- hover 高亮
+- selection 高亮
+- 独立颜色控制
+- 与材质覆盖作用域协同
+
+后续待补：
+
+- 与 outline 后处理联动
+- 更丰富的高亮策略
+- 不同业务状态的视觉分层
+
+### 5.6 `GizmoManager`
+
+职责：
+
+- 提供对象变换 gizmo 入口
+- 与选择和变换层协同
+- 为编辑器型场景提供基础交互增强
+
+当前状态：
+
+- 已完成最小闭环
+
+首轮建议：
+
+- 已接入 `TransformControls`
+- 已与当前 `SelectionManager` 建立选择驱动联动
+- 已完成 `mode / space / attach / detach` 稳定语义
+- 已完成拖拽期间与 `OrbitControls` 的互斥处理
+
+## 6. 当前完成矩阵
+
+| 能力项 | 当前状态 | 当前结论 |
+| --- | --- | --- |
+| C1 ShadowManager | 已完成增强版最小闭环 | 已支持全局开关、质量预设、对象级 cast/receive 与高级阴影调参 |
+| C2 PostProcessingManager | 已完成最小闭环 | 已支持 composer、RenderPass、Outline、Bloom 与 FXAA |
+| C3 AnimationManager | 已完成最小闭环 | 已支持 clip 查询、播放与停止 |
+| C3 TimeManager | 已完成最小闭环 | 已支持统一时间推进、暂停、恢复与 timeScale |
+| C4 HighlightManager | 已提前完成最小闭环 | 可视为阶段 C 的预落地能力 |
+| C5 GizmoManager | 已完成最小闭环 | 已支持 selection 驱动 attach、mode/space 切换与拖拽态管理 |
+
+## 7. 当前验收标准
+
+阶段 C 真正进入“完成中”状态前，建议至少达到以下最低口径：
+
+- 能统一控制时间推进并读取时间状态
+- 能对带动画的模型播放与停止 clip
+- 能打开基础阴影并控制对象投射 / 接收
+- 能接入至少一条基础后处理管线
+- 能对当前选中对象启用 gizmo 变换
+
+## 8. 当前未完成项清单
+
+当前以下内容都不应视为阶段 C 已完成：
+
+- 更丰富的动画编排能力
+- 更完整的阴影 / 后处理高级组合策略
+
+## 9. 开发约束
+
+- 阶段 C 继续坚持 facade-only 对外语义
+- 不直接把 Three.js 原始 `AnimationMixer`、`EffectComposer`、`TransformControls` 当作主业务 API 暴露
+- 先做最小闭环，再逐步补强高级参数
+- 所有视觉增强都需要兼容当前材质、高亮、选择、变换链路
+- 阶段 C 新能力接入后，仍需保证 playground、单测和类型检查可继续通过
+
+## 10. 结语
+
+阶段 C 当前已经完成第一轮最小闭环铺设，但仍不是最终形态。
+
+`HighlightManager`、`TimeManager`、`AnimationManager`、`ShadowManager`、`PostProcessingManager`、`GizmoManager` 现已形成首轮能力基座。接下来更值得优先推进的，是围绕动画编排、阴影策略深化、后处理组合能力继续补强。

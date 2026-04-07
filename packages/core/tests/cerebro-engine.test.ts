@@ -1,0 +1,653 @@
+import { describe, expect, it, vi } from 'vitest'
+import { CerebroEngine } from '../src/core/CerebroEngine'
+import type { DiagnosticsSnapshot } from '../src/diagnostics/types'
+import type { TransformInput } from '../src/scene/types'
+
+type TestableCerebroEngineConstructor = new (kernel: EngineKernelStub) => CerebroEngine
+
+interface EngineKernelStub {
+  loadLocalModel: ReturnType<typeof vi.fn>
+  loadModelFromURL: ReturnType<typeof vi.fn>
+  clearModels: ReturnType<typeof vi.fn>
+  setGridVisible: ReturnType<typeof vi.fn>
+  setAxesVisible: ReturnType<typeof vi.fn>
+  getCapabilityState: ReturnType<typeof vi.fn>
+  hasFeature: ReturnType<typeof vi.fn>
+  getSceneSummary: ReturnType<typeof vi.fn>
+  findSceneObjectByName: ReturnType<typeof vi.fn>
+  getSceneBoundsByName: ReturnType<typeof vi.fn>
+  getCameraState: ReturnType<typeof vi.fn>
+  getEnvironmentState: ReturnType<typeof vi.fn>
+  setBackgroundColor: ReturnType<typeof vi.fn>
+  setBackgroundMapFromURL: ReturnType<typeof vi.fn>
+  clearBackground: ReturnType<typeof vi.fn>
+  setEnvironmentMapFromURL: ReturnType<typeof vi.fn>
+  clearEnvironment: ReturnType<typeof vi.fn>
+  getSelectionState: ReturnType<typeof vi.fn>
+  clearSelection: ReturnType<typeof vi.fn>
+  getGizmoState: ReturnType<typeof vi.fn>
+  setGizmoEnabled: ReturnType<typeof vi.fn>
+  setGizmoMode: ReturnType<typeof vi.fn>
+  setGizmoSpace: ReturnType<typeof vi.fn>
+  attachGizmoByName: ReturnType<typeof vi.fn>
+  attachGizmoToSelection: ReturnType<typeof vi.fn>
+  detachGizmo: ReturnType<typeof vi.fn>
+  getMaterialState: ReturnType<typeof vi.fn>
+  applyMaterialColorByName: ReturnType<typeof vi.fn>
+  applyMaterialColorToSelection: ReturnType<typeof vi.fn>
+  setMaterialWireframeByName: ReturnType<typeof vi.fn>
+  setSelectionMaterialWireframe: ReturnType<typeof vi.fn>
+  clearMaterialByName: ReturnType<typeof vi.fn>
+  clearSelectionMaterial: ReturnType<typeof vi.fn>
+  clearAllMaterialOverrides: ReturnType<typeof vi.fn>
+  getHighlightState: ReturnType<typeof vi.fn>
+  setHoverHighlightEnabled: ReturnType<typeof vi.fn>
+  setSelectionHighlightEnabled: ReturnType<typeof vi.fn>
+  setHoverHighlightColor: ReturnType<typeof vi.fn>
+  setSelectionHighlightColor: ReturnType<typeof vi.fn>
+  clearHighlights: ReturnType<typeof vi.fn>
+  getTextureState: ReturnType<typeof vi.fn>
+  applyTextureByName: ReturnType<typeof vi.fn>
+  applyTextureToSelection: ReturnType<typeof vi.fn>
+  clearTextureByName: ReturnType<typeof vi.fn>
+  clearSelectionTexture: ReturnType<typeof vi.fn>
+  clearAllTextureOverrides: ReturnType<typeof vi.fn>
+  setSceneObjectPositionByName: ReturnType<typeof vi.fn>
+  setSelectionPosition: ReturnType<typeof vi.fn>
+  setSceneObjectRotationByName: ReturnType<typeof vi.fn>
+  setSelectionRotation: ReturnType<typeof vi.fn>
+  setSceneObjectScaleByName: ReturnType<typeof vi.fn>
+  setSelectionScale: ReturnType<typeof vi.fn>
+  setSceneObjectTransformByName: ReturnType<typeof vi.fn>
+  setSelectionTransform: ReturnType<typeof vi.fn>
+  lookAtSceneObjectByName: ReturnType<typeof vi.fn>
+  lookAtSelection: ReturnType<typeof vi.fn>
+  resetSceneObjectTransformByName: ReturnType<typeof vi.fn>
+  resetSelectionTransform: ReturnType<typeof vi.fn>
+  getShadowState: ReturnType<typeof vi.fn>
+  setShadowEnabled: ReturnType<typeof vi.fn>
+  setShadowQuality: ReturnType<typeof vi.fn>
+  setShadowBias: ReturnType<typeof vi.fn>
+  setShadowNormalBias: ReturnType<typeof vi.fn>
+  setShadowCoverage: ReturnType<typeof vi.fn>
+  setShadowMaxDistance: ReturnType<typeof vi.fn>
+  setSceneObjectCastShadowByName: ReturnType<typeof vi.fn>
+  setSelectionCastShadow: ReturnType<typeof vi.fn>
+  setSceneObjectReceiveShadowByName: ReturnType<typeof vi.fn>
+  setSelectionReceiveShadow: ReturnType<typeof vi.fn>
+  clearShadowByName: ReturnType<typeof vi.fn>
+  clearSelectionShadow: ReturnType<typeof vi.fn>
+  clearAllShadows: ReturnType<typeof vi.fn>
+  getPostProcessingState: ReturnType<typeof vi.fn>
+  setPostProcessingEnabled: ReturnType<typeof vi.fn>
+  setOutlineEnabled: ReturnType<typeof vi.fn>
+  setBloomEnabled: ReturnType<typeof vi.fn>
+  setFxaaEnabled: ReturnType<typeof vi.fn>
+  setBloomStrength: ReturnType<typeof vi.fn>
+  setBloomRadius: ReturnType<typeof vi.fn>
+  setBloomThreshold: ReturnType<typeof vi.fn>
+  getTimeState: ReturnType<typeof vi.fn>
+  setTimeScale: ReturnType<typeof vi.fn>
+  pauseTime: ReturnType<typeof vi.fn>
+  resumeTime: ReturnType<typeof vi.fn>
+  resetTime: ReturnType<typeof vi.fn>
+  getAnimationState: ReturnType<typeof vi.fn>
+  listAnimationClipsByName: ReturnType<typeof vi.fn>
+  listSelectionAnimationClips: ReturnType<typeof vi.fn>
+  playAnimationClipByName: ReturnType<typeof vi.fn>
+  playSelectionAnimationClip: ReturnType<typeof vi.fn>
+  pauseAnimationByName: ReturnType<typeof vi.fn>
+  pauseSelectionAnimation: ReturnType<typeof vi.fn>
+  pauseAllAnimations: ReturnType<typeof vi.fn>
+  resumeAnimationByName: ReturnType<typeof vi.fn>
+  resumeSelectionAnimation: ReturnType<typeof vi.fn>
+  resumeAllAnimations: ReturnType<typeof vi.fn>
+  stopAnimationByName: ReturnType<typeof vi.fn>
+  stopSelectionAnimation: ReturnType<typeof vi.fn>
+  stopAllAnimations: ReturnType<typeof vi.fn>
+  getCanvasElement: ReturnType<typeof vi.fn>
+  getViewportState: ReturnType<typeof vi.fn>
+  resize: ReturnType<typeof vi.fn>
+  on: ReturnType<typeof vi.fn>
+  off: ReturnType<typeof vi.fn>
+  getDiagnosticsSnapshot: ReturnType<typeof vi.fn>
+  dispose: ReturnType<typeof vi.fn>
+  state: 'running'
+}
+
+function createKernelStub(): EngineKernelStub {
+  const snapshot: DiagnosticsSnapshot = {
+    sdkVersion: '1.0.0-test',
+    backend: 'webgl',
+    features: ['baseline-webgl'],
+    capabilities: {
+      webgl2: true,
+      antialias: true,
+      precision: 'highp',
+    },
+    resources: {
+      started: 0,
+      succeeded: 0,
+      failed: 0,
+      lastResourceUrl: null,
+      lastFailureCode: null,
+    },
+    environment: {
+      language: null,
+      platform: null,
+      userAgent: null,
+    },
+    scene: {
+      rootChildren: 1,
+      totalObjects: 5,
+      loadedModelCount: 1,
+      loadedModelNames: ['robot'],
+    },
+    runtime: {
+      engineState: 'running',
+      rendererInitialized: true,
+      viewport: {
+        width: 800,
+        height: 600,
+        pixelRatio: 2,
+      },
+    },
+    recentEvents: [],
+    recentErrors: [],
+  }
+
+  return {
+    loadLocalModel: vi.fn(async () => undefined),
+    loadModelFromURL: vi.fn(async () => undefined),
+    clearModels: vi.fn(),
+    setGridVisible: vi.fn(),
+    setAxesVisible: vi.fn(),
+    getCapabilityState: vi.fn(() => ({
+      backend: 'webgl',
+      features: ['baseline-webgl'],
+      summary: snapshot.capabilities,
+    })),
+    hasFeature: vi.fn((feature: string) => feature === 'baseline-webgl'),
+    getSceneSummary: vi.fn(() => snapshot.scene),
+    findSceneObjectByName: vi.fn((name: string) => ({
+      name,
+      type: 'Group',
+      visible: true,
+      childCount: 2,
+    })),
+    getSceneBoundsByName: vi.fn(() => ({
+      center: [0, 0, 0],
+      size: [1, 1, 1],
+      maxDim: 1,
+    })),
+    getCameraState: vi.fn(() => ({
+      position: [1, 2, 3],
+      aspect: 1.5,
+      fov: 45,
+      near: 0.1,
+      far: 1000,
+    })),
+    getEnvironmentState: vi.fn(() => ({
+      backgroundColor: '#1a1a1a',
+      backgroundMapUrl: null,
+      environmentMapUrl: null,
+      usesPmrem: false,
+      cachedEnvironmentCount: 0,
+    })),
+    setBackgroundColor: vi.fn(),
+    setBackgroundMapFromURL: vi.fn(async () => undefined),
+    clearBackground: vi.fn(),
+    setEnvironmentMapFromURL: vi.fn(async () => undefined),
+    clearEnvironment: vi.fn(),
+    getSelectionState: vi.fn(() => ({
+      objectId: 'mesh-1',
+      name: 'robot',
+      type: 'Mesh',
+      point: [0, 0, 0],
+      distance: 1,
+      clientX: 100,
+      clientY: 120,
+    })),
+    clearSelection: vi.fn(),
+    getGizmoState: vi.fn(() => ({
+      enabled: true,
+      mode: 'translate',
+      space: 'world',
+      attachedObjectId: 'mesh-1',
+      attachedObjectName: 'robot',
+      dragging: false,
+    })),
+    setGizmoEnabled: vi.fn(),
+    setGizmoMode: vi.fn(),
+    setGizmoSpace: vi.fn(),
+    attachGizmoByName: vi.fn(() => true),
+    attachGizmoToSelection: vi.fn(() => true),
+    detachGizmo: vi.fn(),
+    getMaterialState: vi.fn(() => ({
+      activeOverrideCount: 1,
+      overrides: [
+        {
+          objectId: 'mesh-1',
+          name: 'robot',
+          color: '#ff8800',
+          wireframe: false,
+        },
+      ],
+    })),
+    applyMaterialColorByName: vi.fn(() => true),
+    applyMaterialColorToSelection: vi.fn(() => true),
+    setMaterialWireframeByName: vi.fn(() => true),
+    setSelectionMaterialWireframe: vi.fn(() => true),
+    clearMaterialByName: vi.fn(() => true),
+    clearSelectionMaterial: vi.fn(() => true),
+    clearAllMaterialOverrides: vi.fn(),
+    getHighlightState: vi.fn(() => ({
+      hoverEnabled: true,
+      selectionEnabled: true,
+      hoverColor: '#7fd0ff',
+      selectionColor: '#ffb84d',
+      hoveredObjectId: 'mesh-1',
+      selectedObjectId: 'mesh-1',
+    })),
+    setHoverHighlightEnabled: vi.fn(),
+    setSelectionHighlightEnabled: vi.fn(),
+    setHoverHighlightColor: vi.fn(),
+    setSelectionHighlightColor: vi.fn(),
+    clearHighlights: vi.fn(),
+    getTextureState: vi.fn(() => ({
+      activeOverrideCount: 1,
+      cachedTextureCount: 1,
+      overrides: [
+        {
+          objectId: 'mesh-1',
+          name: 'robot',
+          url: 'data:image/svg+xml;base64,test',
+        },
+      ],
+    })),
+    applyTextureByName: vi.fn(async () => true),
+    applyTextureToSelection: vi.fn(async () => true),
+    clearTextureByName: vi.fn(() => true),
+    clearSelectionTexture: vi.fn(() => true),
+    clearAllTextureOverrides: vi.fn(),
+    setSceneObjectPositionByName: vi.fn(() => true),
+    setSelectionPosition: vi.fn(() => true),
+    setSceneObjectRotationByName: vi.fn(() => true),
+    setSelectionRotation: vi.fn(() => true),
+    setSceneObjectScaleByName: vi.fn(() => true),
+    setSelectionScale: vi.fn(() => true),
+    setSceneObjectTransformByName: vi.fn(() => true),
+    setSelectionTransform: vi.fn(() => true),
+    lookAtSceneObjectByName: vi.fn(() => true),
+    lookAtSelection: vi.fn(() => true),
+    resetSceneObjectTransformByName: vi.fn(() => true),
+    resetSelectionTransform: vi.fn(() => true),
+    getShadowState: vi.fn(() => ({
+      enabled: true,
+      quality: 'medium',
+      bias: -0.0006,
+      normalBias: 0.01,
+      coverage: 40,
+      maxDistance: 200,
+      castObjectCount: 1,
+      receiveObjectCount: 1,
+      objects: [
+        {
+          objectId: 'mesh-1',
+          name: 'robot',
+          castShadow: true,
+          receiveShadow: true,
+        },
+      ],
+    })),
+    setShadowEnabled: vi.fn(),
+    setShadowQuality: vi.fn(),
+    setShadowBias: vi.fn(),
+    setShadowNormalBias: vi.fn(),
+    setShadowCoverage: vi.fn(),
+    setShadowMaxDistance: vi.fn(),
+    setSceneObjectCastShadowByName: vi.fn(() => true),
+    setSelectionCastShadow: vi.fn(() => true),
+    setSceneObjectReceiveShadowByName: vi.fn(() => true),
+    setSelectionReceiveShadow: vi.fn(() => true),
+    clearShadowByName: vi.fn(() => true),
+    clearSelectionShadow: vi.fn(() => true),
+    clearAllShadows: vi.fn(),
+    getPostProcessingState: vi.fn(() => ({
+      enabled: false,
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+      bloomStrength: 0.8,
+      bloomRadius: 0.2,
+      bloomThreshold: 0.85,
+    })),
+    setPostProcessingEnabled: vi.fn(),
+    setOutlineEnabled: vi.fn(),
+    setBloomEnabled: vi.fn(),
+    setFxaaEnabled: vi.fn(),
+    setBloomStrength: vi.fn(),
+    setBloomRadius: vi.fn(),
+    setBloomThreshold: vi.fn(),
+    getTimeState: vi.fn(() => ({
+      frame: 3,
+      rawDeltaSeconds: 0.016,
+      deltaSeconds: 0.016,
+      elapsedSeconds: 0.048,
+      timeScale: 1,
+      paused: false,
+    })),
+    setTimeScale: vi.fn(),
+    pauseTime: vi.fn(),
+    resumeTime: vi.fn(),
+    resetTime: vi.fn(),
+    getAnimationState: vi.fn(() => ({
+      registeredObjectCount: 1,
+      playingObjectCount: 1,
+      pausedObjectCount: 0,
+      activeActionCount: 1,
+      activeClips: [
+        {
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          clipName: 'Idle',
+          paused: false,
+        },
+      ],
+    })),
+    listAnimationClipsByName: vi.fn(() => [
+      {
+        name: 'Idle',
+        duration: 1.2,
+        playing: true,
+        paused: false,
+      },
+    ]),
+    listSelectionAnimationClips: vi.fn(() => [
+      {
+        name: 'Idle',
+        duration: 1.2,
+        playing: true,
+        paused: false,
+      },
+    ]),
+    playAnimationClipByName: vi.fn(() => true),
+    playSelectionAnimationClip: vi.fn(() => true),
+    pauseAnimationByName: vi.fn(() => true),
+    pauseSelectionAnimation: vi.fn(() => true),
+    pauseAllAnimations: vi.fn(),
+    resumeAnimationByName: vi.fn(() => true),
+    resumeSelectionAnimation: vi.fn(() => true),
+    resumeAllAnimations: vi.fn(),
+    stopAnimationByName: vi.fn(() => true),
+    stopSelectionAnimation: vi.fn(() => true),
+    stopAllAnimations: vi.fn(),
+    getCanvasElement: vi.fn(() => ({ id: 'canvas' }) as HTMLCanvasElement),
+    getViewportState: vi.fn(() => ({
+      width: 800,
+      height: 600,
+      pixelRatio: 2,
+    })),
+    resize: vi.fn(),
+    on: vi.fn((_event, _handler) => vi.fn()),
+    off: vi.fn(),
+    getDiagnosticsSnapshot: vi.fn(() => snapshot),
+    dispose: vi.fn(async () => undefined),
+    state: 'running',
+  }
+}
+
+function createEngine(kernel: EngineKernelStub): CerebroEngine {
+  const TestableCerebroEngine = CerebroEngine as unknown as TestableCerebroEngineConstructor
+  return new TestableCerebroEngine(kernel)
+}
+
+describe('CerebroEngine facade', () => {
+  it('delegates stable sub-facades to the kernel without exposing legacy flat methods', async () => {
+    const kernel = createKernelStub()
+    const engine = createEngine(kernel)
+
+    await engine.assets.loadLocalModel({} as File)
+    await engine.assets.loadModelFromURL('/models/robot.glb', 'glb')
+    engine.assets.clear()
+    engine.helpers.setGridVisible(true)
+    engine.helpers.setAxesVisible(false)
+    expect(engine.capabilities.state.backend).toBe('webgl')
+    expect(engine.capabilities.hasFeature('baseline-webgl')).toBe(true)
+    expect(engine.scene.summary.loadedModelNames).toEqual(['robot'])
+    expect(engine.scene.findByName('robot')).toMatchObject({ name: 'robot' })
+    expect(engine.scene.getBoundsByName('robot')).toMatchObject({ maxDim: 1 })
+    expect(engine.camera.state.position).toEqual([1, 2, 3])
+    expect(engine.environment.state).toMatchObject({ backgroundColor: '#1a1a1a' })
+    engine.environment.setBackgroundColor('#224466')
+    await engine.environment.setBackgroundMapFromURL('/env/studio.hdr')
+    engine.environment.clearBackground()
+    await engine.environment.setEnvironmentMapFromURL('/env/studio.hdr')
+    engine.environment.clearEnvironment()
+    expect(engine.selection.current).toMatchObject({ objectId: 'mesh-1' })
+    engine.selection.clear()
+    expect(engine.gizmo.state).toMatchObject({
+      enabled: true,
+      attachedObjectId: 'mesh-1',
+    })
+    engine.gizmo.setEnabled(false)
+    engine.gizmo.setMode('rotate')
+    engine.gizmo.setSpace('local')
+    expect(engine.gizmo.attachByName('robot')).toBe(true)
+    expect(engine.gizmo.attachSelection()).toBe(true)
+    engine.gizmo.detach()
+    expect(engine.materials.state.activeOverrideCount).toBe(1)
+    expect(engine.materials.applyColorByName('robot', '#ffaa33')).toBe(true)
+    expect(engine.materials.applyColorToSelection('#335577')).toBe(true)
+    expect(engine.materials.setWireframeByName('robot', true)).toBe(true)
+    expect(engine.materials.setWireframeOnSelection(false)).toBe(true)
+    expect(engine.materials.clearByName('robot')).toBe(true)
+    expect(engine.materials.clearSelection()).toBe(true)
+    engine.materials.clearAll()
+    expect(engine.highlight.state.hoverEnabled).toBe(true)
+    engine.highlight.setHoverEnabled(false)
+    engine.highlight.setSelectionEnabled(false)
+    engine.highlight.setHoverColor('#66ccff')
+    engine.highlight.setSelectionColor('#ffaa22')
+    engine.highlight.clear()
+    expect(engine.textures.state.cachedTextureCount).toBe(1)
+    await expect(engine.textures.applyColorMapByName('robot', 'data:image/svg+xml;base64,test'))
+      .resolves.toBe(true)
+    await expect(engine.textures.applyColorMapToSelection('data:image/svg+xml;base64,test'))
+      .resolves.toBe(true)
+    expect(engine.textures.clearByName('robot')).toBe(true)
+    expect(engine.textures.clearSelection()).toBe(true)
+    engine.textures.clearAll()
+    const transformInput: TransformInput = {
+      position: [1, 2, 3],
+      rotation: [0, 0.5, 0],
+      scale: [2, 2, 2],
+    }
+    expect(engine.transform.setPositionByName('robot', [1, 2, 3])).toBe(true)
+    expect(engine.transform.setPositionOnSelection([3, 4, 5])).toBe(true)
+    expect(engine.transform.setRotationByName('robot', [0, 1, 0])).toBe(true)
+    expect(engine.transform.setRotationOnSelection([0, 0, 1])).toBe(true)
+    expect(engine.transform.setScaleByName('robot', [2, 2, 2])).toBe(true)
+    expect(engine.transform.setScaleOnSelection([1.5, 1.5, 1.5])).toBe(true)
+    expect(engine.transform.setByName('robot', transformInput)).toBe(true)
+    expect(engine.transform.setOnSelection(transformInput)).toBe(true)
+    expect(engine.transform.lookAtByName('robot', [0, 0, 0])).toBe(true)
+    expect(engine.transform.lookAtSelection([1, 1, 1])).toBe(true)
+    expect(engine.transform.resetByName('robot')).toBe(true)
+    expect(engine.transform.resetSelection()).toBe(true)
+    expect(engine.shadow.state.castObjectCount).toBe(1)
+    engine.shadow.setEnabled(true)
+    engine.shadow.setQuality('high')
+    engine.shadow.setBias(-0.003)
+    engine.shadow.setNormalBias(0.25)
+    engine.shadow.setCoverage(72)
+    engine.shadow.setMaxDistance(320)
+    expect(engine.shadow.setCastByName('robot', true)).toBe(true)
+    expect(engine.shadow.setCastOnSelection(false)).toBe(true)
+    expect(engine.shadow.setReceiveByName('robot', true)).toBe(true)
+    expect(engine.shadow.setReceiveOnSelection(false)).toBe(true)
+    expect(engine.shadow.clearByName('robot')).toBe(true)
+    expect(engine.shadow.clearSelection()).toBe(true)
+    engine.shadow.clearAll()
+    expect(engine.postprocessing.state.bloomStrength).toBeCloseTo(0.8)
+    engine.postprocessing.setEnabled(true)
+    engine.postprocessing.setOutlineEnabled(true)
+    engine.postprocessing.setBloomEnabled(true)
+    engine.postprocessing.setFxaaEnabled(true)
+    engine.postprocessing.setBloomStrength(1.2)
+    engine.postprocessing.setBloomRadius(0.4)
+    engine.postprocessing.setBloomThreshold(0.7)
+    expect(engine.time.state.elapsedSeconds).toBeCloseTo(0.048)
+    engine.time.setTimeScale(0.5)
+    engine.time.pause()
+    engine.time.resume()
+    engine.time.reset()
+    expect(engine.animation.state.activeActionCount).toBe(1)
+    expect(engine.animation.listClipsByName('robot')).toEqual([
+      {
+        name: 'Idle',
+        duration: 1.2,
+        playing: true,
+        paused: false,
+      },
+    ])
+    expect(engine.animation.listSelectionClips()).toEqual([
+      {
+        name: 'Idle',
+        duration: 1.2,
+        playing: true,
+        paused: false,
+      },
+    ])
+    expect(engine.animation.playClipByName('robot', 'Idle')).toBe(true)
+    expect(engine.animation.playSelectionClip()).toBe(true)
+    expect(engine.animation.pauseByName('robot')).toBe(true)
+    expect(engine.animation.pauseSelection()).toBe(true)
+    engine.animation.pauseAll()
+    expect(engine.animation.resumeByName('robot')).toBe(true)
+    expect(engine.animation.resumeSelection()).toBe(true)
+    engine.animation.resumeAll()
+    expect(engine.animation.stopByName('robot')).toBe(true)
+    expect(engine.animation.stopSelection()).toBe(true)
+    engine.animation.stopAll()
+    expect(engine.render.canvas).toMatchObject({ id: 'canvas' })
+    expect(engine.render.viewport).toMatchObject({ width: 800, height: 600 })
+    engine.render.resize()
+    expect(engine.diagnostics.getSnapshot().scene.loadedModelCount).toBe(1)
+    await engine.dispose()
+
+    expect(kernel.loadLocalModel).toHaveBeenCalled()
+    expect(kernel.loadModelFromURL).toHaveBeenCalledWith('/models/robot.glb', 'glb')
+    expect(kernel.clearModels).toHaveBeenCalled()
+    expect(kernel.setGridVisible).toHaveBeenCalledWith(true)
+    expect(kernel.setAxesVisible).toHaveBeenCalledWith(false)
+    expect(kernel.setBackgroundColor).toHaveBeenCalledWith('#224466')
+    expect(kernel.setBackgroundMapFromURL).toHaveBeenCalledWith('/env/studio.hdr')
+    expect(kernel.clearBackground).toHaveBeenCalled()
+    expect(kernel.setEnvironmentMapFromURL).toHaveBeenCalledWith('/env/studio.hdr')
+    expect(kernel.clearEnvironment).toHaveBeenCalled()
+    expect(kernel.clearSelection).toHaveBeenCalled()
+    expect(kernel.setGizmoEnabled).toHaveBeenCalledWith(false)
+    expect(kernel.setGizmoMode).toHaveBeenCalledWith('rotate')
+    expect(kernel.setGizmoSpace).toHaveBeenCalledWith('local')
+    expect(kernel.attachGizmoByName).toHaveBeenCalledWith('robot')
+    expect(kernel.attachGizmoToSelection).toHaveBeenCalled()
+    expect(kernel.detachGizmo).toHaveBeenCalled()
+    expect(kernel.applyMaterialColorByName).toHaveBeenCalledWith('robot', '#ffaa33')
+    expect(kernel.applyMaterialColorToSelection).toHaveBeenCalledWith('#335577')
+    expect(kernel.setMaterialWireframeByName).toHaveBeenCalledWith('robot', true)
+    expect(kernel.setSelectionMaterialWireframe).toHaveBeenCalledWith(false)
+    expect(kernel.clearMaterialByName).toHaveBeenCalledWith('robot')
+    expect(kernel.clearSelectionMaterial).toHaveBeenCalled()
+    expect(kernel.clearAllMaterialOverrides).toHaveBeenCalled()
+    expect(kernel.setHoverHighlightEnabled).toHaveBeenCalledWith(false)
+    expect(kernel.setSelectionHighlightEnabled).toHaveBeenCalledWith(false)
+    expect(kernel.setHoverHighlightColor).toHaveBeenCalledWith('#66ccff')
+    expect(kernel.setSelectionHighlightColor).toHaveBeenCalledWith('#ffaa22')
+    expect(kernel.clearHighlights).toHaveBeenCalled()
+    expect(kernel.applyTextureByName).toHaveBeenCalledWith(
+      'robot',
+      'data:image/svg+xml;base64,test'
+    )
+    expect(kernel.applyTextureToSelection).toHaveBeenCalledWith(
+      'data:image/svg+xml;base64,test'
+    )
+    expect(kernel.clearTextureByName).toHaveBeenCalledWith('robot')
+    expect(kernel.clearSelectionTexture).toHaveBeenCalled()
+    expect(kernel.clearAllTextureOverrides).toHaveBeenCalled()
+    expect(kernel.setSceneObjectPositionByName).toHaveBeenCalledWith('robot', [1, 2, 3])
+    expect(kernel.setSelectionPosition).toHaveBeenCalledWith([3, 4, 5])
+    expect(kernel.setSceneObjectRotationByName).toHaveBeenCalledWith('robot', [0, 1, 0])
+    expect(kernel.setSelectionRotation).toHaveBeenCalledWith([0, 0, 1])
+    expect(kernel.setSceneObjectScaleByName).toHaveBeenCalledWith('robot', [2, 2, 2])
+    expect(kernel.setSelectionScale).toHaveBeenCalledWith([1.5, 1.5, 1.5])
+    expect(kernel.setSceneObjectTransformByName).toHaveBeenCalledWith('robot', transformInput)
+    expect(kernel.setSelectionTransform).toHaveBeenCalledWith(transformInput)
+    expect(kernel.lookAtSceneObjectByName).toHaveBeenCalledWith('robot', [0, 0, 0])
+    expect(kernel.lookAtSelection).toHaveBeenCalledWith([1, 1, 1])
+    expect(kernel.resetSceneObjectTransformByName).toHaveBeenCalledWith('robot')
+    expect(kernel.resetSelectionTransform).toHaveBeenCalled()
+    expect(kernel.setShadowEnabled).toHaveBeenCalledWith(true)
+    expect(kernel.setShadowQuality).toHaveBeenCalledWith('high')
+    expect(kernel.setShadowBias).toHaveBeenCalledWith(-0.003)
+    expect(kernel.setShadowNormalBias).toHaveBeenCalledWith(0.25)
+    expect(kernel.setShadowCoverage).toHaveBeenCalledWith(72)
+    expect(kernel.setShadowMaxDistance).toHaveBeenCalledWith(320)
+    expect(kernel.setSceneObjectCastShadowByName).toHaveBeenCalledWith('robot', true)
+    expect(kernel.setSelectionCastShadow).toHaveBeenCalledWith(false)
+    expect(kernel.setSceneObjectReceiveShadowByName).toHaveBeenCalledWith('robot', true)
+    expect(kernel.setSelectionReceiveShadow).toHaveBeenCalledWith(false)
+    expect(kernel.clearShadowByName).toHaveBeenCalledWith('robot')
+    expect(kernel.clearSelectionShadow).toHaveBeenCalled()
+    expect(kernel.clearAllShadows).toHaveBeenCalled()
+    expect(kernel.setPostProcessingEnabled).toHaveBeenCalledWith(true)
+    expect(kernel.setOutlineEnabled).toHaveBeenCalledWith(true)
+    expect(kernel.setBloomEnabled).toHaveBeenCalledWith(true)
+    expect(kernel.setFxaaEnabled).toHaveBeenCalledWith(true)
+    expect(kernel.setBloomStrength).toHaveBeenCalledWith(1.2)
+    expect(kernel.setBloomRadius).toHaveBeenCalledWith(0.4)
+    expect(kernel.setBloomThreshold).toHaveBeenCalledWith(0.7)
+    expect(kernel.setTimeScale).toHaveBeenCalledWith(0.5)
+    expect(kernel.pauseTime).toHaveBeenCalled()
+    expect(kernel.resumeTime).toHaveBeenCalled()
+    expect(kernel.resetTime).toHaveBeenCalled()
+    expect(kernel.listAnimationClipsByName).toHaveBeenCalledWith('robot')
+    expect(kernel.listSelectionAnimationClips).toHaveBeenCalled()
+    expect(kernel.playAnimationClipByName).toHaveBeenCalledWith('robot', 'Idle')
+    expect(kernel.playSelectionAnimationClip).toHaveBeenCalledWith(undefined)
+    expect(kernel.pauseAnimationByName).toHaveBeenCalledWith('robot')
+    expect(kernel.pauseSelectionAnimation).toHaveBeenCalled()
+    expect(kernel.pauseAllAnimations).toHaveBeenCalled()
+    expect(kernel.resumeAnimationByName).toHaveBeenCalledWith('robot')
+    expect(kernel.resumeSelectionAnimation).toHaveBeenCalled()
+    expect(kernel.resumeAllAnimations).toHaveBeenCalled()
+    expect(kernel.stopAnimationByName).toHaveBeenCalledWith('robot')
+    expect(kernel.stopSelectionAnimation).toHaveBeenCalled()
+    expect(kernel.stopAllAnimations).toHaveBeenCalled()
+    expect(kernel.resize).toHaveBeenCalled()
+    expect(kernel.getDiagnosticsSnapshot).toHaveBeenCalled()
+    expect(kernel.dispose).toHaveBeenCalled()
+    const legacyShape = engine as unknown as Record<string, unknown>
+
+    expect(legacyShape.loadLocalModel).toBeUndefined()
+    expect(legacyShape.setGridVisible).toBeUndefined()
+    expect(legacyShape.clearModels).toBeUndefined()
+  })
+
+  it('bridges event subscription and engine state through the stable facade', () => {
+    const kernel = createKernelStub()
+    const cleanup = vi.fn()
+    kernel.on.mockReturnValue(cleanup)
+    const engine = createEngine(kernel)
+    const handler = vi.fn()
+
+    const unsubscribe = engine.events.on('resize', handler)
+    engine.events.off('resize', handler)
+    unsubscribe()
+
+    expect(engine.state).toBe('running')
+    expect(kernel.on).toHaveBeenCalledWith('resize', handler)
+    expect(kernel.off).toHaveBeenCalledWith('resize', handler)
+    expect(cleanup).toHaveBeenCalled()
+  })
+})

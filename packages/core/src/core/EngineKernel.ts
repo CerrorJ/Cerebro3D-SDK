@@ -1,3 +1,7 @@
+import type {
+  AnimationClipSnapshot,
+  AnimationState,
+} from '../animation/types'
 import type { Object3D } from 'three'
 import { ConfigManager } from '../config/ConfigManager'
 import type { EngineOptions } from '../config/types'
@@ -15,13 +19,29 @@ import type { DiagnosticsSnapshot } from '../diagnostics/types'
 import { EventBus } from '../events/EventBus'
 import type { EventHandler, EventKey } from '../events/event-types'
 import type { EngineEventMap } from '../events/event-map'
+import type { HighlightState } from '../highlight/types'
 import { LifecycleManager } from '../lifecycle/LifecycleManager'
 import { EngineContext } from './EngineContext'
 import type { EngineModules } from './EngineModules'
 import type { EngineContainer, EngineRuntimeState } from './types'
 import type { SupportedModelExtension } from '../assets/types'
+import type { EnvironmentState } from '../environment/types'
+import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
+import type { SelectionSnapshot } from '../interaction/types'
+import type { MaterialState } from '../materials/types'
+import type { PostProcessingState } from '../postprocessing/types'
 import type { ViewportState } from '../render/types'
-import type { CameraState } from './facades'
+import type { TransformInput } from '../scene/types'
+import type { TextureState } from '../textures/types'
+import type { TimeState } from '../time/types'
+import type {
+  CameraState,
+  CapabilityState,
+  SceneBoundsSnapshot,
+  SceneObjectSnapshot,
+  SceneSummary,
+} from './facades'
+import type { ShadowQualityPreset, ShadowState } from '../shadow/types'
 
 /**
  * 引擎内部内核。
@@ -121,6 +141,630 @@ export class EngineKernel {
     }
   }
 
+  public getCapabilityState(): Readonly<CapabilityState> {
+    this.assertRunning('getCapabilityState')
+    const snapshot = this.context.diagnosticsManager.getSnapshot()
+
+    return {
+      backend: snapshot.backend,
+      features: [...snapshot.features],
+      summary: { ...snapshot.capabilities },
+    }
+  }
+
+  public hasFeature(feature: string): boolean {
+    this.assertRunning('hasFeature')
+    return this.context.diagnosticsManager.getSnapshot().features.includes(feature)
+  }
+
+  public getSelectionState(): Readonly<SelectionSnapshot> | null {
+    this.assertRunning('getSelectionState')
+    return this.modules.selectionManager.current
+  }
+
+  public getGizmoState(): Readonly<GizmoState> {
+    this.assertRunning('getGizmoState')
+    return this.modules.gizmoManager.state
+  }
+
+  public getEnvironmentState(): Readonly<EnvironmentState> {
+    this.assertRunning('getEnvironmentState')
+    return this.modules.environmentManager.state
+  }
+
+  public getMaterialState(): Readonly<MaterialState> {
+    this.assertRunning('getMaterialState')
+    return this.modules.materialManager.state
+  }
+
+  public getHighlightState(): Readonly<HighlightState> {
+    this.assertRunning('getHighlightState')
+    return this.modules.highlightManager.state
+  }
+
+  public getTextureState(): Readonly<TextureState> {
+    this.assertRunning('getTextureState')
+    return this.modules.textureManager.state
+  }
+
+  public getTimeState(): Readonly<TimeState> {
+    this.assertRunning('getTimeState')
+    return this.modules.timeManager.state
+  }
+
+  public getShadowState(): Readonly<ShadowState> {
+    this.assertRunning('getShadowState')
+    return this.modules.shadowManager.state
+  }
+
+  public getPostProcessingState(): Readonly<PostProcessingState> {
+    this.assertRunning('getPostProcessingState')
+    return this.modules.postProcessingManager.state
+  }
+
+  public setPostProcessingEnabled(enabled: boolean): void {
+    this.assertRunning('setPostProcessingEnabled')
+    this.modules.postProcessingManager.setEnabled(enabled)
+  }
+
+  public setOutlineEnabled(enabled: boolean): void {
+    this.assertRunning('setOutlineEnabled')
+    this.modules.postProcessingManager.setOutlineEnabled(enabled)
+  }
+
+  public setBloomEnabled(enabled: boolean): void {
+    this.assertRunning('setBloomEnabled')
+    this.modules.postProcessingManager.setBloomEnabled(enabled)
+  }
+
+  public setFxaaEnabled(enabled: boolean): void {
+    this.assertRunning('setFxaaEnabled')
+    this.modules.postProcessingManager.setFxaaEnabled(enabled)
+  }
+
+  public setBloomStrength(strength: number): void {
+    this.assertRunning('setBloomStrength')
+    this.modules.postProcessingManager.setBloomStrength(strength)
+  }
+
+  public setBloomRadius(radius: number): void {
+    this.assertRunning('setBloomRadius')
+    this.modules.postProcessingManager.setBloomRadius(radius)
+  }
+
+  public setBloomThreshold(threshold: number): void {
+    this.assertRunning('setBloomThreshold')
+    this.modules.postProcessingManager.setBloomThreshold(threshold)
+  }
+
+  public setShadowEnabled(enabled: boolean): void {
+    this.assertRunning('setShadowEnabled')
+    this.modules.shadowManager.setEnabled(enabled)
+  }
+
+  public setShadowQuality(quality: ShadowQualityPreset): void {
+    this.assertRunning('setShadowQuality')
+    this.modules.shadowManager.setQuality(quality)
+  }
+
+  public setShadowBias(bias: number): void {
+    this.assertRunning('setShadowBias')
+    this.modules.shadowManager.setBias(bias)
+  }
+
+  public setShadowNormalBias(normalBias: number): void {
+    this.assertRunning('setShadowNormalBias')
+    this.modules.shadowManager.setNormalBias(normalBias)
+  }
+
+  public setShadowCoverage(coverage: number): void {
+    this.assertRunning('setShadowCoverage')
+    this.modules.shadowManager.setCoverage(coverage)
+  }
+
+  public setShadowMaxDistance(maxDistance: number): void {
+    this.assertRunning('setShadowMaxDistance')
+    this.modules.shadowManager.setMaxDistance(maxDistance)
+  }
+
+  public setSceneObjectCastShadowByName(name: string, enabled: boolean): boolean {
+    this.assertRunning('setSceneObjectCastShadowByName')
+    return this.modules.shadowManager.setCastShadowByName(name, enabled)
+  }
+
+  public setSelectionCastShadow(enabled: boolean): boolean {
+    this.assertRunning('setSelectionCastShadow')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.shadowManager.setCastShadowById(selection.objectId, enabled)
+  }
+
+  public setSceneObjectReceiveShadowByName(name: string, enabled: boolean): boolean {
+    this.assertRunning('setSceneObjectReceiveShadowByName')
+    return this.modules.shadowManager.setReceiveShadowByName(name, enabled)
+  }
+
+  public setSelectionReceiveShadow(enabled: boolean): boolean {
+    this.assertRunning('setSelectionReceiveShadow')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.shadowManager.setReceiveShadowById(selection.objectId, enabled)
+  }
+
+  public clearShadowByName(name: string): boolean {
+    this.assertRunning('clearShadowByName')
+    return this.modules.shadowManager.clearByName(name)
+  }
+
+  public clearSelectionShadow(): boolean {
+    this.assertRunning('clearSelectionShadow')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.shadowManager.clearById(selection.objectId)
+  }
+
+  public clearAllShadows(): void {
+    this.assertRunning('clearAllShadows')
+    this.modules.shadowManager.clearAll()
+  }
+
+  public setTimeScale(scale: number): void {
+    this.assertRunning('setTimeScale')
+    this.modules.timeManager.setTimeScale(scale)
+  }
+
+  public pauseTime(): void {
+    this.assertRunning('pauseTime')
+    this.modules.timeManager.pause()
+  }
+
+  public resumeTime(): void {
+    this.assertRunning('resumeTime')
+    this.modules.timeManager.resume()
+  }
+
+  public resetTime(): void {
+    this.assertRunning('resetTime')
+    this.modules.timeManager.reset()
+  }
+
+  public getAnimationState(): Readonly<AnimationState> {
+    this.assertRunning('getAnimationState')
+    return this.modules.animationManager.state
+  }
+
+  public listAnimationClipsByName(name: string): AnimationClipSnapshot[] {
+    this.assertRunning('listAnimationClipsByName')
+    const object = this.modules.objectManager.findByName(name)
+
+    if (!object) {
+      return []
+    }
+
+    return this.modules.animationManager.listClips(object)
+  }
+
+  public listSelectionAnimationClips(): AnimationClipSnapshot[] {
+    this.assertRunning('listSelectionAnimationClips')
+    const selectedObject = this.getSelectedSceneObject()
+
+    if (!selectedObject) {
+      return []
+    }
+
+    return this.modules.animationManager.listClips(selectedObject)
+  }
+
+  public playAnimationClipByName(name: string, clipName?: string): boolean {
+    this.assertRunning('playAnimationClipByName')
+    return this.withSceneObjectByName(
+      name,
+      (object) => this.modules.animationManager.playClip(object, clipName)
+    )
+  }
+
+  public playSelectionAnimationClip(clipName?: string): boolean {
+    this.assertRunning('playSelectionAnimationClip')
+    return this.withSelectedSceneObject(
+      (object) => this.modules.animationManager.playClip(object, clipName)
+    )
+  }
+
+  public pauseAnimationByName(name: string): boolean {
+    this.assertRunning('pauseAnimationByName')
+    return this.withSceneObjectByName(name, (object) => this.modules.animationManager.pause(object))
+  }
+
+  public pauseSelectionAnimation(): boolean {
+    this.assertRunning('pauseSelectionAnimation')
+    return this.withSelectedSceneObject((object) => this.modules.animationManager.pause(object))
+  }
+
+  public pauseAllAnimations(): void {
+    this.assertRunning('pauseAllAnimations')
+    this.modules.animationManager.pauseAll()
+  }
+
+  public resumeAnimationByName(name: string): boolean {
+    this.assertRunning('resumeAnimationByName')
+    return this.withSceneObjectByName(name, (object) => this.modules.animationManager.resume(object))
+  }
+
+  public resumeSelectionAnimation(): boolean {
+    this.assertRunning('resumeSelectionAnimation')
+    return this.withSelectedSceneObject((object) => this.modules.animationManager.resume(object))
+  }
+
+  public resumeAllAnimations(): void {
+    this.assertRunning('resumeAllAnimations')
+    this.modules.animationManager.resumeAll()
+  }
+
+  public stopAnimationByName(name: string): boolean {
+    this.assertRunning('stopAnimationByName')
+    return this.withSceneObjectByName(name, (object) => this.modules.animationManager.stop(object))
+  }
+
+  public stopSelectionAnimation(): boolean {
+    this.assertRunning('stopSelectionAnimation')
+    return this.withSelectedSceneObject((object) => this.modules.animationManager.stop(object))
+  }
+
+  public stopAllAnimations(): void {
+    this.assertRunning('stopAllAnimations')
+    this.modules.animationManager.stopAll()
+  }
+
+  public setBackgroundColor(color: string | number): void {
+    this.assertRunning('setBackgroundColor')
+    this.modules.environmentManager.setBackgroundColor(color)
+  }
+
+  public async setBackgroundMapFromURL(url: string): Promise<void> {
+    this.assertRunning('setBackgroundMapFromURL')
+    await this.modules.environmentManager.setBackgroundMapFromURL(url)
+  }
+
+  public clearBackground(): void {
+    this.assertRunning('clearBackground')
+    this.modules.environmentManager.clearBackground()
+  }
+
+  public async setEnvironmentMapFromURL(url: string): Promise<void> {
+    this.assertRunning('setEnvironmentMapFromURL')
+    await this.modules.environmentManager.setEnvironmentMapFromURL(url)
+  }
+
+  public clearEnvironment(): void {
+    this.assertRunning('clearEnvironment')
+    this.modules.environmentManager.clearEnvironment()
+  }
+
+  public clearSelection(): void {
+    this.assertRunning('clearSelection')
+    this.modules.selectionManager.clear()
+  }
+
+  public setGizmoEnabled(enabled: boolean): void {
+    this.assertRunning('setGizmoEnabled')
+    this.modules.gizmoManager.setEnabled(enabled)
+  }
+
+  public setGizmoMode(mode: GizmoMode): void {
+    this.assertRunning('setGizmoMode')
+    this.modules.gizmoManager.setMode(mode)
+  }
+
+  public setGizmoSpace(space: GizmoSpace): void {
+    this.assertRunning('setGizmoSpace')
+    this.modules.gizmoManager.setSpace(space)
+  }
+
+  public attachGizmoByName(name: string): boolean {
+    this.assertRunning('attachGizmoByName')
+    return this.modules.gizmoManager.attachByName(name)
+  }
+
+  public attachGizmoToSelection(): boolean {
+    this.assertRunning('attachGizmoToSelection')
+    return this.modules.gizmoManager.attachSelection()
+  }
+
+  public detachGizmo(): void {
+    this.assertRunning('detachGizmo')
+    this.modules.gizmoManager.detach()
+  }
+
+  public applyMaterialColorByName(name: string, color: string | number): boolean {
+    this.assertRunning('applyMaterialColorByName')
+    return this.modules.materialManager.applyColorByName(name, color)
+  }
+
+  public applyMaterialColorToSelection(color: string | number): boolean {
+    this.assertRunning('applyMaterialColorToSelection')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.materialManager.applyColorById(selection.objectId, color)
+  }
+
+  public setMaterialWireframeByName(name: string, enabled: boolean): boolean {
+    this.assertRunning('setMaterialWireframeByName')
+    return this.modules.materialManager.setWireframeByName(name, enabled)
+  }
+
+  public setSelectionMaterialWireframe(enabled: boolean): boolean {
+    this.assertRunning('setSelectionMaterialWireframe')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.materialManager.setWireframeById(
+      selection.objectId,
+      enabled
+    )
+  }
+
+  public clearMaterialByName(name: string): boolean {
+    this.assertRunning('clearMaterialByName')
+    return this.modules.materialManager.clearByName(name)
+  }
+
+  public clearSelectionMaterial(): boolean {
+    this.assertRunning('clearSelectionMaterial')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.materialManager.clearById(selection.objectId)
+  }
+
+  public clearAllMaterialOverrides(): void {
+    this.assertRunning('clearAllMaterialOverrides')
+    this.modules.materialManager.clearAll()
+  }
+
+  public async applyTextureByName(name: string, url: string): Promise<boolean> {
+    this.assertRunning('applyTextureByName')
+    return this.modules.textureManager.applyColorMapByName(name, url)
+  }
+
+  public async applyTextureToSelection(url: string): Promise<boolean> {
+    this.assertRunning('applyTextureToSelection')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.textureManager.applyColorMapById(selection.objectId, url)
+  }
+
+  public clearTextureByName(name: string): boolean {
+    this.assertRunning('clearTextureByName')
+    return this.modules.textureManager.clearByName(name)
+  }
+
+  public clearSelectionTexture(): boolean {
+    this.assertRunning('clearSelectionTexture')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.textureManager.clearById(selection.objectId)
+  }
+
+  public clearAllTextureOverrides(): void {
+    this.assertRunning('clearAllTextureOverrides')
+    this.modules.textureManager.clearAll()
+  }
+
+  public setSceneObjectPositionByName(
+    name: string,
+    position: [number, number, number]
+  ): boolean {
+    this.assertRunning('setSceneObjectPositionByName')
+    return this.withSceneObjectByName(name, (object) => {
+      this.modules.transformManager.setPosition(object, {
+        x: position[0],
+        y: position[1],
+        z: position[2],
+      })
+    })
+  }
+
+  public setSelectionPosition(position: [number, number, number]): boolean {
+    this.assertRunning('setSelectionPosition')
+    return this.withSelectedSceneObject((object) => {
+      this.modules.transformManager.setPosition(object, {
+        x: position[0],
+        y: position[1],
+        z: position[2],
+      })
+    })
+  }
+
+  public setSceneObjectRotationByName(
+    name: string,
+    rotation: [number, number, number]
+  ): boolean {
+    this.assertRunning('setSceneObjectRotationByName')
+    return this.withSceneObjectByName(name, (object) => {
+      this.modules.transformManager.setRotation(object, {
+        x: rotation[0],
+        y: rotation[1],
+        z: rotation[2],
+      })
+    })
+  }
+
+  public setSelectionRotation(rotation: [number, number, number]): boolean {
+    this.assertRunning('setSelectionRotation')
+    return this.withSelectedSceneObject((object) => {
+      this.modules.transformManager.setRotation(object, {
+        x: rotation[0],
+        y: rotation[1],
+        z: rotation[2],
+      })
+    })
+  }
+
+  public setSceneObjectScaleByName(
+    name: string,
+    scale: [number, number, number]
+  ): boolean {
+    this.assertRunning('setSceneObjectScaleByName')
+    return this.withSceneObjectByName(name, (object) => {
+      this.modules.transformManager.setScale(object, {
+        x: scale[0],
+        y: scale[1],
+        z: scale[2],
+      })
+    })
+  }
+
+  public setSelectionScale(scale: [number, number, number]): boolean {
+    this.assertRunning('setSelectionScale')
+    return this.withSelectedSceneObject((object) => {
+      this.modules.transformManager.setScale(object, {
+        x: scale[0],
+        y: scale[1],
+        z: scale[2],
+      })
+    })
+  }
+
+  public setSceneObjectTransformByName(name: string, transform: TransformInput): boolean {
+    this.assertRunning('setSceneObjectTransformByName')
+    return this.withSceneObjectByName(name, (object) => {
+      this.modules.transformManager.setTransform(object, transform)
+    })
+  }
+
+  public setSelectionTransform(transform: TransformInput): boolean {
+    this.assertRunning('setSelectionTransform')
+    return this.withSelectedSceneObject((object) => {
+      this.modules.transformManager.setTransform(object, transform)
+    })
+  }
+
+  public lookAtSceneObjectByName(
+    name: string,
+    target: [number, number, number]
+  ): boolean {
+    this.assertRunning('lookAtSceneObjectByName')
+    return this.withSceneObjectByName(name, (object) => {
+      this.modules.transformManager.lookAt(object, {
+        x: target[0],
+        y: target[1],
+        z: target[2],
+      })
+    })
+  }
+
+  public lookAtSelection(target: [number, number, number]): boolean {
+    this.assertRunning('lookAtSelection')
+    return this.withSelectedSceneObject((object) => {
+      this.modules.transformManager.lookAt(object, {
+        x: target[0],
+        y: target[1],
+        z: target[2],
+      })
+    })
+  }
+
+  public resetSceneObjectTransformByName(name: string): boolean {
+    this.assertRunning('resetSceneObjectTransformByName')
+    return this.withSceneObjectByName(name, (object) => {
+      this.modules.transformManager.resetTransform(object)
+    })
+  }
+
+  public resetSelectionTransform(): boolean {
+    this.assertRunning('resetSelectionTransform')
+    return this.withSelectedSceneObject((object) => {
+      this.modules.transformManager.resetTransform(object)
+    })
+  }
+
+  public setHoverHighlightEnabled(enabled: boolean): void {
+    this.assertRunning('setHoverHighlightEnabled')
+    this.modules.highlightManager.setHoverEnabled(enabled)
+  }
+
+  public setSelectionHighlightEnabled(enabled: boolean): void {
+    this.assertRunning('setSelectionHighlightEnabled')
+    this.modules.highlightManager.setSelectionEnabled(enabled)
+  }
+
+  public setHoverHighlightColor(color: string | number): void {
+    this.assertRunning('setHoverHighlightColor')
+    this.modules.highlightManager.setHoverColor(color)
+  }
+
+  public setSelectionHighlightColor(color: string | number): void {
+    this.assertRunning('setSelectionHighlightColor')
+    this.modules.highlightManager.setSelectionColor(color)
+  }
+
+  public clearHighlights(): void {
+    this.assertRunning('clearHighlights')
+    this.modules.highlightManager.clear()
+  }
+
+  public getSceneSummary(): Readonly<SceneSummary> {
+    this.assertRunning('getSceneSummary')
+    return this.buildSceneSummary()
+  }
+
+  public findSceneObjectByName(name: string): SceneObjectSnapshot | null {
+    this.assertRunning('findSceneObjectByName')
+    const object = this.modules.objectManager.findByName(name)
+
+    if (!object) {
+      return null
+    }
+
+    return this.toSceneObjectSnapshot(object)
+  }
+
+  public getSceneBoundsByName(name: string): SceneBoundsSnapshot | null {
+    this.assertRunning('getSceneBoundsByName')
+    const object = this.modules.objectManager.findByName(name)
+
+    if (!object) {
+      return null
+    }
+
+    const bounds = this.modules.boundsManager.calculate(object)
+    return {
+      center: [bounds.center.x, bounds.center.y, bounds.center.z],
+      size: [bounds.size.x, bounds.size.y, bounds.size.z],
+      maxDim: bounds.maxDim,
+    }
+  }
+
   public clearModels(): void {
     this.assertRunning('clearModels')
 
@@ -128,11 +772,9 @@ export class EngineKernel {
       return
     }
 
-    const models = [...this.loadedModels]
-    models.forEach((model) => {
-      this.modules.objectManager.disposeObject(model)
-      this.loadedModels.delete(model)
-    })
+    const clearedCount = this.disposeLoadedModels()
+
+    this.syncSceneDiagnostics()
 
     this.context.diagnosticsManager.recordEvent({
       level: 'info',
@@ -141,7 +783,7 @@ export class EngineKernel {
       message: 'Loaded models cleared successfully.',
       phase: 'runtime',
       context: {
-        count: models.length,
+        count: clearedCount,
       },
     })
   }
@@ -169,6 +811,10 @@ export class EngineKernel {
   }
 
   public getDiagnosticsSnapshot(): DiagnosticsSnapshot {
+    if (this.runtimeState !== 'disposed') {
+      this.syncSceneDiagnostics()
+    }
+
     return this.context.diagnosticsManager.getSnapshot()
   }
 
@@ -194,6 +840,7 @@ export class EngineKernel {
     })
 
     try {
+      this.disposeLoadedModels()
       await this.lifecycleManager.runPhase('dispose')
       this.setState('disposed')
       this.context.diagnosticsManager.recordEvent({
@@ -218,6 +865,12 @@ export class EngineKernel {
     } finally {
       // 即使模块销毁过程中出现异常，也要尽量保证事件监听和 DOM 容器被兜底清空。
       this.loadedModels.clear()
+      this.context.diagnosticsManager.setSceneState({
+        rootChildren: 0,
+        totalObjects: 0,
+        loadedModelCount: 0,
+        loadedModelNames: [],
+      })
       this.context.eventBus.clear()
       this.container.innerHTML = ''
       this.setState('disposed')
@@ -253,6 +906,7 @@ export class EngineKernel {
       })
 
       this.setState('running')
+      this.syncSceneDiagnostics()
     } catch (error) {
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: CORE_ERROR_CODES.ENGINE_INIT_FAILED,
@@ -285,8 +939,10 @@ export class EngineKernel {
   private integrateModel(model: Object3D): void {
     this.modules.objectManager.add(model)
     this.loadedModels.add(model)
+    this.modules.animationManager.registerObject(model)
     const bounds = this.modules.boundsManager.calculate(model)
-    this.modules.lightingManager.adjustToBounds(model, bounds)
+    this.modules.lightingManager.adjustToBounds(bounds)
+    this.syncSceneDiagnostics()
 
     this.context.eventBus.emit('modelBoundsCalculated', {
       box: bounds.box,
@@ -294,6 +950,100 @@ export class EngineKernel {
       size: bounds.size,
       maxDim: bounds.maxDim,
     })
+  }
+
+  private toSceneObjectSnapshot(object: Object3D): SceneObjectSnapshot {
+    return {
+      name: object.name.length > 0 ? object.name : null,
+      type: object.type,
+      visible: object.visible,
+      childCount: object.children.length,
+    }
+  }
+
+  private buildSceneSummary(): SceneSummary {
+    const sceneGraph = this.modules.sceneManager.sceneGraph
+    let totalObjects = 0
+
+    sceneGraph.traverse(() => {
+      totalObjects += 1
+    })
+
+    return {
+      rootChildren: sceneGraph.children.length,
+      totalObjects,
+      loadedModelCount: this.loadedModels.size,
+      loadedModelNames: [...this.loadedModels]
+        .map((model) => model.name)
+        .filter((name): name is string => name.length > 0),
+    }
+  }
+
+  private syncSceneDiagnostics(): void {
+    this.context.diagnosticsManager.setSceneState(this.buildSceneSummary())
+  }
+
+  private withSceneObjectByName(
+    name: string,
+    callback: (object: Object3D) => boolean | void
+  ): boolean {
+    const object = this.modules.objectManager.findByName(name)
+
+    if (!object) {
+      return false
+    }
+
+    const result = callback(object)
+    return typeof result === 'boolean' ? result : true
+  }
+
+  private withSelectedSceneObject(
+    callback: (object: Object3D) => boolean | void
+  ): boolean {
+    const object = this.getSelectedSceneObject()
+
+    if (!object) {
+      return false
+    }
+
+    const result = callback(object)
+    return typeof result === 'boolean' ? result : true
+  }
+
+  private getSelectedSceneObject(): Object3D | null {
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return null
+    }
+
+    const object = this.modules.objectManager.findById(selection.objectId)
+
+    if (!object) {
+      return null
+    }
+
+    return object
+  }
+
+  private disposeLoadedModels(): number {
+    this.modules.animationManager.stopAll()
+    this.modules.highlightManager.clear()
+    this.modules.selectionManager.clear()
+    this.modules.gizmoManager.detach()
+    this.modules.shadowManager.clearAll()
+    this.modules.textureManager.clearAll()
+    this.modules.materialManager.clearAllScopes()
+
+    const models = [...this.loadedModels]
+    models.forEach((model) => {
+      this.modules.animationManager.unregisterObject(model)
+      this.modules.objectManager.disposeObject(model)
+      this.modules.modelLoaderManager.releaseLoadedModel(model)
+      this.loadedModels.delete(model)
+    })
+
+    return models.length
   }
 
   private assertRunning(action: string): void {

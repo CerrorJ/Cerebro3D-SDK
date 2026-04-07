@@ -1,6 +1,6 @@
 # Cerebro3D-SDK Standards Alignment Check
 
-更新时间：2026-04-03
+更新时间：2026-04-07
 
 ## 1. 文档目的
 
@@ -15,7 +15,7 @@
 
 ## 2. 总体结论
 
-当前核心实现已经和标准完成了第一轮较高强度对齐，特别是在以下方面已经形成稳定基础：
+当前核心实现已经和标准完成了更完整的一轮对齐，特别是在以下方面已经形成稳定基础：
 
 - 对外统一门面
 - 对内模块化装配
@@ -23,14 +23,48 @@
 - 标准错误模型与错误码
 - 诊断快照与关键事件记录
 - 代码边界、命名和最小暴露原则
+- 阶段 A 基础架构收敛
+- 阶段 B 多项能力的最小闭环
 
-但从完整标准视角看，当前仍处于“阶段 A 基础骨架已稳，阶段 B/C 能力尚未落地”的状态。以下领域仍属于部分对齐：
+但从完整标准视角看，当前已经从“阶段 A 基础骨架已稳”推进到“阶段 B 核心能力已形成最小闭环、阶段 C 及之后尚未展开”的状态。以下领域仍属于部分对齐：
 
 - feature / plugin 能力体系
 - 渲染后端抽象与 fallback
 - 性能治理与性能摘要
 - 测试体系
 - 更丰富的业务语义 API
+
+### 2.1 阶段矩阵
+
+结合当前代码，阶段状态可以整理为：
+
+- 阶段 A：可视为已完成
+- 阶段 B：已完成最小闭环，但仍未达到完整能力形态
+- 阶段 C：已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，但尚未进入完整能力形态
+- 阶段 D：未开始
+- 阶段 E：未开始
+
+阶段 B 当前矩阵如下：
+
+- `B1 InteractionManager`：已完成最小闭环
+  - 已有 hover / click / dblclick
+  - 已有 pointerleave 清空、helper 过滤、稳定目标归一
+- `B2 SelectionManager`：已完成最小闭环
+  - 已有单选、清空、当前选中状态
+  - 已有 `selectionChanged` 事件与去重
+- `B3 MaterialManager / TextureManager`：已完成最小闭环
+  - 已有手动颜色/线框覆盖
+  - 已有基础颜色贴图加载、应用、清理
+  - 已有最小纹理缓存与共享复用
+  - 但材质工厂、更多贴图通道、批量材质策略仍未展开
+- `B4 EnvironmentManager`：已完成最小闭环
+  - 当前已支持背景色、背景贴图与环境贴图分离
+  - 已接入 PMREM 与环境资源缓存复用
+  - 但环境强度、旋转与更完整的 HDRI 资产语义仍未展开
+- `B5 AssetCacheManager`：已完成最小骨架
+  - 已有 URL 缓存、引用计数雏形、加载结果复用
+  - 已接入纹理路径和远程模型 URL 路径
+  - 但还未形成更完整的资源缓存策略
 
 ## 3. 对齐结果
 
@@ -43,17 +77,32 @@
 - 初始化流程为异步工厂模式，具备失败中断与诊断记录。
 - 内部已按 `core / config / events / lifecycle / render / scene / camera / controls / assets / diagnostics` 分层。
 - 生命周期已有 `register / init / start / dispose` 执行链，并支持初始化失败后的安全清理。
-- 诊断能力已覆盖 SDK 版本、后端、能力摘要、资源加载摘要、运行环境摘要、最近事件、最近错误。
+- 诊断能力已覆盖 SDK 版本、后端、能力摘要、资源加载摘要、运行环境摘要、场景摘要、最近事件、最近错误。
+- `interaction/` 已进入最小骨架阶段，当前通过类型化事件承接点击/悬停/双击的交互结果快照。
+- `selection` 已进入最小闭环阶段，当前具备选中状态读取、清空选择与 `selectionChanged` 事件。
+- `environment` 已进入增强版最小闭环阶段，当前具备 background / environment 分离、贴图加载、PMREM 与缓存复用。
+- `materials` 已进入最小闭环阶段，当前具备颜色/线框覆盖与作用域叠加模型。
+- `highlight` 已进入最小闭环阶段，当前具备 hover / selection 高亮控制。
+- `textures` 已进入最小闭环阶段，当前具备基础颜色贴图加载、应用、清理与缓存复用。
+- `transform` 已正式接入稳定 facade，不再只是场景工具文件存在。
+- `asset cache` 已进入最小骨架阶段，当前统一承接纹理与远程模型 URL 缓存。
+- `time` 已进入最小闭环阶段，当前已具备统一时间推进、暂停、恢复与 timeScale 语义。
+- `animation` 已进入增强版最小闭环阶段，当前已具备模型 clip 注册、查询、播放、暂停、恢复与停止基础语义。
+- `shadow` 已进入增强版最小闭环阶段，当前已具备全局开关、质量预设、对象级 cast/receive 控制，以及 `bias / normalBias / coverage / maxDistance` 调参语义。
+- `postprocessing` 已进入最小闭环阶段，当前已具备 composer、RenderPass、Outline、Bloom 与 FXAA 基础语义。
+- `gizmo` 已进入最小闭环阶段，当前已具备 selection 驱动 attach、mode/space 切换与拖拽态控制。
 
 #### 部分对齐
 
-- 当前对外 API 仍以阶段 A 核心能力为主，业务语义 API 还不够丰富，例如尚未提供 `setEnvironment`、`focusObject`、`selectObject` 等更高层能力。
+- 当前对外 API 已经超出纯阶段 A 范畴，但业务语义 API 仍不算丰富，例如尚未提供 HDRI 环境、`focusObject`、批量变换、实例化策略等更高层能力。
 - 高级能力没有形成正式的 `feature` 开关体系，当前只有基础配置与诊断配置。
 - Escape Hatch / 底层受控扩展口尚未正式设计并文档化。
+- 已接入系统化 `vitest` 单测，当前已覆盖 facade、诊断、高风险边界、交互、选择、环境、材质、高亮、纹理、缓存与变换链路，但离完整测试体系仍有距离。
 
 #### 未对齐 / 延后到后续阶段
 
-- `capabilities/`、`plugins/`、`interaction/`、`environment/` 等目录尚未建成正式模块。
+- `capabilities/`、`plugins/` 等目录尚未建成正式模块。
+- `interaction/`、`selection/`、`environment/`、`materials/`、`textures/`、`highlight/` 已建立最小骨架或最小闭环，但距离完整业务层能力仍有差距。
 - WebGPU / WebGL 双后端抽象与 fallback 尚未实现。
 - 插件注册、插件生命周期、插件诊断链路尚未实现。
 
@@ -102,7 +151,9 @@
 
 #### 未对齐 / 延后到后续阶段
 
-- 推荐目录中的 `capabilities/`、`plugins/`、`materials/`、`textures/`、`environment/`、`interaction/` 尚未创建。
+- 推荐目录中的 `materials/`、`textures/`、`environment/`、`interaction/` 已创建。
+- `highlight/` 也已落地，虽然原始模板未单列，但当前属于合理扩展。
+- `capabilities/`、`plugins/` 仍未创建。
 - `shared/` 目录尚未建立；当前暂时没有强需求，但后续跨领域工具增多时应集中收口。
 
 ### 3.4 错误码与诊断规范对齐
@@ -125,7 +176,7 @@
   - `suggestion`
   - `timestamp`
 - 初始化、销毁、渲染器创建、渲染循环、资源加载、事件监听失败等关键路径已有诊断记录。
-- `engine.diagnostics.getSnapshot()` 与 `engine.getDiagnosticsSnapshot()` 均可用。
+- `engine.diagnostics.getSnapshot()` 已作为统一诊断快照入口对外暴露。
 
 #### 部分对齐
 
@@ -148,8 +199,9 @@
 1. 渲染后端能力探测与 fallback 体系未落地。
 2. feature / plugin 能力模型未落地。
 3. 性能治理与性能摘要未落地。
-4. 交互、环境、材质、纹理等业务层能力尚未进入核心实现。
-5. 自动化测试尚未建立。
+4. 阶段 B 多个能力已进入核心实现，但仍停留在最小闭环，不是完整业务层。
+5. 阶段 C 当前已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，其中 `shadow` 已进入增强版最小闭环，但整体仍缺少更完整的高级语义和组合能力。
+6. 自动化测试覆盖面已经显著扩大，但仍缺少更系统的集成测试和回归测试策略。
 
 ## 5. 下一轮建议优先级
 
@@ -176,7 +228,7 @@
 
 ## 6. 结论
 
-截至 2026-04-03，`Cerebro3D-SDK` 当前实现已经基本符合阶段 A 目标，并且在编码规范、生命周期、安全清理、错误模型和诊断能力上达到了“可持续扩展”的基础线。
+截至 2026-04-07，`Cerebro3D-SDK` 当前实现已经可以视为完成阶段 A，并且在阶段 B 上已经形成交互、选择、环境、材质、高亮、纹理、缓存、变换等多条最小闭环链路；阶段 C 也已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，其中阴影层已补到增强版最小闭环。
 
 下一阶段工作的重点，不再是继续大规模修正当前基础骨架，而是围绕标准中尚未实现的能力层继续推进：
 
@@ -184,4 +236,4 @@
 - feature / plugin
 - fallback
 - 性能治理
-- 测试体系
+- 更完整的业务语义 API

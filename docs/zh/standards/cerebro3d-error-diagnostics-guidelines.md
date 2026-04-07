@@ -241,6 +241,7 @@ SDK 应逐步支持输出统一诊断快照，用于问题排查。建议快照�
 - SDK 版本
 - 当前渲染后端
 - 能力探测结果
+- 场景摘要
 - 已启用的 feature 列表
 - 插件列表
 - 最近错误列表
@@ -253,12 +254,6 @@ SDK 应逐步支持输出统一诊断快照，用于问题排查。建议快照�
 
 ```ts
 const snapshot = engine.diagnostics.getSnapshot()
-```
-
-或：
-
-```ts
-const snapshot = engine.getDiagnosticsSnapshot()
 ```
 
 ## 12. 环境与上下文采集规范

@@ -1,5 +1,7 @@
 import type { Box3, Vector3 } from 'three'
 import type { DiagnosticContext, LogLevel } from '../diagnostics/types'
+import type { InteractionHitSnapshot, SelectionSnapshot } from '../interaction/types'
+import type { FrameTickPayload } from '../time/types'
 
 /**
  * 模型包围盒计算结果。
@@ -52,11 +54,16 @@ export interface DiagnosticEventPayload {
  */
 export interface EngineEventMap {
   resize: [width: number, height: number]
+  frameTick: [payload: FrameTickPayload]
   beforeRender: []
   afterRender: []
   modelBoundsCalculated: [payload: ModelBoundsPayload]
   modelLoadStart: [payload: ModelLoadStartPayload]
   modelLoadProgress: [payload: ModelLoadProgressPayload]
   modelLoadError: [payload: ModelLoadErrorPayload]
+  objectHovered: [payload: InteractionHitSnapshot | null]
+  objectClicked: [payload: InteractionHitSnapshot | null]
+  objectDoubleClicked: [payload: InteractionHitSnapshot | null]
+  selectionChanged: [payload: SelectionSnapshot | null]
   diagnostic: [payload: DiagnosticEventPayload]
 }
