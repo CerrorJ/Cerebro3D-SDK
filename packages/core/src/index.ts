@@ -65,7 +65,17 @@ export type { PostProcessingState } from './postprocessing/types'
 export type { ShadowObjectSnapshot, ShadowQualityPreset, ShadowState } from './shadow/types'
 export type { TransformInput } from './scene/types'
 export type { TextureOverrideSnapshot, TextureState } from './textures/types'
-export type { AnimationClipSnapshot, AnimationState } from './animation/types'
+export type {
+  AnimationClipSnapshot,
+  AnimationEventPayload,
+  AnimationLoopMode,
+  AnimationPlaybackOptions,
+  AnimationRandomTransitionMode,
+  AnimationRandomTransitionOptions,
+  AnimationTransitionOptions,
+  AnimationTransitionEventPayload,
+  AnimationState,
+} from './animation/types'
 export type { FrameTickPayload, TimeState } from './time/types'
 
 /**

@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { CerebroEngine, CerebroError, SDK_VERSION } from '@cerebro3d/core'
+import {
+  CerebroEngine,
+  CerebroError,
+  SDK_VERSION,
+  type AnimationClipSnapshot,
+  type AnimationLoopMode,
+  type AnimationPlaybackOptions,
+  type AnimationRandomTransitionMode,
+  type AnimationRandomTransitionOptions,
+  type AnimationTransitionOptions,
+} from '@cerebro3d/core'
 
 const engineRef = shallowRef<CerebroEngine | null>(null)
 const cleanupCallbacks: Array<() => void> = []
@@ -49,6 +59,15 @@ const fxaaEnabled = ref(false)
 const bloomStrength = ref(0.8)
 const bloomRadius = ref(0.2)
 const bloomThreshold = ref(0.85)
+const animationLoop = ref<AnimationLoopMode>('repeat')
+const animationSpeed = ref(1)
+const animationStartAt = ref(0)
+const animationFadeIn = ref(0.15)
+const animationTransition = ref(0)
+const animationClampWhenFinished = ref(false)
+const animationRandomMode = ref<AnimationRandomTransitionMode>('avoid-current')
+const selectionAnimationClips = ref<AnimationClipSnapshot[]>([])
+const selectedAnimationClipName = ref('')
 
 const sampleTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
@@ -214,6 +233,57 @@ const registerEngineSubscriptions = (engine: CerebroEngine) => {
   cleanupCallbacks.push(
     engine.events.on('selectionChanged', (payload) => {
       selectionLabel.value = payload ? (payload.name ?? payload.type) : 'none'
+      syncSelectionAnimationOptions(engine)
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationStarted', (payload) => {
+      selectedAnimationClipName.value = payload.clipName
+      statusMessage.value = `Started ${payload.clipName} on ${payload.objectName ?? payload.objectId}`
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationTransitionStarted', (payload) => {
+      statusMessage.value = `Transition ${payload.fromClipName} -> ${payload.toClipName} (${payload.transitionSeconds.toFixed(2)}s)`
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationTransitionCompleted', (payload) => {
+      statusMessage.value = `Transition complete ${payload.fromClipName} -> ${payload.toClipName}`
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationPaused', (payload) => {
+      statusMessage.value = `Paused ${payload.clipName} at ${payload.timeSeconds.toFixed(2)}s`
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationResumed', (payload) => {
+      statusMessage.value = `Resumed ${payload.clipName}`
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationStopped', (payload) => {
+      statusMessage.value = `Stopped ${payload.clipName}`
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationFinished', (payload) => {
+      statusMessage.value = `Finished ${payload.clipName}`
       syncRuntimeSnapshot(engine)
     })
   )
@@ -669,6 +739,7 @@ const playSelectionAnimation = () => {
   }
 
   const clips = engine.animation.listSelectionClips()
+  syncSelectionAnimationOptions(engine, clips)
 
   if (clips.length === 0) {
     statusMessage.value = 'Selected object has no animation clips'
@@ -676,17 +747,26 @@ const playSelectionAnimation = () => {
     return
   }
 
-  const firstClip = clips[0]
+  const preferredClip =
+    clips.find((clip) => clip.name === selectedAnimationClipName.value) ?? clips[0]
 
-  if (!firstClip) {
+  if (!preferredClip) {
     statusMessage.value = 'Selected object has no animation clips'
     syncRuntimeSnapshot(engine)
     return
   }
 
-  const played = engine.animation.playSelectionClip(firstClip.name)
+  const playbackOptions = createAnimationPlaybackOptions()
+  const transitionSeconds = playbackOptions.transitionSeconds ?? 0
+  selectedAnimationClipName.value = preferredClip.name
+  const played = transitionSeconds > 0
+    ? engine.animation.transitionSelectionClip(
+        preferredClip.name,
+        createAnimationTransitionOptions(playbackOptions)
+      )
+    : engine.animation.playSelectionClip(preferredClip.name, playbackOptions)
   statusMessage.value = played
-    ? `Playing ${firstClip.name}`
+    ? `Playing ${preferredClip.name} (${playbackOptions.loop}, x${playbackOptions.speed}, transition ${transitionSeconds}s)`
     : 'Failed to play selection animation'
   syncRuntimeSnapshot(engine)
 }
@@ -727,6 +807,56 @@ const stopAllAnimations = () => {
   syncRuntimeSnapshot(engine)
 }
 
+const transitionToNextSelectionAnimation = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const transitioned = engine.animation.transitionToNextSelectionClip(
+    createAnimationTransitionOptions(createAnimationPlaybackOptions())
+  )
+  statusMessage.value = transitioned
+    ? 'Transitioned to next selection clip'
+    : 'Unable to transition to next selection clip'
+  syncRuntimeSnapshot(engine)
+}
+
+const transitionToPreviousSelectionAnimation = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const transitioned = engine.animation.transitionToPreviousSelectionClip(
+    createAnimationTransitionOptions(createAnimationPlaybackOptions())
+  )
+  statusMessage.value = transitioned
+    ? 'Transitioned to previous selection clip'
+    : 'Unable to transition to previous selection clip'
+  syncRuntimeSnapshot(engine)
+}
+
+const transitionToRandomSelectionAnimation = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const transitioned = engine.animation.transitionToRandomSelectionClip(
+    createAnimationRandomTransitionOptions(createAnimationPlaybackOptions())
+  )
+  statusMessage.value = transitioned
+    ? animationRandomMode.value === 'allow-current'
+      ? 'Transitioned to random selection clip (including current)'
+      : 'Transitioned to random selection clip'
+    : 'Unable to transition to random selection clip'
+  syncRuntimeSnapshot(engine)
+}
+
 const cleanupSubscriptions = () => {
   while (cleanupCallbacks.length > 0) {
     const cleanup = cleanupCallbacks.pop()
@@ -747,6 +877,7 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   const postProcessingState = engine.postprocessing.state
   const timeState = engine.time.state
   const animationState = engine.animation.state
+  syncSelectionAnimationOptions(engine)
 
   backendLabel.value = diagnosticsSnapshot.backend.toUpperCase()
   featureLabel.value = diagnosticsSnapshot.features.length > 0
@@ -823,9 +954,70 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   ].join(' / ')
   timePaused.value = timeState.paused
   timeLabel.value = `${timeState.paused ? 'paused' : 'running'} / ${timeState.elapsedSeconds.toFixed(2)}s`
-  animationLabel.value = animationState.activeActionCount > 0
-    ? `${animationState.activeActionCount} active / ${animationState.pausedObjectCount} paused / ${animationState.registeredObjectCount} animated`
-    : `${animationState.registeredObjectCount} animated`
+  const firstActiveClip = animationState.activeClips[0]
+  const firstActiveTransition = animationState.activeTransitions[0]
+  animationLabel.value = animationState.activeActionCount > 0 && firstActiveClip
+    ? [
+        `${animationState.activeActionCount} active`,
+        `${animationState.transitionCount} transitions`,
+        `${animationState.pausedObjectCount} paused`,
+        `${animationState.registeredObjectCount} animated`,
+        `clip:${firstActiveClip.clipName}`,
+        `time:${firstActiveClip.timeSeconds.toFixed(2)}/${firstActiveClip.duration.toFixed(2)}s`,
+        `loop:${firstActiveClip.loop}`,
+        `speed:${firstActiveClip.speed.toFixed(2)}`,
+        firstActiveTransition
+          ? `blend:${firstActiveTransition.fromClipName}->${firstActiveTransition.toClipName} ${Math.round(firstActiveTransition.progress * 100)}% (${firstActiveTransition.remainingSeconds.toFixed(2)}s left)`
+          : 'blend:none',
+      ].join(' / ')
+    : [
+        `${animationState.registeredObjectCount} animated`,
+        `${animationState.transitionCount} transitions`,
+        selectionAnimationClips.value.length > 0
+          ? `selected:${selectedAnimationClipName.value || selectionAnimationClips.value[0]?.name || '-'}`
+          : 'selected:none',
+      ].join(' / ')
+}
+
+const createAnimationPlaybackOptions = (): AnimationPlaybackOptions => ({
+  loop: animationLoop.value,
+  speed: Math.max(animationSpeed.value, 0.1),
+  clampWhenFinished: animationClampWhenFinished.value,
+  startAtSeconds: Math.max(animationStartAt.value, 0),
+  fadeInSeconds: Math.max(animationFadeIn.value, 0),
+  transitionSeconds: Math.max(animationTransition.value, 0),
+})
+
+const createAnimationTransitionOptions = (
+  playbackOptions: AnimationPlaybackOptions
+): AnimationTransitionOptions => ({
+  ...playbackOptions,
+  transitionSeconds: Math.max(playbackOptions.transitionSeconds ?? 0.01, 0.01),
+})
+
+const createAnimationRandomTransitionOptions = (
+  playbackOptions: AnimationPlaybackOptions
+): AnimationRandomTransitionOptions => ({
+  ...createAnimationTransitionOptions(playbackOptions),
+  mode: animationRandomMode.value,
+})
+
+const syncSelectionAnimationOptions = (
+  engine: CerebroEngine,
+  clips = engine.animation.listSelectionClips()
+) => {
+  selectionAnimationClips.value = clips
+
+  if (clips.length === 0) {
+    selectedAnimationClipName.value = ''
+    return
+  }
+
+  const stillExists = clips.some((clip) => clip.name === selectedAnimationClipName.value)
+
+  if (!stillExists) {
+    selectedAnimationClipName.value = clips[0]?.name ?? ''
+  }
 }
 
 const getResourceLabel = (url: string) => {
@@ -850,7 +1042,8 @@ const resolveErrorMessage = (error: unknown): string => {
   <div id="webgl-container"></div>
 
   <div class="ui-layer">
-    <div class="upload-card">
+    <div class="ui-scroll-panel">
+      <div class="upload-card">
       <header>
         <h2>Cerebro3D Engine</h2>
         <span class="version">v{{ SDK_VERSION }}</span>
@@ -933,7 +1126,39 @@ const resolveErrorMessage = (error: unknown): string => {
         <button class="action-button" type="button" @click="attachGizmoToSelection">将 Gizmo 附着到选中对象</button>
         <button class="secondary-button" type="button" @click="detachGizmo">解除 Gizmo</button>
         <label class="checkbox-item"><input v-model="timePaused" type="checkbox" @change="onTimePauseToggle" /><span>暂停时间推进</span></label>
+        <label class="field-item">
+          <span>动画 Loop</span>
+          <select v-model="animationLoop">
+            <option value="repeat">repeat</option>
+            <option value="once">once</option>
+            <option value="pingpong">pingpong</option>
+          </select>
+        </label>
+        <label class="field-item">
+          <span>动画 Clip</span>
+          <select v-model="selectedAnimationClipName" :disabled="selectionAnimationClips.length === 0">
+            <option v-if="selectionAnimationClips.length === 0" value="">none</option>
+            <option v-for="clip in selectionAnimationClips" :key="clip.name" :value="clip.name">
+              {{ clip.name }}
+            </option>
+          </select>
+        </label>
+        <label class="field-item"><span>动画 Speed</span><input v-model.number="animationSpeed" type="number" min="0.1" max="4" step="0.1" /></label>
+        <label class="field-item"><span>动画 Start</span><input v-model.number="animationStartAt" type="number" min="0" max="10" step="0.1" /></label>
+        <label class="field-item"><span>动画 Fade In</span><input v-model.number="animationFadeIn" type="number" min="0" max="3" step="0.05" /></label>
+        <label class="field-item"><span>动画 Transition</span><input v-model.number="animationTransition" type="number" min="0" max="3" step="0.05" /></label>
+        <label class="checkbox-item"><input v-model="animationClampWhenFinished" type="checkbox" /><span>结束后保持末帧</span></label>
+        <label class="field-item">
+          <span>随机过渡策略</span>
+          <select v-model="animationRandomMode">
+            <option value="avoid-current">avoid-current</option>
+            <option value="allow-current">allow-current</option>
+          </select>
+        </label>
         <button class="action-button" type="button" @click="playSelectionAnimation">播放当前选中动画</button>
+        <button class="secondary-button" type="button" @click="transitionToPreviousSelectionAnimation">过渡到上一个动画</button>
+        <button class="secondary-button" type="button" @click="transitionToNextSelectionAnimation">过渡到下一个动画</button>
+        <button class="secondary-button" type="button" @click="transitionToRandomSelectionAnimation">随机过渡到其他动画</button>
         <button class="secondary-button" type="button" @click="pauseSelectionAnimation">暂停当前选中动画</button>
         <button class="secondary-button" type="button" @click="resumeSelectionAnimation">恢复当前选中动画</button>
         <button class="secondary-button" type="button" @click="stopAllAnimations">停止全部动画</button>
@@ -959,10 +1184,11 @@ const resolveErrorMessage = (error: unknown): string => {
         <div class="telemetry-row"><span class="telemetry-label">Animation</span><span>{{ animationLabel }}</span></div>
       </div>
 
-      <footer class="status-bar">
-        <span class="status-indicator"></span>
-        {{ statusMessage }}
-      </footer>
+        <footer class="status-bar">
+          <span class="status-indicator"></span>
+          {{ statusMessage }}
+        </footer>
+      </div>
     </div>
   </div>
 </template>
@@ -996,9 +1222,16 @@ const resolveErrorMessage = (error: unknown): string => {
   align-items: flex-start;
 }
 
-.upload-card {
+.ui-scroll-panel {
   pointer-events: auto;
-  width: min(360px, calc(100vw - 32px));
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
+.upload-card {
+  width: 100%;
   padding: 24px;
   background: rgba(8, 14, 24, 0.84);
   backdrop-filter: blur(15px);
@@ -1008,6 +1241,17 @@ const resolveErrorMessage = (error: unknown): string => {
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
   color: #f2f7ff;
   font-family: 'Segoe UI', 'PingFang SC', sans-serif;
+}
+
+.ui-scroll-panel::-webkit-scrollbar {
+  width: 10px;
+}
+
+.ui-scroll-panel::-webkit-scrollbar-thumb {
+  background: rgba(139, 211, 255, 0.26);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 
 header {

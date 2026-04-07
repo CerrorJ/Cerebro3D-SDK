@@ -1,6 +1,7 @@
 import {
   Color,
   EquirectangularReflectionMapping,
+  HalfFloatType,
   PMREMGenerator,
   SRGBColorSpace,
   TextureLoader,
@@ -8,7 +9,7 @@ import {
   type Texture,
   type WebGLRenderTarget,
 } from 'three'
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js'
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import type { AssetCacheManager } from '../assets/AssetCacheManager'
 import type { EngineContext } from '../core/EngineContext'
 import {
@@ -43,7 +44,8 @@ export class EnvironmentManager {
     options: EnvironmentManagerOptions = {}
   ) {
     this.textureLoader = options.textureLoader ?? new TextureLoader()
-    this.hdrLoader = options.hdrLoader ?? new RGBELoader()
+    this.hdrLoader =
+      options.hdrLoader ?? new HDRLoader().setDataType(HalfFloatType)
     this.createPmremGenerator =
       options.createPmremGenerator ??
       ((renderer) => new PMREMGenerator(renderer))

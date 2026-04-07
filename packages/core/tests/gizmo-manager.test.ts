@@ -26,6 +26,7 @@ describe('GizmoManager', () => {
     } as unknown as Scene
     const object = new Object3D()
     object.name = 'robot'
+    const helper = new Object3D()
 
     let currentSelection: SelectionSnapshot | null = createSelection(object)
     let draggingChangedListener: ((event: { value: boolean }) => void) | null = null
@@ -51,6 +52,7 @@ describe('GizmoManager', () => {
           enabled: false,
           visible: false,
           object: undefined,
+          getHelper: () => helper,
           attach: (nextObject: Object3D) => {
             attachedObject = nextObject
           },
@@ -69,6 +71,7 @@ describe('GizmoManager', () => {
     )
 
     manager.init()
+    expect(scene.add).toHaveBeenCalledWith(helper)
     manager.setEnabled(true)
 
     expect(attachedObject).toBe(object)
@@ -107,6 +110,7 @@ describe('GizmoManager', () => {
     } as unknown as Scene
     const object = new Object3D()
     object.name = 'robot'
+    const helper = new Object3D()
 
     const setMode = vi.fn()
     const setSpace = vi.fn()
@@ -131,6 +135,7 @@ describe('GizmoManager', () => {
           enabled: false,
           visible: false,
           object: undefined,
+          getHelper: () => helper,
           attach: vi.fn(),
           detach,
           setMode,
@@ -143,6 +148,7 @@ describe('GizmoManager', () => {
     )
 
     manager.init()
+    expect(scene.add).toHaveBeenCalledWith(helper)
     manager.setMode('scale')
     manager.setSpace('local')
     expect(manager.attachByName('robot')).toBe(false)
@@ -159,7 +165,64 @@ describe('GizmoManager', () => {
     expect(manager.state.attachedObjectId).toBeNull()
 
     manager.dispose()
+    expect(scene.remove).toHaveBeenCalledWith(helper)
     expect(removeEventListener).toHaveBeenCalled()
     expect(dispose).toHaveBeenCalled()
+  })
+
+  it('marks transform-controls helper as non-interactive and refuses to attach helper selections', () => {
+    const eventBus = new TypedEventBus<EngineEventMap>()
+    const scene = {
+      add: vi.fn(),
+      remove: vi.fn(),
+    } as unknown as Scene
+    const helper = new Object3D()
+    const helperChild = new Object3D()
+    helperChild.name = 'gizmo-axis'
+    helper.add(helperChild)
+
+    let attachedObject: Object3D | null = null
+    const manager = new GizmoManager(
+      eventBus as never,
+      {} as never,
+      { domElement: {} as HTMLCanvasElement } as never,
+      {
+        isReady: false,
+      } as never,
+      {
+        findById: vi.fn((objectId: string) => (objectId === helperChild.uuid ? helperChild : null)),
+        findByName: vi.fn((name: string) => (name === helperChild.name ? helperChild : null)),
+      } as never,
+      scene,
+      () => createSelection(helperChild),
+      {
+        createControls: () => ({
+          enabled: false,
+          visible: false,
+          object: undefined,
+          getHelper: () => helper,
+          attach: (nextObject: Object3D) => {
+            attachedObject = nextObject
+          },
+          detach: () => {
+            attachedObject = null
+          },
+          setMode: vi.fn(),
+          setSpace: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispose: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.setEnabled(true)
+
+    expect(helper.userData.c3dIgnoreInteraction).toBe(true)
+    expect(helperChild.userData.c3dIgnoreInteraction).toBe(true)
+    expect(manager.state.attachedObjectId).toBeNull()
+    expect(attachedObject).toBeNull()
+    expect(manager.attachByName('gizmo-axis')).toBe(false)
   })
 })

@@ -25,7 +25,9 @@ function createMockModules() {
         playingObjectCount: 0,
         pausedObjectCount: 0,
         activeActionCount: 0,
+        transitionCount: 0,
         activeClips: [],
+        activeTransitions: [],
       },
       registerObject: vi.fn(),
       unregisterObject: vi.fn(),
@@ -623,10 +625,27 @@ describe('EngineKernel high-risk boundaries', () => {
   it('bridges time and animation operations through dedicated managers', async () => {
     const container = { innerHTML: 'active' } as HTMLElement
     const modules = createMockModules()
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0.9).mockReturnValueOnce(0.5)
     const selectedObject = {
       name: 'robot',
       uuid: 'animated-1',
     } as unknown as object
+    const animationOptions = {
+      loop: 'once' as const,
+      speed: 1.5,
+      clampWhenFinished: true,
+      startAtSeconds: 0.2,
+      fadeInSeconds: 0.1,
+    }
+    const animationTransitionOptions = {
+      transitionSeconds: 0.3,
+      speed: 1.1,
+      fadeInSeconds: 0.05,
+    }
+    const animationRandomTransitionOptions = {
+      ...animationTransitionOptions,
+      mode: 'allow-current' as const,
+    }
 
     modules.objectManager.findByName = vi.fn(() => selectedObject as never)
     modules.objectManager.findById = vi.fn(() => selectedObject as never)
@@ -637,11 +656,50 @@ describe('EngineKernel high-risk boundaries', () => {
         playing: false,
         paused: false,
       },
+      {
+        name: 'Walk',
+        duration: 1.8,
+        playing: true,
+        paused: false,
+      },
+      {
+        name: 'Run',
+        duration: 1.1,
+        playing: false,
+        paused: false,
+      },
     ])
     modules.animationManager.playClip = vi.fn(() => true)
     modules.animationManager.pause = vi.fn(() => true)
     modules.animationManager.resume = vi.fn(() => true)
     modules.animationManager.stop = vi.fn(() => true)
+    ;(
+      modules.animationManager.state as {
+        activeClips: Array<{
+          objectId: string
+          objectName: string | null
+          clipName: string
+          duration: number
+          timeSeconds: number
+          loop: 'repeat' | 'once' | 'pingpong'
+          clampWhenFinished: boolean
+          speed: number
+          paused: boolean
+        }>
+      }
+    ).activeClips = [
+      {
+        objectId: 'animated-1',
+        objectName: 'robot',
+        clipName: 'Walk',
+        duration: 1.8,
+        timeSeconds: 0.4,
+        loop: 'repeat',
+        clampWhenFinished: false,
+        speed: 1,
+        paused: false,
+      },
+    ]
     ;(modules.selectionManager as { current: unknown }).current = {
       objectId: 'animated-1',
       name: 'robot',
@@ -668,11 +726,24 @@ describe('EngineKernel high-risk boundaries', () => {
       registeredObjectCount: 0,
       pausedObjectCount: 0,
       activeActionCount: 0,
+      transitionCount: 0,
     })
     expect(kernel.listAnimationClipsByName('robot')).toEqual([
       {
         name: 'Idle',
         duration: 1.5,
+        playing: false,
+        paused: false,
+      },
+      {
+        name: 'Walk',
+        duration: 1.8,
+        playing: true,
+        paused: false,
+      },
+      {
+        name: 'Run',
+        duration: 1.1,
         playing: false,
         paused: false,
       },
@@ -684,9 +755,31 @@ describe('EngineKernel high-risk boundaries', () => {
         playing: false,
         paused: false,
       },
+      {
+        name: 'Walk',
+        duration: 1.8,
+        playing: true,
+        paused: false,
+      },
+      {
+        name: 'Run',
+        duration: 1.1,
+        playing: false,
+        paused: false,
+      },
     ])
-    expect(kernel.playAnimationClipByName('robot', 'Idle')).toBe(true)
-    expect(kernel.playSelectionAnimationClip()).toBe(true)
+    expect(kernel.playAnimationClipByName('robot', 'Idle', animationOptions)).toBe(true)
+    expect(kernel.playSelectionAnimationClip(undefined, animationOptions)).toBe(true)
+    expect(kernel.transitionAnimationClipByName('robot', 'Idle', animationTransitionOptions)).toBe(true)
+    expect(
+      kernel.transitionToRandomAnimationClipByName('robot', animationTransitionOptions)
+    ).toBe(true)
+    expect(kernel.transitionSelectionAnimationClip('Idle', animationTransitionOptions)).toBe(true)
+    expect(kernel.transitionToNextSelectionAnimationClip(animationTransitionOptions)).toBe(true)
+    expect(kernel.transitionToPreviousSelectionAnimationClip(animationTransitionOptions)).toBe(true)
+    expect(
+      kernel.transitionToRandomSelectionAnimationClip(animationRandomTransitionOptions)
+    ).toBe(true)
     expect(kernel.pauseAnimationByName('robot')).toBe(true)
     expect(kernel.pauseSelectionAnimation()).toBe(true)
     kernel.pauseAllAnimations()
@@ -701,8 +794,55 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.timeManager.pause).toHaveBeenCalled()
     expect(modules.timeManager.resume).toHaveBeenCalled()
     expect(modules.timeManager.reset).toHaveBeenCalled()
-    expect(modules.animationManager.listClips).toHaveBeenCalledTimes(2)
-    expect(modules.animationManager.playClip).toHaveBeenCalledTimes(2)
+    expect(modules.animationManager.listClips).toHaveBeenCalledTimes(6)
+    expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
+      1,
+      selectedObject,
+      'Idle',
+      animationOptions
+    )
+    expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
+      2,
+      selectedObject,
+      undefined,
+      animationOptions
+    )
+    expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
+      3,
+      selectedObject,
+      'Idle',
+      animationTransitionOptions
+    )
+    expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
+      4,
+      selectedObject,
+      'Run',
+      animationTransitionOptions
+    )
+    expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
+      5,
+      selectedObject,
+      'Idle',
+      animationTransitionOptions
+    )
+    expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
+      6,
+      selectedObject,
+      'Run',
+      animationTransitionOptions
+    )
+    expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
+      7,
+      selectedObject,
+      'Idle',
+      animationTransitionOptions
+    )
+    expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
+      8,
+      selectedObject,
+      'Walk',
+      animationRandomTransitionOptions
+    )
     expect(modules.animationManager.pause).toHaveBeenCalledTimes(2)
     expect(modules.animationManager.pauseAll).toHaveBeenCalled()
     expect(modules.animationManager.resume).toHaveBeenCalledTimes(2)

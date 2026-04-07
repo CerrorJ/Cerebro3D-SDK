@@ -12,6 +12,7 @@ interface TransformControlsLike {
   enabled: boolean
   visible?: boolean
   object?: Object3D | undefined
+  getHelper(): Object3D
   attach(object: Object3D): void
   detach(): void
   setMode(mode: GizmoMode): void
@@ -45,6 +46,7 @@ export class GizmoManager implements LifecycleParticipant {
   }
 
   private controls: TransformControlsLike | null = null
+  private controlsHelper: Object3D | null = null
   private orbitEnabledBeforeDrag: boolean | null = null
   private readonly createControls
 
@@ -71,12 +73,14 @@ export class GizmoManager implements LifecycleParticipant {
   public init(): void {
     const controls = this.createControls(this.camera, this.rendererManager.domElement)
     this.controls = controls
+    this.controlsHelper = controls.getHelper()
+    this.markControlsHelperIgnored(this.controlsHelper)
     controls.setMode(this.stateValue.mode)
     controls.setSpace(this.stateValue.space)
     controls.enabled = this.stateValue.enabled
     controls.visible = this.stateValue.enabled
     controls.addEventListener('dragging-changed', this.handleDraggingChanged)
-    this.scene.add(controls as unknown as Object3D)
+    this.scene.add(this.controlsHelper)
     this.eventBus.on('selectionChanged', this.handleSelectionChanged)
   }
 
@@ -90,7 +94,10 @@ export class GizmoManager implements LifecycleParticipant {
     this.restoreOrbitControls()
     this.controls.removeEventListener('dragging-changed', this.handleDraggingChanged)
     this.controls.detach()
-    this.scene.remove(this.controls as unknown as Object3D)
+    if (this.controlsHelper) {
+      this.scene.remove(this.controlsHelper)
+      this.controlsHelper = null
+    }
     this.controls.dispose()
     this.controls = null
     this.stateValue = {
@@ -148,7 +155,7 @@ export class GizmoManager implements LifecycleParticipant {
 
     const object = this.objectManager.findByName(name)
 
-    if (!object) {
+    if (!object || !this.isAttachableObject(object)) {
       return false
     }
 
@@ -170,7 +177,7 @@ export class GizmoManager implements LifecycleParticipant {
 
     const object = this.objectManager.findById(selection.objectId)
 
-    if (!object) {
+    if (!object || !this.isAttachableObject(object)) {
       this.detach()
       return false
     }
@@ -218,7 +225,7 @@ export class GizmoManager implements LifecycleParticipant {
 
     const object = this.objectManager.findById(selection.objectId)
 
-    if (!object) {
+    if (!object || !this.isAttachableObject(object)) {
       this.detach()
       return
     }
@@ -268,5 +275,25 @@ export class GizmoManager implements LifecycleParticipant {
     }
 
     this.orbitEnabledBeforeDrag = null
+  }
+
+  private markControlsHelperIgnored(helper: Object3D): void {
+    helper.traverse((node) => {
+      node.userData.c3dIgnoreInteraction = true
+    })
+  }
+
+  private isAttachableObject(object: Object3D): boolean {
+    let current: Object3D | null = object
+
+    while (current) {
+      if (current.userData.c3dIgnoreInteraction === true) {
+        return false
+      }
+
+      current = current.parent
+    }
+
+    return true
   }
 }

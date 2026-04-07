@@ -1,6 +1,8 @@
 import {
   AnimationClip,
   AnimationMixer,
+  LoopOnce,
+  LoopPingPong,
   LoopRepeat,
   Object3D,
   type AnimationAction,
@@ -12,7 +14,12 @@ import {
   type AnimationActiveClipSnapshot,
   CEREBRO_ANIMATION_CLIPS_KEY,
   type AnimationClipSnapshot,
+  type AnimationEventPayload,
+  type AnimationLoopMode,
+  type AnimationPlaybackOptions,
   type AnimationState,
+  type AnimationTransitionSnapshot,
+  type AnimationTransitionEventPayload,
 } from './types'
 
 interface AnimationEntry {
@@ -21,7 +28,33 @@ interface AnimationEntry {
   mixer: AnimationMixer
   actions: Map<string, AnimationAction>
   activeClipKeys: Set<string>
+  pendingStops: PendingAnimationStop[]
+  handleFinished: (event: { action?: AnimationAction }) => void
 }
+
+interface ResolvedAnimationPlaybackOptions {
+  loop: AnimationLoopMode
+  speed: number
+  clampWhenFinished: boolean
+  startAtSeconds: number
+  fadeInSeconds: number
+  transitionSeconds: number
+}
+
+interface PendingAnimationStop {
+  clipKey: string
+  action: AnimationAction
+  remainingSeconds: number
+  toClipKey: string
+  transitionSeconds: number
+}
+
+type AnimationLifecycleEvent =
+  | 'animationStarted'
+  | 'animationPaused'
+  | 'animationResumed'
+  | 'animationStopped'
+  | 'animationFinished'
 
 /**
  * 统一维护已加载模型的动画注册、播放与停止语义。
@@ -36,6 +69,7 @@ export class AnimationManager implements LifecycleParticipant {
 
     this.entries.forEach((entry) => {
       entry.mixer.update(payload.deltaSeconds)
+      this.flushPendingStops(entry, payload.deltaSeconds)
     })
   }
 
@@ -49,6 +83,7 @@ export class AnimationManager implements LifecycleParticipant {
     let pausedObjectCount = 0
     let activeActionCount = 0
     const activeClips: AnimationActiveClipSnapshot[] = []
+    const activeTransitions: AnimationTransitionSnapshot[] = []
 
     this.entries.forEach((entry) => {
       if (entry.activeClipKeys.size > 0) {
@@ -62,14 +97,42 @@ export class AnimationManager implements LifecycleParticipant {
         }
 
         entry.activeClipKeys.forEach((clipKey) => {
+          const action = entry.actions.get(clipKey)
+
+          if (!action) {
+            return
+          }
+
+          const clip = action.getClip()
+
           activeClips.push({
             objectId: entry.root.uuid,
             objectName: entry.root.name.length > 0 ? entry.root.name : null,
             clipName: clipKey,
-            paused: entry.actions.get(clipKey)?.paused === true,
+            duration: clip.duration,
+            timeSeconds: clampAnimationTime(action.time, clip.duration),
+            loop: getLoopMode(action.loop),
+            clampWhenFinished: action.clampWhenFinished,
+            speed: action.timeScale,
+            paused: action.paused === true,
           })
         })
       }
+
+      entry.pendingStops.forEach((pendingStop) => {
+        activeTransitions.push({
+          objectId: entry.root.uuid,
+          objectName: entry.root.name.length > 0 ? entry.root.name : null,
+          fromClipName: pendingStop.clipKey,
+          toClipName: pendingStop.toClipKey,
+          remainingSeconds: Math.max(pendingStop.remainingSeconds, 0),
+          transitionSeconds: pendingStop.transitionSeconds,
+          progress: getTransitionProgress(
+            pendingStop.transitionSeconds,
+            pendingStop.remainingSeconds
+          ),
+        })
+      })
     })
 
     return {
@@ -77,7 +140,9 @@ export class AnimationManager implements LifecycleParticipant {
       playingObjectCount,
       pausedObjectCount,
       activeActionCount,
+      transitionCount: activeTransitions.length,
       activeClips,
+      activeTransitions,
     }
   }
 
@@ -106,13 +171,23 @@ export class AnimationManager implements LifecycleParticipant {
       return
     }
 
-    this.entries.set(root.uuid, {
+    const mixer = new AnimationMixer(root)
+    const entry: AnimationEntry = {
       root,
       clips,
-      mixer: new AnimationMixer(root),
+      mixer,
       actions: new Map(),
       activeClipKeys: new Set(),
-    })
+      pendingStops: [],
+      handleFinished: (event): void => {
+        if (event.action) {
+          this.handleActionFinished(entry, event.action)
+        }
+      },
+    }
+
+    mixer.addEventListener('finished', entry.handleFinished)
+    this.entries.set(root.uuid, entry)
   }
 
   /**
@@ -125,7 +200,7 @@ export class AnimationManager implements LifecycleParticipant {
       return
     }
 
-    stopEntry(entry)
+    releaseEntry(entry)
     this.entries.delete(root.uuid)
   }
 
@@ -150,7 +225,11 @@ export class AnimationManager implements LifecycleParticipant {
   /**
    * 播放目标对象上的一个动画片段；未指定名称时默认播放第一个。
    */
-  public playClip(root: Object3D, clipName?: string): boolean {
+  public playClip(
+    root: Object3D,
+    clipName?: string,
+    options?: AnimationPlaybackOptions
+  ): boolean {
     const entry = this.entries.get(root.uuid)
 
     if (!entry) {
@@ -163,19 +242,45 @@ export class AnimationManager implements LifecycleParticipant {
       return false
     }
 
-    stopEntry(entry)
-
+    const playbackOptions = normalizePlaybackOptions(options)
     const action =
       entry.actions.get(resolvedClip.key) ?? entry.mixer.clipAction(resolvedClip.clip)
 
+    if (playbackOptions.transitionSeconds > 0 && canTransition(entry, resolvedClip.key)) {
+      this.transitionFromActiveClips(entry, resolvedClip.key, playbackOptions.transitionSeconds)
+    } else {
+      const stoppedPayloads = getActiveClipPayloads(entry)
+      stopEntry(entry)
+      stoppedPayloads.forEach((payload) => {
+        this.emitAnimationEvent('animationStopped', payload)
+      })
+    }
+
     entry.actions.set(resolvedClip.key, action)
+    action.stopFading()
     action.enabled = true
     action.paused = false
-    action.clampWhenFinished = false
-    action.setLoop(LoopRepeat, Infinity)
+    action.clampWhenFinished = playbackOptions.clampWhenFinished
+    action.setLoop(getThreeLoopMode(playbackOptions.loop), getLoopRepetitions(playbackOptions.loop))
+    action.timeScale = playbackOptions.speed
     action.reset()
+    action.time = clampAnimationTime(playbackOptions.startAtSeconds, resolvedClip.clip.duration)
+
+    const fadeInSeconds =
+      playbackOptions.transitionSeconds > 0 && canTransition(entry, resolvedClip.key)
+        ? playbackOptions.transitionSeconds
+        : playbackOptions.fadeInSeconds
+
+    if (fadeInSeconds > 0) {
+      action.fadeIn(fadeInSeconds)
+    }
+
     action.play()
     entry.activeClipKeys.add(resolvedClip.key)
+    this.emitAnimationEvent(
+      'animationStarted',
+      getAnimationEventPayload(entry, resolvedClip.key, action)
+    )
 
     return true
   }
@@ -190,7 +295,11 @@ export class AnimationManager implements LifecycleParticipant {
       return false
     }
 
+    const stoppedPayloads = getActiveClipPayloads(entry)
     stopEntry(entry)
+    stoppedPayloads.forEach((payload) => {
+      this.emitAnimationEvent('animationStopped', payload)
+    })
     return true
   }
 
@@ -206,6 +315,7 @@ export class AnimationManager implements LifecycleParticipant {
 
       if (action) {
         action.paused = true
+        this.emitAnimationEvent('animationPaused', getAnimationEventPayload(entry, clipKey, action))
       }
     })
 
@@ -225,6 +335,7 @@ export class AnimationManager implements LifecycleParticipant {
       if (action) {
         action.paused = false
         action.play()
+        this.emitAnimationEvent('animationResumed', getAnimationEventPayload(entry, clipKey, action))
       }
     })
 
@@ -236,7 +347,11 @@ export class AnimationManager implements LifecycleParticipant {
    */
   public stopAll(): void {
     this.entries.forEach((entry) => {
+      const stoppedPayloads = getActiveClipPayloads(entry)
       stopEntry(entry)
+      stoppedPayloads.forEach((payload) => {
+        this.emitAnimationEvent('animationStopped', payload)
+      })
     })
   }
 
@@ -247,6 +362,7 @@ export class AnimationManager implements LifecycleParticipant {
 
         if (action) {
           action.paused = true
+          this.emitAnimationEvent('animationPaused', getAnimationEventPayload(entry, clipKey, action))
         }
       })
     })
@@ -260,6 +376,7 @@ export class AnimationManager implements LifecycleParticipant {
         if (action) {
           action.paused = false
           action.play()
+          this.emitAnimationEvent('animationResumed', getAnimationEventPayload(entry, clipKey, action))
         }
       })
     })
@@ -270,7 +387,7 @@ export class AnimationManager implements LifecycleParticipant {
    */
   public clear(): void {
     this.entries.forEach((entry) => {
-      stopEntry(entry)
+      releaseEntry(entry)
     })
     this.entries.clear()
   }
@@ -281,6 +398,121 @@ export class AnimationManager implements LifecycleParticipant {
   public dispose(): void {
     this.eventBus.off('frameTick', this.handleFrameTick)
     this.clear()
+  }
+
+  private handleActionFinished(entry: AnimationEntry, action: AnimationAction): void {
+    const clipKey = findClipKeyByAction(entry, action)
+
+    if (!clipKey) {
+      return
+    }
+
+    this.emitAnimationEvent('animationFinished', getAnimationEventPayload(entry, clipKey, action, {
+      paused: false,
+      timeSeconds: action.getClip().duration,
+    }))
+    entry.activeClipKeys.delete(clipKey)
+    action.paused = false
+  }
+
+  private emitAnimationEvent(
+    event: AnimationLifecycleEvent,
+    payload: AnimationEventPayload
+  ): void {
+    this.eventBus.emit(event, payload)
+  }
+
+  private emitAnimationTransitionEvent(payload: AnimationTransitionEventPayload): void {
+    this.eventBus.emit('animationTransitionStarted', payload)
+  }
+
+  private emitAnimationTransitionCompletedEvent(
+    payload: AnimationTransitionEventPayload
+  ): void {
+    this.eventBus.emit('animationTransitionCompleted', payload)
+  }
+
+  private transitionFromActiveClips(
+    entry: AnimationEntry,
+    nextClipKey: string,
+    transitionSeconds: number
+  ): void {
+    this.flushPendingStops(entry, Number.POSITIVE_INFINITY)
+
+    entry.activeClipKeys.forEach((clipKey) => {
+      if (clipKey === nextClipKey) {
+        return
+      }
+
+      const action = entry.actions.get(clipKey)
+
+      if (!action) {
+        return
+      }
+
+      this.emitAnimationTransitionEvent({
+        objectId: entry.root.uuid,
+        objectName: entry.root.name.length > 0 ? entry.root.name : null,
+        fromClipName: clipKey,
+        toClipName: nextClipKey,
+        fromTimeSeconds: clampAnimationTime(action.time, action.getClip().duration),
+        transitionSeconds,
+      })
+
+      action.paused = false
+      action.enabled = true
+      action.fadeOut(transitionSeconds)
+      entry.pendingStops.push({
+        clipKey,
+        action,
+        remainingSeconds: transitionSeconds,
+        toClipKey: nextClipKey,
+        transitionSeconds,
+      })
+    })
+  }
+
+  private flushPendingStops(entry: AnimationEntry, deltaSeconds: number): void {
+    if (entry.pendingStops.length === 0) {
+      return
+    }
+
+    const stillPending: PendingAnimationStop[] = []
+
+    entry.pendingStops.forEach((pendingStop) => {
+      pendingStop.remainingSeconds -= deltaSeconds
+
+      if (pendingStop.remainingSeconds > 0) {
+        stillPending.push(pendingStop)
+        return
+      }
+
+      if (entry.activeClipKeys.has(pendingStop.clipKey)) {
+        this.emitAnimationEvent(
+          'animationStopped',
+          getAnimationEventPayload(entry, pendingStop.clipKey, pendingStop.action)
+        )
+        entry.activeClipKeys.delete(pendingStop.clipKey)
+      }
+
+      this.emitAnimationTransitionCompletedEvent({
+        objectId: entry.root.uuid,
+        objectName: entry.root.name.length > 0 ? entry.root.name : null,
+        fromClipName: pendingStop.clipKey,
+        toClipName: pendingStop.toClipKey,
+        fromTimeSeconds: clampAnimationTime(
+          pendingStop.action.time,
+          pendingStop.action.getClip().duration
+        ),
+        transitionSeconds: pendingStop.transitionSeconds,
+      })
+
+      pendingStop.action.stopFading()
+      pendingStop.action.stop()
+      pendingStop.action.paused = false
+    })
+
+    entry.pendingStops = stillPending
   }
 }
 
@@ -341,12 +573,19 @@ function resolveClip(
 }
 
 function stopEntry(entry: AnimationEntry): void {
+  entry.pendingStops.length = 0
   entry.mixer.stopAllAction()
   entry.actions.forEach((action) => {
     action.paused = false
+    action.stopFading()
     action.stop()
   })
   entry.activeClipKeys.clear()
+}
+
+function releaseEntry(entry: AnimationEntry): void {
+  stopEntry(entry)
+  entry.mixer.removeEventListener('finished', entry.handleFinished)
 }
 
 function isEntryPaused(entry: AnimationEntry): boolean {
@@ -357,4 +596,150 @@ function isEntryPaused(entry: AnimationEntry): boolean {
   return [...entry.activeClipKeys].every(
     (clipKey) => entry.actions.get(clipKey)?.paused === true
   )
+}
+
+function normalizePlaybackOptions(
+  options?: AnimationPlaybackOptions
+): ResolvedAnimationPlaybackOptions {
+  const loop = isAnimationLoopMode(options?.loop) ? options.loop : 'repeat'
+
+  return {
+    loop,
+    speed: isPositiveFiniteNumber(options?.speed) ? options.speed : 1,
+    clampWhenFinished:
+      typeof options?.clampWhenFinished === 'boolean'
+        ? options.clampWhenFinished
+        : loop === 'once',
+    startAtSeconds: isNonNegativeFiniteNumber(options?.startAtSeconds)
+      ? options.startAtSeconds
+      : 0,
+    fadeInSeconds: isNonNegativeFiniteNumber(options?.fadeInSeconds)
+      ? options.fadeInSeconds
+      : 0,
+    transitionSeconds: isNonNegativeFiniteNumber(options?.transitionSeconds)
+      ? options.transitionSeconds
+      : 0,
+  }
+}
+
+function isAnimationLoopMode(value: unknown): value is AnimationLoopMode {
+  return value === 'repeat' || value === 'once' || value === 'pingpong'
+}
+
+function isPositiveFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function getThreeLoopMode(
+  loop: AnimationLoopMode
+): typeof LoopOnce | typeof LoopPingPong | typeof LoopRepeat {
+  switch (loop) {
+    case 'once':
+      return LoopOnce
+    case 'pingpong':
+      return LoopPingPong
+    case 'repeat':
+    default:
+      return LoopRepeat
+  }
+}
+
+function getLoopRepetitions(loop: AnimationLoopMode): number {
+  return loop === 'once' ? 1 : Infinity
+}
+
+function getLoopMode(loop: number): AnimationLoopMode {
+  if (loop === LoopOnce) {
+    return 'once'
+  }
+
+  if (loop === LoopPingPong) {
+    return 'pingpong'
+  }
+
+  return 'repeat'
+}
+
+function clampAnimationTime(timeSeconds: number, durationSeconds: number): number {
+  if (!Number.isFinite(timeSeconds) || timeSeconds <= 0) {
+    return 0
+  }
+
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    return timeSeconds
+  }
+
+  return Math.min(timeSeconds, durationSeconds)
+}
+
+function findClipKeyByAction(entry: AnimationEntry, targetAction: AnimationAction): string | null {
+  for (const [clipKey, action] of entry.actions.entries()) {
+    if (action === targetAction) {
+      return clipKey
+    }
+  }
+
+  return null
+}
+
+function getActiveClipPayloads(entry: AnimationEntry): AnimationEventPayload[] {
+  const payloads: AnimationEventPayload[] = []
+
+  entry.activeClipKeys.forEach((clipKey) => {
+    const action = entry.actions.get(clipKey)
+
+    if (!action) {
+      return
+    }
+
+    payloads.push(getAnimationEventPayload(entry, clipKey, action))
+  })
+
+  return payloads
+}
+
+function getAnimationEventPayload(
+  entry: AnimationEntry,
+  clipKey: string,
+  action: AnimationAction,
+  overrides?: Partial<AnimationEventPayload>
+): AnimationEventPayload {
+  const clip = action.getClip()
+
+  return {
+    objectId: entry.root.uuid,
+    objectName: entry.root.name.length > 0 ? entry.root.name : null,
+    clipName: clipKey,
+    duration: clip.duration,
+    timeSeconds: clampAnimationTime(action.time, clip.duration),
+    loop: getLoopMode(action.loop),
+    clampWhenFinished: action.clampWhenFinished,
+    speed: action.timeScale,
+    paused: action.paused === true,
+    ...overrides,
+  }
+}
+
+function canTransition(entry: AnimationEntry, nextClipKey: string): boolean {
+  if (entry.activeClipKeys.size === 0) {
+    return false
+  }
+
+  return !entry.activeClipKeys.has(nextClipKey)
+}
+
+function getTransitionProgress(
+  transitionSeconds: number,
+  remainingSeconds: number
+): number {
+  if (!Number.isFinite(transitionSeconds) || transitionSeconds <= 0) {
+    return 1
+  }
+
+  const normalizedRemaining = Math.max(remainingSeconds, 0)
+  return Math.min(1, Math.max(0, 1 - normalizedRemaining / transitionSeconds))
 }

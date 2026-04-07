@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
+import type {
+  AnimationPlaybackOptions,
+  AnimationRandomTransitionOptions,
+  AnimationTransitionOptions,
+} from '../src/animation/types'
 import { CerebroEngine } from '../src/core/CerebroEngine'
 import type { DiagnosticsSnapshot } from '../src/diagnostics/types'
 import type { TransformInput } from '../src/scene/types'
@@ -95,7 +100,13 @@ interface EngineKernelStub {
   listAnimationClipsByName: ReturnType<typeof vi.fn>
   listSelectionAnimationClips: ReturnType<typeof vi.fn>
   playAnimationClipByName: ReturnType<typeof vi.fn>
+  transitionAnimationClipByName: ReturnType<typeof vi.fn>
+  transitionToRandomAnimationClipByName: ReturnType<typeof vi.fn>
   playSelectionAnimationClip: ReturnType<typeof vi.fn>
+  transitionSelectionAnimationClip: ReturnType<typeof vi.fn>
+  transitionToNextSelectionAnimationClip: ReturnType<typeof vi.fn>
+  transitionToPreviousSelectionAnimationClip: ReturnType<typeof vi.fn>
+  transitionToRandomSelectionAnimationClip: ReturnType<typeof vi.fn>
   pauseAnimationByName: ReturnType<typeof vi.fn>
   pauseSelectionAnimation: ReturnType<typeof vi.fn>
   pauseAllAnimations: ReturnType<typeof vi.fn>
@@ -346,12 +357,29 @@ function createKernelStub(): EngineKernelStub {
       playingObjectCount: 1,
       pausedObjectCount: 0,
       activeActionCount: 1,
+      transitionCount: 1,
       activeClips: [
         {
           objectId: 'mesh-1',
           objectName: 'robot',
           clipName: 'Idle',
+          duration: 1.2,
+          timeSeconds: 0.3,
+          loop: 'repeat',
+          clampWhenFinished: false,
+          speed: 1,
           paused: false,
+        },
+      ],
+      activeTransitions: [
+        {
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          fromClipName: 'Idle',
+          toClipName: 'Run',
+          remainingSeconds: 0.2,
+          transitionSeconds: 0.4,
+          progress: 0.5,
         },
       ],
     })),
@@ -372,7 +400,13 @@ function createKernelStub(): EngineKernelStub {
       },
     ]),
     playAnimationClipByName: vi.fn(() => true),
+    transitionAnimationClipByName: vi.fn(() => true),
+    transitionToRandomAnimationClipByName: vi.fn(() => true),
     playSelectionAnimationClip: vi.fn(() => true),
+    transitionSelectionAnimationClip: vi.fn(() => true),
+    transitionToNextSelectionAnimationClip: vi.fn(() => true),
+    transitionToPreviousSelectionAnimationClip: vi.fn(() => true),
+    transitionToRandomSelectionAnimationClip: vi.fn(() => true),
     pauseAnimationByName: vi.fn(() => true),
     pauseSelectionAnimation: vi.fn(() => true),
     pauseAllAnimations: vi.fn(),
@@ -502,6 +536,19 @@ describe('CerebroEngine facade', () => {
     engine.time.pause()
     engine.time.resume()
     engine.time.reset()
+    const animationOptions: AnimationPlaybackOptions = {
+      loop: 'once',
+      speed: 1.5,
+      clampWhenFinished: true,
+      startAtSeconds: 0.2,
+      fadeInSeconds: 0.1,
+    }
+    const animationTransitionOptions: AnimationTransitionOptions = {
+      transitionSeconds: 0.3,
+      loop: 'repeat',
+      speed: 1.1,
+      fadeInSeconds: 0.05,
+    }
     expect(engine.animation.state.activeActionCount).toBe(1)
     expect(engine.animation.listClipsByName('robot')).toEqual([
       {
@@ -519,8 +566,28 @@ describe('CerebroEngine facade', () => {
         paused: false,
       },
     ])
-    expect(engine.animation.playClipByName('robot', 'Idle')).toBe(true)
-    expect(engine.animation.playSelectionClip()).toBe(true)
+    expect(engine.animation.playClipByName('robot', 'Idle', animationOptions)).toBe(true)
+    expect(engine.animation.playSelectionClip(undefined, animationOptions)).toBe(true)
+    expect(
+      engine.animation.transitionClipByName('robot', 'Idle', animationTransitionOptions)
+    ).toBe(true)
+    const animationRandomTransitionOptions: AnimationRandomTransitionOptions = {
+      ...animationTransitionOptions,
+      mode: 'allow-current',
+    }
+    expect(
+      engine.animation.transitionToRandomClipByName('robot', animationRandomTransitionOptions)
+    ).toBe(true)
+    expect(
+      engine.animation.transitionSelectionClip('Idle', animationTransitionOptions)
+    ).toBe(true)
+    expect(engine.animation.transitionToNextSelectionClip(animationTransitionOptions)).toBe(true)
+    expect(engine.animation.transitionToPreviousSelectionClip(animationTransitionOptions)).toBe(
+      true
+    )
+    expect(
+      engine.animation.transitionToRandomSelectionClip(animationRandomTransitionOptions)
+    ).toBe(true)
     expect(engine.animation.pauseByName('robot')).toBe(true)
     expect(engine.animation.pauseSelection()).toBe(true)
     engine.animation.pauseAll()
@@ -613,8 +680,34 @@ describe('CerebroEngine facade', () => {
     expect(kernel.resetTime).toHaveBeenCalled()
     expect(kernel.listAnimationClipsByName).toHaveBeenCalledWith('robot')
     expect(kernel.listSelectionAnimationClips).toHaveBeenCalled()
-    expect(kernel.playAnimationClipByName).toHaveBeenCalledWith('robot', 'Idle')
-    expect(kernel.playSelectionAnimationClip).toHaveBeenCalledWith(undefined)
+    expect(kernel.playAnimationClipByName).toHaveBeenCalledWith(
+      'robot',
+      'Idle',
+      animationOptions
+    )
+    expect(kernel.playSelectionAnimationClip).toHaveBeenCalledWith(undefined, animationOptions)
+    expect(kernel.transitionAnimationClipByName).toHaveBeenCalledWith(
+      'robot',
+      'Idle',
+      animationTransitionOptions
+    )
+    expect(kernel.transitionToRandomAnimationClipByName).toHaveBeenCalledWith(
+      'robot',
+      animationRandomTransitionOptions
+    )
+    expect(kernel.transitionSelectionAnimationClip).toHaveBeenCalledWith(
+      'Idle',
+      animationTransitionOptions
+    )
+    expect(kernel.transitionToNextSelectionAnimationClip).toHaveBeenCalledWith(
+      animationTransitionOptions
+    )
+    expect(kernel.transitionToPreviousSelectionAnimationClip).toHaveBeenCalledWith(
+      animationTransitionOptions
+    )
+    expect(kernel.transitionToRandomSelectionAnimationClip).toHaveBeenCalledWith(
+      animationRandomTransitionOptions
+    )
     expect(kernel.pauseAnimationByName).toHaveBeenCalledWith('robot')
     expect(kernel.pauseSelectionAnimation).toHaveBeenCalled()
     expect(kernel.pauseAllAnimations).toHaveBeenCalled()

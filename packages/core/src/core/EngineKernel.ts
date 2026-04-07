@@ -1,6 +1,10 @@
 import type {
   AnimationClipSnapshot,
+  AnimationPlaybackOptions,
+  AnimationRandomTransitionMode,
+  AnimationRandomTransitionOptions,
   AnimationState,
+  AnimationTransitionOptions,
 } from '../animation/types'
 import type { Object3D } from 'three'
 import { ConfigManager } from '../config/ConfigManager'
@@ -367,19 +371,105 @@ export class EngineKernel {
     return this.modules.animationManager.listClips(selectedObject)
   }
 
-  public playAnimationClipByName(name: string, clipName?: string): boolean {
+  public playAnimationClipByName(
+    name: string,
+    clipName?: string,
+    options?: AnimationPlaybackOptions
+  ): boolean {
     this.assertRunning('playAnimationClipByName')
     return this.withSceneObjectByName(
       name,
-      (object) => this.modules.animationManager.playClip(object, clipName)
+      (object) => this.modules.animationManager.playClip(object, clipName, options)
     )
   }
 
-  public playSelectionAnimationClip(clipName?: string): boolean {
+  public playSelectionAnimationClip(
+    clipName?: string,
+    options?: AnimationPlaybackOptions
+  ): boolean {
     this.assertRunning('playSelectionAnimationClip')
     return this.withSelectedSceneObject(
-      (object) => this.modules.animationManager.playClip(object, clipName)
+      (object) => this.modules.animationManager.playClip(object, clipName, options)
     )
+  }
+
+  public transitionAnimationClipByName(
+    name: string,
+    clipName: string,
+    options: AnimationTransitionOptions
+  ): boolean {
+    this.assertRunning('transitionAnimationClipByName')
+    return this.withSceneObjectByName(
+      name,
+      (object) => this.modules.animationManager.playClip(object, clipName, options)
+    )
+  }
+
+  public transitionToRandomAnimationClipByName(
+    name: string,
+    options: AnimationRandomTransitionOptions
+  ): boolean {
+    this.assertRunning('transitionToRandomAnimationClipByName')
+    return this.withSceneObjectByName(name, (object) => {
+      const clipName = this.resolveRandomClipName(object, options)
+
+      if (!clipName) {
+        return false
+      }
+
+      return this.modules.animationManager.playClip(object, clipName, options)
+    })
+  }
+
+  public transitionSelectionAnimationClip(
+    clipName: string,
+    options: AnimationTransitionOptions
+  ): boolean {
+    this.assertRunning('transitionSelectionAnimationClip')
+    return this.withSelectedSceneObject(
+      (object) => this.modules.animationManager.playClip(object, clipName, options)
+    )
+  }
+
+  public transitionToNextSelectionAnimationClip(options: AnimationTransitionOptions): boolean {
+    this.assertRunning('transitionToNextSelectionAnimationClip')
+    return this.withSelectedSceneObject((object) => {
+      const clipName = this.resolveAdjacentClipName(object, 1)
+
+      if (!clipName) {
+        return false
+      }
+
+      return this.modules.animationManager.playClip(object, clipName, options)
+    })
+  }
+
+  public transitionToPreviousSelectionAnimationClip(options: AnimationTransitionOptions): boolean {
+    this.assertRunning('transitionToPreviousSelectionAnimationClip')
+    return this.withSelectedSceneObject((object) => {
+      const clipName = this.resolveAdjacentClipName(object, -1)
+
+      if (!clipName) {
+        return false
+      }
+
+      return this.modules.animationManager.playClip(object, clipName, options)
+    })
+  }
+
+  public transitionToRandomSelectionAnimationClip(
+    options: AnimationRandomTransitionOptions
+  ): boolean {
+    this.assertRunning('transitionToRandomSelectionAnimationClip')
+    return this.withSelectedSceneObject((object) => {
+      const clipName = this.resolveRandomClipName(object, options)
+
+      if (!clipName) {
+        return false
+      }
+
+      return this.modules.animationManager.playClip(object, clipName, options)
+    })
   }
 
   public pauseAnimationByName(name: string): boolean {
@@ -1024,6 +1114,79 @@ export class EngineKernel {
     }
 
     return object
+  }
+
+  private resolveAdjacentClipName(object: Object3D, direction: 1 | -1): string | null {
+    const clips = this.modules.animationManager.listClips(object)
+
+    if (clips.length === 0) {
+      return null
+    }
+
+    const activeClipName = this.getPreferredActiveClipName(object)
+
+    if (!activeClipName) {
+      return clips[0]?.name ?? null
+    }
+
+    const activeClipIndex = clips.findIndex((clip) => clip.name === activeClipName)
+
+    if (activeClipIndex < 0) {
+      return clips[0]?.name ?? null
+    }
+
+    const nextIndex = (activeClipIndex + direction + clips.length) % clips.length
+    return clips[nextIndex]?.name ?? null
+  }
+
+  private resolveRandomClipName(
+    object: Object3D,
+    options?: AnimationRandomTransitionOptions
+  ): string | null {
+    const clips = this.modules.animationManager.listClips(object)
+
+    if (clips.length === 0) {
+      return null
+    }
+
+    const activeClipName = this.getPreferredActiveClipName(object)
+    const randomMode = this.resolveRandomTransitionMode(options)
+    const candidateClips =
+      clips.length > 1 && activeClipName && randomMode !== 'allow-current'
+        ? clips.filter((clip) => clip.name !== activeClipName)
+        : clips
+
+    const resolvedCandidates = candidateClips.length > 0 ? candidateClips : clips
+    const sampledRandomValue = Math.random()
+    const randomValue = Number.isFinite(sampledRandomValue) ? sampledRandomValue : 0
+    const clipIndex = Math.min(
+      resolvedCandidates.length - 1,
+      Math.max(0, Math.floor(randomValue * resolvedCandidates.length))
+    )
+
+    return resolvedCandidates[clipIndex]?.name ?? null
+  }
+
+  private resolveRandomTransitionMode(
+    options?: AnimationRandomTransitionOptions
+  ): AnimationRandomTransitionMode {
+    if (options?.mode) {
+      return options.mode
+    }
+
+    return options?.allowCurrentClip === true ? 'allow-current' : 'avoid-current'
+  }
+
+  private getPreferredActiveClipName(object: Object3D): string | null {
+    const activeClips = this.modules.animationManager.state.activeClips.filter(
+      (clip) => clip.objectId === object.uuid
+    )
+
+    if (activeClips.length === 0) {
+      return null
+    }
+
+    return activeClips[activeClips.length - 1]?.clipName ?? null
   }
 
   private disposeLoadedModels(): number {

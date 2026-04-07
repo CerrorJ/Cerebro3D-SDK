@@ -6,6 +6,11 @@ import type {
   TimeFacade,
 } from './facades'
 import type { SupportedModelExtension } from '../assets/types'
+import type {
+  AnimationPlaybackOptions,
+  AnimationRandomTransitionOptions,
+  AnimationTransitionOptions,
+} from '../animation/types'
 import type { EngineOptions } from '../config/types'
 import type { DiagnosticsFacade, DiagnosticsSnapshot } from '../diagnostics/types'
 import type { EngineEventMap } from '../events/event-map'
@@ -326,10 +331,37 @@ export class CerebroEngine {
       },
       listClipsByName: (name: string) => kernel.listAnimationClipsByName(name),
       listSelectionClips: () => kernel.listSelectionAnimationClips(),
-      playClipByName: (name: string, clipName?: string): boolean =>
-        kernel.playAnimationClipByName(name, clipName),
-      playSelectionClip: (clipName?: string): boolean =>
-        kernel.playSelectionAnimationClip(clipName),
+      playClipByName: (
+        name: string,
+        clipName?: string,
+        options?: AnimationPlaybackOptions
+      ): boolean => kernel.playAnimationClipByName(name, clipName, options),
+      transitionClipByName: (
+        name: string,
+        clipName: string,
+        options: AnimationTransitionOptions
+      ): boolean => kernel.transitionAnimationClipByName(name, clipName, options),
+      transitionToRandomClipByName: (
+        name: string,
+        options: AnimationRandomTransitionOptions
+      ): boolean => kernel.transitionToRandomAnimationClipByName(name, options),
+      playSelectionClip: (
+        clipName?: string,
+        options?: AnimationPlaybackOptions
+      ): boolean => kernel.playSelectionAnimationClip(clipName, options),
+      transitionSelectionClip: (
+        clipName: string,
+        options: AnimationTransitionOptions
+      ): boolean => kernel.transitionSelectionAnimationClip(clipName, options),
+      transitionToNextSelectionClip: (
+        options: AnimationTransitionOptions
+      ): boolean => kernel.transitionToNextSelectionAnimationClip(options),
+      transitionToPreviousSelectionClip: (
+        options: AnimationTransitionOptions
+      ): boolean => kernel.transitionToPreviousSelectionAnimationClip(options),
+      transitionToRandomSelectionClip: (
+        options: AnimationRandomTransitionOptions
+      ): boolean => kernel.transitionToRandomSelectionAnimationClip(options),
       pauseByName: (name: string): boolean => kernel.pauseAnimationByName(name),
       pauseSelection: (): boolean => kernel.pauseSelectionAnimation(),
       pauseAll: (): void => kernel.pauseAllAnimations(),

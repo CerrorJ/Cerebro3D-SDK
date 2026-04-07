@@ -428,6 +428,31 @@
   - `tests/cerebro-engine.test.ts`
   - `tests/engine-kernel.test.ts`
 
+### 14.1 动画语义已继续增强到“随机过渡”场景
+
+- 当前 `engine.animation` 在已有显式过渡、上下一个 clip 过渡基础上，新增：
+  - `transitionToRandomClipByName(name, options)`
+  - `transitionToRandomSelectionClip(options)`
+- 当前语义约束为：
+  - 仅通过稳定 facade 对外暴露，不新增旧顶层平铺入口
+  - 按名称对象与当前选中对象两条链路都已具备随机过渡能力
+  - 当当前选中对象存在多段 clip 时，随机过渡会优先避开当前活动 clip
+  - 当前已提供更稳定的 `mode` 策略：
+    - `avoid-current`
+    - `allow-current`
+  - `allowCurrentClip` 仍可作为兼容别名继续工作
+  - 下次可继续补一档更业务化的随机策略，例如：
+    - 仅在非 `paused` / 非 `active` clip 中随机
+  - 若只有一段 clip，则允许回落到该唯一 clip
+- `apps/playground` 已补随机过渡按钮，并在动画遥测中显示：
+  - 当前 clip 时间进度
+  - 过渡剩余时间
+  - 随机过渡策略选择器
+  - UI 面板纵向滚动
+- 已补测试：
+  - `tests/cerebro-engine.test.ts`
+  - `tests/engine-kernel.test.ts`
+
 ### 16. `ShadowManager` 第一条阶段 C 阴影视觉闭环已接入
 
 - 已新增：
@@ -547,6 +572,7 @@
 
 1. 在 [packages/core/src/core/CerebroEngine.ts](../../packages/core/src/core/CerebroEngine.ts) 继续保持 facade-only 入口，不新增任何顶层平铺快捷方法。
 2. 阶段 A 已实质收口，阶段 B 已形成多条最小闭环，阶段 C 现已完成 `time / animation / shadow / postprocessing / gizmo` 五条闭环，其中阴影已补到增强版最小闭环，下一步可以继续推进更丰富的动画 / 阴影策略 / 后处理组合语义。
+   - 若继续沿动画线推进，优先补“更业务化的随机过渡策略”，例如仅在非 `paused` / 非 `active` clip 中随机。
 3. 同步 README / 示例 / 文档中的使用方式，统一只写稳定子门面和事件接入方式。
 4. 若以上完成，再按 [cerebro3d-task-plan.md](./cerebro3d-task-plan.md) 继续推进阴影、后处理或更丰富的材质 / 纹理 / 动画语义。
 
@@ -568,6 +594,7 @@
 - 引擎销毁阶段对已加载模型的深度释放已补齐，相关缓存引用释放已通过测试。
 - `TransformManager` 已正式接入稳定 facade，变换层 dogfood 与测试已通过。
 - `TimeManager` + `AnimationManager` 第一条阶段 C 闭环已完成，时间/动画层 dogfood 与测试已通过。
+- 动画随机过渡语义已扩展到 by-name 与 selection 两条链路，并升级为 `mode` 策略选项；playground 也已补纵向滚动，新增 facade / kernel / 测试均已通过。
 - `ShadowManager` 第一条阶段 C 阴影视觉闭环已完成，阴影层 dogfood 与测试已通过。
 - `ShadowManager` 高级阴影调参已完成，新增 facade、测试与 playground 参数面板均已通过验证。
 - `PostProcessingManager` 第一条阶段 C 后处理闭环已完成，后处理层 dogfood 与测试已通过。

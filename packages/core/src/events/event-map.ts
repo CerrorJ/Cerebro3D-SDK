@@ -1,4 +1,8 @@
 import type { Box3, Vector3 } from 'three'
+import type {
+  AnimationEventPayload,
+  AnimationTransitionEventPayload,
+} from '../animation/types'
 import type { DiagnosticContext, LogLevel } from '../diagnostics/types'
 import type { InteractionHitSnapshot, SelectionSnapshot } from '../interaction/types'
 import type { FrameTickPayload } from '../time/types'
@@ -65,5 +69,12 @@ export interface EngineEventMap {
   objectClicked: [payload: InteractionHitSnapshot | null]
   objectDoubleClicked: [payload: InteractionHitSnapshot | null]
   selectionChanged: [payload: SelectionSnapshot | null]
+  animationStarted: [payload: AnimationEventPayload]
+  animationTransitionStarted: [payload: AnimationTransitionEventPayload]
+  animationTransitionCompleted: [payload: AnimationTransitionEventPayload]
+  animationPaused: [payload: AnimationEventPayload]
+  animationResumed: [payload: AnimationEventPayload]
+  animationStopped: [payload: AnimationEventPayload]
+  animationFinished: [payload: AnimationEventPayload]
   diagnostic: [payload: DiagnosticEventPayload]
 }

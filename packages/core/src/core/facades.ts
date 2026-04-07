@@ -1,6 +1,9 @@
 import type {
   AnimationClipSnapshot,
+  AnimationPlaybackOptions,
+  AnimationRandomTransitionOptions,
   AnimationState,
+  AnimationTransitionOptions,
 } from '../animation/types'
 import type { SupportedModelExtension } from '../assets/types'
 import type { CapabilitySummary } from '../diagnostics/types'
@@ -560,12 +563,58 @@ export interface AnimationFacade {
   /**
    * 按名称播放对象上的动画片段；未指定名称时默认播放第一个。
    */
-  playClipByName(name: string, clipName?: string): boolean
+  playClipByName(
+    name: string,
+    clipName?: string,
+    options?: AnimationPlaybackOptions
+  ): boolean
+
+  /**
+   * 按名称以显式过渡语义切到目标动画片段。
+   */
+  transitionClipByName(
+    name: string,
+    clipName: string,
+    options: AnimationTransitionOptions
+  ): boolean
+
+  /**
+   * 以显式过渡语义随机切到指定对象上的另一段动画片段。
+   * 当存在多段 clip 时，优先避开当前活动 clip。
+   */
+  transitionToRandomClipByName(
+    name: string,
+    options: AnimationRandomTransitionOptions
+  ): boolean
 
   /**
    * 播放当前选中对象上的动画片段；未指定名称时默认播放第一个。
    */
-  playSelectionClip(clipName?: string): boolean
+  playSelectionClip(clipName?: string, options?: AnimationPlaybackOptions): boolean
+
+  /**
+   * 以显式过渡语义切到当前选中对象上的目标动画片段。
+   */
+  transitionSelectionClip(
+    clipName: string,
+    options: AnimationTransitionOptions
+  ): boolean
+
+  /**
+   * 以显式过渡语义切到当前选中对象上的下一段动画片段。
+   */
+  transitionToNextSelectionClip(options: AnimationTransitionOptions): boolean
+
+  /**
+   * 以显式过渡语义切到当前选中对象上的上一段动画片段。
+   */
+  transitionToPreviousSelectionClip(options: AnimationTransitionOptions): boolean
+
+  /**
+   * 以显式过渡语义随机切到当前选中对象上的另一段动画片段。
+   * 当存在多段 clip 时，优先避开当前活动 clip。
+   */
+  transitionToRandomSelectionClip(options: AnimationRandomTransitionOptions): boolean
   pauseByName(name: string): boolean
   pauseSelection(): boolean
   pauseAll(): void
