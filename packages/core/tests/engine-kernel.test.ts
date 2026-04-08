@@ -26,13 +26,16 @@ function createMockModules() {
         pausedObjectCount: 0,
         activeActionCount: 0,
         transitionCount: 0,
+        sequenceCount: 0,
         activeClips: [],
         activeTransitions: [],
+        activeSequences: [],
       },
       registerObject: vi.fn(),
       unregisterObject: vi.fn(),
       listClips: vi.fn((): Array<{ name: string; duration: number; playing: boolean; paused: boolean }> => []),
       playClip: vi.fn(() => false),
+      playSequence: vi.fn(() => false),
       pause: vi.fn(() => false),
       resume: vi.fn(() => false),
       stop: vi.fn(() => false),
@@ -52,6 +55,11 @@ function createMockModules() {
         textureEntryCount: 0,
         modelEntryCount: 0,
         environmentEntryCount: 0,
+        pendingEntryCount: 0,
+        failedEntryCount: 0,
+        failedTextureEntryCount: 0,
+        failedModelEntryCount: 0,
+        failedEnvironmentEntryCount: 0,
       })),
     },
     boundsManager: {
@@ -78,13 +86,21 @@ function createMockModules() {
         backgroundColor: '#1a1a1a',
         backgroundMapUrl: null,
         environmentMapUrl: null,
+        backgroundIntensity: 1,
+        environmentIntensity: 1,
+        backgroundRotationDegrees: 0,
+        environmentRotationDegrees: 0,
         usesPmrem: false,
         cachedEnvironmentCount: 0,
       },
       setBackgroundColor: vi.fn(),
       setBackgroundMapFromURL: vi.fn(async () => undefined),
+      setBackgroundIntensity: vi.fn(),
+      setBackgroundRotationDegrees: vi.fn(),
       clearBackground: vi.fn(),
       setEnvironmentMapFromURL: vi.fn(async () => undefined),
+      setEnvironmentIntensity: vi.fn(),
+      setEnvironmentRotationDegrees: vi.fn(),
       clearEnvironment: vi.fn(),
     },
     gizmoManager: {
@@ -155,6 +171,20 @@ function createMockModules() {
     postProcessingManager: {
       state: {
         enabled: false,
+        preset: null,
+        visualStyle: null,
+        qualityProfile: null,
+        passOrder: 'outline-before-bloom',
+        resolutionStrategy: 'manual',
+        resolutionScale: 1,
+        effectiveResolutionScale: 1,
+        bloomStyle: null,
+        outlineStyle: null,
+        outputStyle: null,
+        antiAliasingStyle: null,
+        toneMapping: 'none',
+        toneMappingExposure: 1,
+        outputColorSpace: 'srgb',
         outlineEnabled: false,
         bloomEnabled: false,
         fxaaEnabled: false,
@@ -163,6 +193,19 @@ function createMockModules() {
         bloomThreshold: 0.85,
       },
       setEnabled: vi.fn(),
+      applyPreset: vi.fn(),
+      applyQualityProfile: vi.fn(),
+      setPassOrder: vi.fn(),
+      applyBloomStyle: vi.fn(),
+      applyOutlineStyle: vi.fn(),
+      applyVisualStyle: vi.fn(),
+      applyAntiAliasingStyle: vi.fn(),
+      applyOutputStyle: vi.fn(),
+      setResolutionStrategy: vi.fn(),
+      setResolutionScale: vi.fn(),
+      setToneMapping: vi.fn(),
+      setToneMappingExposure: vi.fn(),
+      setOutputColorSpace: vi.fn(),
       setOutlineEnabled: vi.fn(),
       setBloomEnabled: vi.fn(),
       setFxaaEnabled: vi.fn(),
@@ -207,10 +250,25 @@ function createMockModules() {
       state: {
         activeOverrideCount: 0,
         cachedTextureCount: 0,
-        overrides: [],
+        overrides: [] as Array<{
+          objectId: string
+          name: string | null
+          colorMapUrl: string | null
+          normalMapUrl: string | null
+          roughnessMapUrl: string | null
+          metalnessMapUrl: string | null
+        }>,
       },
       applyColorMapByName: vi.fn(async () => false),
       applyColorMapById: vi.fn(async () => false),
+      applyNormalMapByName: vi.fn(async () => false),
+      applyNormalMapById: vi.fn(async () => false),
+      applyRoughnessMapByName: vi.fn(async () => false),
+      applyRoughnessMapById: vi.fn(async () => false),
+      applyMetalnessMapByName: vi.fn(async () => false),
+      applyMetalnessMapById: vi.fn(async () => false),
+      clearChannelByName: vi.fn(() => false),
+      clearChannelById: vi.fn(() => false),
       clearByName: vi.fn(() => false),
       clearById: vi.fn(() => false),
       clearAll: vi.fn(),
@@ -485,23 +543,158 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(kernel.getEnvironmentState()).toMatchObject({
       backgroundColor: '#1a1a1a',
       environmentMapUrl: null,
+      backgroundIntensity: 1,
+      environmentIntensity: 1,
     })
 
     kernel.setBackgroundColor('#224466')
     await kernel.setBackgroundMapFromURL('/env/studio.hdr')
+    kernel.setBackgroundIntensity(1.8)
+    kernel.setBackgroundRotationDegrees(30)
     kernel.clearBackground()
     await kernel.setEnvironmentMapFromURL('/env/studio.hdr')
+    kernel.setEnvironmentIntensity(2.2)
+    kernel.setEnvironmentRotationDegrees(-45)
     kernel.clearEnvironment()
 
     expect(modules.environmentManager.setBackgroundColor).toHaveBeenCalledWith('#224466')
     expect(modules.environmentManager.setBackgroundMapFromURL).toHaveBeenCalledWith(
       '/env/studio.hdr'
     )
+    expect(modules.environmentManager.setBackgroundIntensity).toHaveBeenCalledWith(1.8)
+    expect(modules.environmentManager.setBackgroundRotationDegrees).toHaveBeenCalledWith(30)
     expect(modules.environmentManager.clearBackground).toHaveBeenCalled()
     expect(modules.environmentManager.setEnvironmentMapFromURL).toHaveBeenCalledWith(
       '/env/studio.hdr'
     )
+    expect(modules.environmentManager.setEnvironmentIntensity).toHaveBeenCalledWith(2.2)
+    expect(modules.environmentManager.setEnvironmentRotationDegrees).toHaveBeenCalledWith(-45)
     expect(modules.environmentManager.clearEnvironment).toHaveBeenCalled()
+  })
+
+  it('bridges semantic multi-channel texture operations through the texture manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.textureManager.state = {
+      activeOverrideCount: 1,
+      cachedTextureCount: 2,
+      overrides: [
+        {
+          objectId: 'mesh-1',
+          name: 'robot',
+          colorMapUrl: '/textures/color.png',
+          normalMapUrl: '/textures/normal.png',
+          roughnessMapUrl: null,
+          metalnessMapUrl: null,
+        },
+      ],
+    }
+    modules.textureManager.applyColorMapByName = vi.fn(async () => true)
+    modules.textureManager.applyColorMapById = vi.fn(async () => true)
+    modules.textureManager.applyNormalMapByName = vi.fn(async () => true)
+    modules.textureManager.applyNormalMapById = vi.fn(async () => true)
+    modules.textureManager.applyRoughnessMapByName = vi.fn(async () => true)
+    modules.textureManager.applyRoughnessMapById = vi.fn(async () => true)
+    modules.textureManager.applyMetalnessMapByName = vi.fn(async () => true)
+    modules.textureManager.applyMetalnessMapById = vi.fn(async () => true)
+    modules.textureManager.clearChannelByName = vi.fn(() => true)
+    modules.textureManager.clearChannelById = vi.fn(() => true)
+    modules.textureManager.clearByName = vi.fn(() => true)
+    modules.textureManager.clearById = vi.fn(() => true)
+    ;(modules.selectionManager as { current: unknown }).current = {
+      objectId: 'mesh-1',
+      name: 'robot',
+      type: 'Mesh',
+      point: [0, 0, 0],
+      distance: 1,
+      clientX: 12,
+      clientY: 18,
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getTextureState()).toEqual({
+      activeOverrideCount: 1,
+      cachedTextureCount: 2,
+      overrides: [
+        {
+          objectId: 'mesh-1',
+          name: 'robot',
+          colorMapUrl: '/textures/color.png',
+          normalMapUrl: '/textures/normal.png',
+          roughnessMapUrl: null,
+          metalnessMapUrl: null,
+        },
+      ],
+    })
+    await expect(kernel.applyColorMapByName('robot', '/textures/color.png')).resolves.toBe(true)
+    await expect(kernel.applyColorMapToSelection('/textures/color.png')).resolves.toBe(true)
+    await expect(kernel.applyNormalMapByName('robot', '/textures/normal.png')).resolves.toBe(
+      true
+    )
+    await expect(kernel.applyNormalMapToSelection('/textures/normal.png')).resolves.toBe(true)
+    await expect(
+      kernel.applyRoughnessMapByName('robot', '/textures/roughness.png')
+    ).resolves.toBe(true)
+    await expect(
+      kernel.applyRoughnessMapToSelection('/textures/roughness.png')
+    ).resolves.toBe(true)
+    await expect(
+      kernel.applyMetalnessMapByName('robot', '/textures/metalness.png')
+    ).resolves.toBe(true)
+    await expect(
+      kernel.applyMetalnessMapToSelection('/textures/metalness.png')
+    ).resolves.toBe(true)
+    expect(kernel.clearTextureChannelByName('robot', 'normal-map')).toBe(true)
+    expect(kernel.clearSelectionTextureChannel('roughness-map')).toBe(true)
+    expect(kernel.clearTextureByName('robot')).toBe(true)
+    expect(kernel.clearSelectionTexture()).toBe(true)
+    kernel.clearAllTextureOverrides()
+
+    expect(modules.textureManager.applyColorMapByName).toHaveBeenCalledWith(
+      'robot',
+      '/textures/color.png'
+    )
+    expect(modules.textureManager.applyColorMapById).toHaveBeenCalledWith(
+      'mesh-1',
+      '/textures/color.png'
+    )
+    expect(modules.textureManager.applyNormalMapByName).toHaveBeenCalledWith(
+      'robot',
+      '/textures/normal.png'
+    )
+    expect(modules.textureManager.applyNormalMapById).toHaveBeenCalledWith(
+      'mesh-1',
+      '/textures/normal.png'
+    )
+    expect(modules.textureManager.applyRoughnessMapByName).toHaveBeenCalledWith(
+      'robot',
+      '/textures/roughness.png'
+    )
+    expect(modules.textureManager.applyRoughnessMapById).toHaveBeenCalledWith(
+      'mesh-1',
+      '/textures/roughness.png'
+    )
+    expect(modules.textureManager.applyMetalnessMapByName).toHaveBeenCalledWith(
+      'robot',
+      '/textures/metalness.png'
+    )
+    expect(modules.textureManager.applyMetalnessMapById).toHaveBeenCalledWith(
+      'mesh-1',
+      '/textures/metalness.png'
+    )
+    expect(modules.textureManager.clearChannelByName).toHaveBeenCalledWith(
+      'robot',
+      'normal-map'
+    )
+    expect(modules.textureManager.clearChannelById).toHaveBeenCalledWith(
+      'mesh-1',
+      'roughness-map'
+    )
+    expect(modules.textureManager.clearByName).toHaveBeenCalledWith('robot')
+    expect(modules.textureManager.clearById).toHaveBeenCalledWith('mesh-1')
+    expect(modules.textureManager.clearAll).toHaveBeenCalled()
   })
 
   it('bridges shadow operations through the shadow manager', async () => {
@@ -601,11 +794,38 @@ describe('EngineKernel high-risk boundaries', () => {
 
     expect(kernel.getPostProcessingState()).toMatchObject({
       enabled: false,
+      preset: null,
+      visualStyle: null,
+      qualityProfile: null,
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'manual',
+      resolutionScale: 1,
+      effectiveResolutionScale: 1,
+      bloomStyle: null,
+      outlineStyle: null,
+      outputStyle: null,
+      antiAliasingStyle: null,
+      toneMapping: 'none',
+      toneMappingExposure: 1,
+      outputColorSpace: 'srgb',
       outlineEnabled: false,
       bloomEnabled: false,
       fxaaEnabled: false,
     })
     kernel.setPostProcessingEnabled(true)
+    kernel.applyPostProcessingPreset('clarity')
+    kernel.applyPostProcessingQualityProfile('quality')
+    kernel.setPostProcessingPassOrder('bloom-before-outline')
+    kernel.applyPostProcessingBloomStyle('dramatic')
+    kernel.applyPostProcessingOutlineStyle('bold')
+    kernel.applyPostProcessingVisualStyle('cinematic')
+    kernel.applyPostProcessingAntiAliasingStyle('refined')
+    kernel.applyPostProcessingOutputStyle('filmic')
+    kernel.setPostProcessingResolutionStrategy('auto-quality')
+    kernel.setPostProcessingResolutionScale(1.3)
+    kernel.setPostProcessingToneMapping('aces')
+    kernel.setPostProcessingToneMappingExposure(1.8)
+    kernel.setPostProcessingOutputColorSpace('linear-srgb')
     kernel.setOutlineEnabled(true)
     kernel.setBloomEnabled(true)
     kernel.setFxaaEnabled(true)
@@ -614,6 +834,25 @@ describe('EngineKernel high-risk boundaries', () => {
     kernel.setBloomThreshold(0.7)
 
     expect(modules.postProcessingManager.setEnabled).toHaveBeenCalledWith(true)
+    expect(modules.postProcessingManager.applyPreset).toHaveBeenCalledWith('clarity')
+    expect(modules.postProcessingManager.applyQualityProfile).toHaveBeenCalledWith('quality')
+    expect(modules.postProcessingManager.setPassOrder).toHaveBeenCalledWith(
+      'bloom-before-outline'
+    )
+    expect(modules.postProcessingManager.applyBloomStyle).toHaveBeenCalledWith('dramatic')
+    expect(modules.postProcessingManager.applyOutlineStyle).toHaveBeenCalledWith('bold')
+    expect(modules.postProcessingManager.applyVisualStyle).toHaveBeenCalledWith('cinematic')
+    expect(modules.postProcessingManager.applyAntiAliasingStyle).toHaveBeenCalledWith('refined')
+    expect(modules.postProcessingManager.applyOutputStyle).toHaveBeenCalledWith('filmic')
+    expect(modules.postProcessingManager.setResolutionStrategy).toHaveBeenCalledWith(
+      'auto-quality'
+    )
+    expect(modules.postProcessingManager.setResolutionScale).toHaveBeenCalledWith(1.3)
+    expect(modules.postProcessingManager.setToneMapping).toHaveBeenCalledWith('aces')
+    expect(modules.postProcessingManager.setToneMappingExposure).toHaveBeenCalledWith(1.8)
+    expect(modules.postProcessingManager.setOutputColorSpace).toHaveBeenCalledWith(
+      'linear-srgb'
+    )
     expect(modules.postProcessingManager.setOutlineEnabled).toHaveBeenCalledWith(true)
     expect(modules.postProcessingManager.setBloomEnabled).toHaveBeenCalledWith(true)
     expect(modules.postProcessingManager.setFxaaEnabled).toHaveBeenCalledWith(true)
@@ -625,7 +864,7 @@ describe('EngineKernel high-risk boundaries', () => {
   it('bridges time and animation operations through dedicated managers', async () => {
     const container = { innerHTML: 'active' } as HTMLElement
     const modules = createMockModules()
-    vi.spyOn(Math, 'random').mockReturnValueOnce(0.9).mockReturnValueOnce(0.5)
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0.6).mockReturnValueOnce(0.5)
     const selectedObject = {
       name: 'robot',
       uuid: 'animated-1',
@@ -637,6 +876,13 @@ describe('EngineKernel high-risk boundaries', () => {
       startAtSeconds: 0.2,
       fadeInSeconds: 0.1,
     }
+    const animationSequenceOptions = {
+      mode: 'repeat-sequence' as const,
+      speed: 1.2,
+      fadeInSeconds: 0.05,
+      transitionSeconds: 0.15,
+      clampWhenFinished: false,
+    }
     const animationTransitionOptions = {
       transitionSeconds: 0.3,
       speed: 1.1,
@@ -644,7 +890,7 @@ describe('EngineKernel high-risk boundaries', () => {
     }
     const animationRandomTransitionOptions = {
       ...animationTransitionOptions,
-      mode: 'allow-current' as const,
+      mode: 'idle-only' as const,
     }
 
     modules.objectManager.findByName = vi.fn(() => selectedObject as never)
@@ -666,10 +912,17 @@ describe('EngineKernel high-risk boundaries', () => {
         name: 'Run',
         duration: 1.1,
         playing: false,
+        paused: true,
+      },
+      {
+        name: 'Jump',
+        duration: 0.9,
+        playing: false,
         paused: false,
       },
     ])
     modules.animationManager.playClip = vi.fn(() => true)
+    modules.animationManager.playSequence = vi.fn(() => true)
     modules.animationManager.pause = vi.fn(() => true)
     modules.animationManager.resume = vi.fn(() => true)
     modules.animationManager.stop = vi.fn(() => true)
@@ -727,6 +980,7 @@ describe('EngineKernel high-risk boundaries', () => {
       pausedObjectCount: 0,
       activeActionCount: 0,
       transitionCount: 0,
+      sequenceCount: 0,
     })
     expect(kernel.listAnimationClipsByName('robot')).toEqual([
       {
@@ -744,6 +998,12 @@ describe('EngineKernel high-risk boundaries', () => {
       {
         name: 'Run',
         duration: 1.1,
+        playing: false,
+        paused: true,
+      },
+      {
+        name: 'Jump',
+        duration: 0.9,
         playing: false,
         paused: false,
       },
@@ -765,14 +1025,26 @@ describe('EngineKernel high-risk boundaries', () => {
         name: 'Run',
         duration: 1.1,
         playing: false,
+        paused: true,
+      },
+      {
+        name: 'Jump',
+        duration: 0.9,
+        playing: false,
         paused: false,
       },
     ])
     expect(kernel.playAnimationClipByName('robot', 'Idle', animationOptions)).toBe(true)
+    expect(
+      kernel.playAnimationSequenceByName('robot', ['Idle', 'Run'], animationSequenceOptions)
+    ).toBe(true)
     expect(kernel.playSelectionAnimationClip(undefined, animationOptions)).toBe(true)
+    expect(
+      kernel.playSelectionAnimationSequence(['Idle', 'Jump'], animationSequenceOptions)
+    ).toBe(true)
     expect(kernel.transitionAnimationClipByName('robot', 'Idle', animationTransitionOptions)).toBe(true)
     expect(
-      kernel.transitionToRandomAnimationClipByName('robot', animationTransitionOptions)
+      kernel.transitionToRandomAnimationClipByName('robot', animationRandomTransitionOptions)
     ).toBe(true)
     expect(kernel.transitionSelectionAnimationClip('Idle', animationTransitionOptions)).toBe(true)
     expect(kernel.transitionToNextSelectionAnimationClip(animationTransitionOptions)).toBe(true)
@@ -801,11 +1073,23 @@ describe('EngineKernel high-risk boundaries', () => {
       'Idle',
       animationOptions
     )
+    expect(modules.animationManager.playSequence).toHaveBeenNthCalledWith(
+      1,
+      selectedObject,
+      ['Idle', 'Run'],
+      animationSequenceOptions
+    )
     expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
       2,
       selectedObject,
       undefined,
       animationOptions
+    )
+    expect(modules.animationManager.playSequence).toHaveBeenNthCalledWith(
+      2,
+      selectedObject,
+      ['Idle', 'Jump'],
+      animationSequenceOptions
     )
     expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
       3,
@@ -816,8 +1100,8 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
       4,
       selectedObject,
-      'Run',
-      animationTransitionOptions
+      'Jump',
+      animationRandomTransitionOptions
     )
     expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
       5,
@@ -840,7 +1124,7 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.animationManager.playClip).toHaveBeenNthCalledWith(
       8,
       selectedObject,
-      'Walk',
+      'Jump',
       animationRandomTransitionOptions
     )
     expect(modules.animationManager.pause).toHaveBeenCalledTimes(2)

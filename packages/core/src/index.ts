@@ -61,17 +61,34 @@ export type { GizmoMode, GizmoSpace, GizmoState } from './gizmo/types'
 export type { HighlightState } from './highlight/types'
 export type { InteractionHitSnapshot, SelectionSnapshot } from './interaction/types'
 export type { MaterialOverrideSnapshot, MaterialState } from './materials/types'
-export type { PostProcessingState } from './postprocessing/types'
+export type {
+  PostProcessingAntiAliasingStyle,
+  PostProcessingBloomStyle,
+  PostProcessingOutlineStyle,
+  PostProcessingOutputColorSpace,
+  PostProcessingOutputStyle,
+  PostProcessingPassOrder,
+  PostProcessingPreset,
+  PostProcessingQualityProfile,
+  PostProcessingResolutionStrategy,
+  PostProcessingState,
+  PostProcessingToneMapping,
+  PostProcessingVisualStyle,
+} from './postprocessing/types'
 export type { ShadowObjectSnapshot, ShadowQualityPreset, ShadowState } from './shadow/types'
 export type { TransformInput } from './scene/types'
-export type { TextureOverrideSnapshot, TextureState } from './textures/types'
+export type { TextureChannel, TextureOverrideSnapshot, TextureState } from './textures/types'
 export type {
+  AnimationSequenceMode,
+  AnimationSequenceOptions,
   AnimationClipSnapshot,
   AnimationEventPayload,
   AnimationLoopMode,
   AnimationPlaybackOptions,
   AnimationRandomTransitionMode,
   AnimationRandomTransitionOptions,
+  AnimationSequenceEventPayload,
+  AnimationSequenceSnapshot,
   AnimationTransitionOptions,
   AnimationTransitionEventPayload,
   AnimationState,

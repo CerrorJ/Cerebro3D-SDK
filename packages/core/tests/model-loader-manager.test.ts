@@ -143,6 +143,11 @@ describe('ModelLoaderManager diagnostics', () => {
       textureEntryCount: 0,
       modelEntryCount: 1,
       environmentEntryCount: 0,
+      pendingEntryCount: 0,
+      failedEntryCount: 0,
+      failedTextureEntryCount: 0,
+      failedModelEntryCount: 0,
+      failedEnvironmentEntryCount: 0,
     })
 
     manager.releaseLoadedModel(firstModel)

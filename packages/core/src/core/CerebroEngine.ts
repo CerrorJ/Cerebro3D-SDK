@@ -9,6 +9,7 @@ import type { SupportedModelExtension } from '../assets/types'
 import type {
   AnimationPlaybackOptions,
   AnimationRandomTransitionOptions,
+  AnimationSequenceOptions,
   AnimationTransitionOptions,
 } from '../animation/types'
 import type { EngineOptions } from '../config/types'
@@ -34,6 +35,7 @@ import type {
 } from './facades'
 import type { EngineContainer, EngineRuntimeState } from './types'
 import type { TransformInput } from '../scene/types'
+import type { TextureChannel } from '../textures/types'
 
 /**
  * `packages/core` 提供给业务侧的主入口。
@@ -186,9 +188,17 @@ export class CerebroEngine {
         kernel.setBackgroundColor(color),
       setBackgroundMapFromURL: async (url: string): Promise<void> =>
         kernel.setBackgroundMapFromURL(url),
+      setBackgroundIntensity: (intensity: number): void =>
+        kernel.setBackgroundIntensity(intensity),
+      setBackgroundRotationDegrees: (rotationDegrees: number): void =>
+        kernel.setBackgroundRotationDegrees(rotationDegrees),
       clearBackground: (): void => kernel.clearBackground(),
       setEnvironmentMapFromURL: async (url: string): Promise<void> =>
         kernel.setEnvironmentMapFromURL(url),
+      setEnvironmentIntensity: (intensity: number): void =>
+        kernel.setEnvironmentIntensity(intensity),
+      setEnvironmentRotationDegrees: (rotationDegrees: number): void =>
+        kernel.setEnvironmentRotationDegrees(rotationDegrees),
       clearEnvironment: (): void => kernel.clearEnvironment(),
     }
 
@@ -246,9 +256,25 @@ export class CerebroEngine {
         return kernel.getTextureState()
       },
       applyColorMapByName: async (name: string, url: string): Promise<boolean> =>
-        kernel.applyTextureByName(name, url),
+        kernel.applyColorMapByName(name, url),
       applyColorMapToSelection: async (url: string): Promise<boolean> =>
-        kernel.applyTextureToSelection(url),
+        kernel.applyColorMapToSelection(url),
+      applyNormalMapByName: async (name: string, url: string): Promise<boolean> =>
+        kernel.applyNormalMapByName(name, url),
+      applyNormalMapToSelection: async (url: string): Promise<boolean> =>
+        kernel.applyNormalMapToSelection(url),
+      applyRoughnessMapByName: async (name: string, url: string): Promise<boolean> =>
+        kernel.applyRoughnessMapByName(name, url),
+      applyRoughnessMapToSelection: async (url: string): Promise<boolean> =>
+        kernel.applyRoughnessMapToSelection(url),
+      applyMetalnessMapByName: async (name: string, url: string): Promise<boolean> =>
+        kernel.applyMetalnessMapByName(name, url),
+      applyMetalnessMapToSelection: async (url: string): Promise<boolean> =>
+        kernel.applyMetalnessMapToSelection(url),
+      clearChannelByName: (name: string, channel: TextureChannel): boolean =>
+        kernel.clearTextureChannelByName(name, channel),
+      clearSelectionChannel: (channel: TextureChannel): boolean =>
+        kernel.clearSelectionTextureChannel(channel),
       clearByName: (name: string): boolean => kernel.clearTextureByName(name),
       clearSelection: (): boolean => kernel.clearSelectionTexture(),
       clearAll: (): void => kernel.clearAllTextureOverrides(),
@@ -307,6 +333,23 @@ export class CerebroEngine {
         return kernel.getPostProcessingState()
       },
       setEnabled: (enabled: boolean): void => kernel.setPostProcessingEnabled(enabled),
+      applyPreset: (preset): void => kernel.applyPostProcessingPreset(preset),
+      applyQualityProfile: (profile) => kernel.applyPostProcessingQualityProfile(profile),
+      setPassOrder: (passOrder) => kernel.setPostProcessingPassOrder(passOrder),
+      applyBloomStyle: (style) => kernel.applyPostProcessingBloomStyle(style),
+      applyOutlineStyle: (style) => kernel.applyPostProcessingOutlineStyle(style),
+      applyVisualStyle: (style) => kernel.applyPostProcessingVisualStyle(style),
+      applyAntiAliasingStyle: (style) => kernel.applyPostProcessingAntiAliasingStyle(style),
+      applyOutputStyle: (style) => kernel.applyPostProcessingOutputStyle(style),
+      setResolutionStrategy: (strategy) =>
+        kernel.setPostProcessingResolutionStrategy(strategy),
+      setResolutionScale: (scale: number): void =>
+        kernel.setPostProcessingResolutionScale(scale),
+      setToneMapping: (toneMapping) => kernel.setPostProcessingToneMapping(toneMapping),
+      setToneMappingExposure: (exposure: number): void =>
+        kernel.setPostProcessingToneMappingExposure(exposure),
+      setOutputColorSpace: (outputColorSpace) =>
+        kernel.setPostProcessingOutputColorSpace(outputColorSpace),
       setOutlineEnabled: (enabled: boolean): void => kernel.setOutlineEnabled(enabled),
       setBloomEnabled: (enabled: boolean): void => kernel.setBloomEnabled(enabled),
       setFxaaEnabled: (enabled: boolean): void => kernel.setFxaaEnabled(enabled),
@@ -336,6 +379,11 @@ export class CerebroEngine {
         clipName?: string,
         options?: AnimationPlaybackOptions
       ): boolean => kernel.playAnimationClipByName(name, clipName, options),
+      playSequenceByName: (
+        name: string,
+        clipNames: string[],
+        options?: AnimationSequenceOptions
+      ): boolean => kernel.playAnimationSequenceByName(name, clipNames, options),
       transitionClipByName: (
         name: string,
         clipName: string,
@@ -349,6 +397,10 @@ export class CerebroEngine {
         clipName?: string,
         options?: AnimationPlaybackOptions
       ): boolean => kernel.playSelectionAnimationClip(clipName, options),
+      playSelectionSequence: (
+        clipNames: string[],
+        options?: AnimationSequenceOptions
+      ): boolean => kernel.playSelectionAnimationSequence(clipNames, options),
       transitionSelectionClip: (
         clipName: string,
         options: AnimationTransitionOptions

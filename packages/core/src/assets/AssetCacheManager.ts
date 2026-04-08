@@ -14,6 +14,13 @@ interface AssetCacheEntry<TValue> {
   value?: TValue
 }
 
+interface AssetFailureEntry {
+  kind: AssetCacheResourceKind
+  url: string
+  failureCount: number
+  lastFailedAt: number
+}
+
 /**
  * 资源缓存状态快照。
  * 当前先服务纹理层，并为模型层预留统一 acquire/release 入口。
@@ -23,13 +30,19 @@ export interface AssetCacheState {
   textureEntryCount: number
   modelEntryCount: number
   environmentEntryCount: number
+  pendingEntryCount: number
+  failedEntryCount: number
+  failedTextureEntryCount: number
+  failedModelEntryCount: number
+  failedEnvironmentEntryCount: number
 }
 
 /**
- * 提供最小 URL 资源缓存与引用计数能力。
+ * 提供最小 URL 资源缓存、引用计数与失败记录能力。
  */
 export class AssetCacheManager {
   private readonly entries = new Map<string, AssetCacheEntry<any>>()
+  private readonly failures = new Map<string, AssetFailureEntry>()
 
   public async acquire<TValue>(
     kind: AssetCacheResourceKind,
@@ -54,6 +67,7 @@ export class AssetCacheManager {
         .then(loader)
         .then((value) => {
           entry.value = value
+          this.failures.delete(cacheKey)
 
           if (entry.refCount === 0) {
             this.disposeEntry(entry)
@@ -63,6 +77,7 @@ export class AssetCacheManager {
           return value
         })
         .catch((error) => {
+          this.recordFailure(kind, url)
           this.entries.delete(cacheKey)
           throw error
         }),
@@ -102,6 +117,7 @@ export class AssetCacheManager {
     })
 
     this.entries.clear()
+    this.failures.clear()
   }
 
   public dispose(): void {
@@ -112,8 +128,16 @@ export class AssetCacheManager {
     let textureEntryCount = 0
     let modelEntryCount = 0
     let environmentEntryCount = 0
+    let pendingEntryCount = 0
+    let failedTextureEntryCount = 0
+    let failedModelEntryCount = 0
+    let failedEnvironmentEntryCount = 0
 
     this.entries.forEach((entry) => {
+      if (!('value' in entry)) {
+        pendingEntryCount += 1
+      }
+
       if (entry.kind === 'texture') {
         textureEntryCount += 1
         return
@@ -129,18 +153,77 @@ export class AssetCacheManager {
       }
     })
 
+    this.failures.forEach((entry) => {
+      if (entry.kind === 'texture') {
+        failedTextureEntryCount += 1
+        return
+      }
+
+      if (entry.kind === 'model') {
+        failedModelEntryCount += 1
+        return
+      }
+
+      if (entry.kind === 'environment') {
+        failedEnvironmentEntryCount += 1
+      }
+    })
+
     return {
       totalEntryCount: this.entries.size,
       textureEntryCount,
       modelEntryCount,
       environmentEntryCount,
+      pendingEntryCount,
+      failedEntryCount: this.failures.size,
+      failedTextureEntryCount,
+      failedModelEntryCount,
+      failedEnvironmentEntryCount,
     }
+  }
+
+  public getFailureState(
+    kind: AssetCacheResourceKind,
+    url: string
+  ): Readonly<AssetFailureEntry> | null {
+    const failureEntry = this.failures.get(this.toCacheKey(kind, url))
+
+    if (!failureEntry) {
+      return null
+    }
+
+    return { ...failureEntry }
+  }
+
+  public clearFailure(kind: AssetCacheResourceKind, url: string): void {
+    this.failures.delete(this.toCacheKey(kind, url))
   }
 
   private disposeEntry<TValue>(entry: AssetCacheEntry<TValue>): void {
     if (entry.disposer && 'value' in entry) {
       entry.disposer(entry.value as TValue)
     }
+  }
+
+  private recordFailure(kind: AssetCacheResourceKind, url: string): void {
+    const cacheKey = this.toCacheKey(kind, url)
+    const existingFailure = this.failures.get(cacheKey)
+
+    if (!existingFailure) {
+      this.failures.set(cacheKey, {
+        kind,
+        url,
+        failureCount: 1,
+        lastFailedAt: Date.now(),
+      })
+      return
+    }
+
+    this.failures.set(cacheKey, {
+      ...existingFailure,
+      failureCount: existingFailure.failureCount + 1,
+      lastFailedAt: Date.now(),
+    })
   }
 
   private toCacheKey(kind: AssetCacheResourceKind, url: string): string {

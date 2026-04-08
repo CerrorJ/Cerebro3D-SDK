@@ -1,6 +1,6 @@
 # Codex 下次续接记录
 
-更新时间：2026-04-07
+更新时间：2026-04-08
 
 ## 今天完成的内容
 
@@ -48,8 +48,12 @@
   - `state`
   - `setBackgroundColor(color)`
   - `setBackgroundMapFromURL(url)`
+  - `setBackgroundIntensity(intensity)`
+  - `setBackgroundRotationDegrees(rotationDegrees)`
   - `clearBackground()`
   - `setEnvironmentMapFromURL(url)`
+  - `setEnvironmentIntensity(intensity)`
+  - `setEnvironmentRotationDegrees(rotationDegrees)`
   - `clearEnvironment()`
 - `engine.materials`
   - `state`
@@ -71,6 +75,14 @@
   - `state`
   - `applyColorMapByName(name, url)`
   - `applyColorMapToSelection(url)`
+  - `applyNormalMapByName(name, url)`
+  - `applyNormalMapToSelection(url)`
+  - `applyRoughnessMapByName(name, url)`
+  - `applyRoughnessMapToSelection(url)`
+  - `applyMetalnessMapByName(name, url)`
+  - `applyMetalnessMapToSelection(url)`
+  - `clearChannelByName(name, channel)`
+  - `clearSelectionChannel(channel)`
   - `clearByName(name)`
   - `clearSelection()`
   - `clearAll()`
@@ -105,6 +117,19 @@
 - `engine.postprocessing`
   - `state`
   - `setEnabled(enabled)`
+  - `applyPreset(preset)`
+  - `applyQualityProfile(profile)`
+  - `setPassOrder(passOrder)`
+  - `applyBloomStyle(style)`
+  - `applyOutlineStyle(style)`
+  - `applyVisualStyle(style)`
+  - `applyAntiAliasingStyle(style)`
+  - `applyOutputStyle(style)`
+  - `setResolutionStrategy(strategy)`
+  - `setResolutionScale(scale)`
+  - `setToneMapping(toneMapping)`
+  - `setToneMappingExposure(exposure)`
+  - `setOutputColorSpace(outputColorSpace)`
   - `setOutlineEnabled(enabled)`
   - `setBloomEnabled(enabled)`
   - `setFxaaEnabled(enabled)`
@@ -122,7 +147,9 @@
   - `listClipsByName(name)`
   - `listSelectionClips()`
   - `playClipByName(name, clipName?)`
+  - `playSequenceByName(name, clipNames, options?)`
   - `playSelectionClip(clipName?)`
+  - `playSelectionSequence(clipNames, options?)`
   - `pauseByName(name)`
   - `pauseSelection()`
   - `pauseAll()`
@@ -219,11 +246,17 @@
 
 - 当前环境层不再只停留在背景色，已经补上：
   - `engine.environment.setBackgroundMapFromURL(url)`
+  - `engine.environment.setBackgroundIntensity(intensity)`
+  - `engine.environment.setBackgroundRotationDegrees(rotationDegrees)`
   - `engine.environment.setEnvironmentMapFromURL(url)`
+  - `engine.environment.setEnvironmentIntensity(intensity)`
+  - `engine.environment.setEnvironmentRotationDegrees(rotationDegrees)`
   - `engine.environment.clearEnvironment()`
 - 当前已实现：
   - `background / environment` 分离
   - 常规等距全景图与 `.hdr` URL 接入
+  - 背景 / 环境强度调节
+  - 背景 / 环境水平旋转语义
   - PMREM 预过滤
   - 环境资源缓存复用
 - `apps/playground` 已开始用环境层增强接口做 dogfood，可分别应用背景全景图和环境贴图。
@@ -290,7 +323,7 @@
 - 已补高亮层测试：
   - `tests/highlight-manager.test.ts`
 
-### 11. `TextureManager` 最小纹理闭环已接入
+### 11. `TextureManager` 增强版最小纹理闭环已接入
 
 - 已新增：
   - `src/textures/TextureManager.ts`
@@ -299,6 +332,14 @@
   - `engine.textures.state`
   - `engine.textures.applyColorMapByName(name, url)`
   - `engine.textures.applyColorMapToSelection(url)`
+  - `engine.textures.applyNormalMapByName(name, url)`
+  - `engine.textures.applyNormalMapToSelection(url)`
+  - `engine.textures.applyRoughnessMapByName(name, url)`
+  - `engine.textures.applyRoughnessMapToSelection(url)`
+  - `engine.textures.applyMetalnessMapByName(name, url)`
+  - `engine.textures.applyMetalnessMapToSelection(url)`
+  - `engine.textures.clearChannelByName(name, channel)`
+  - `engine.textures.clearSelectionChannel(channel)`
   - `engine.textures.clearByName(name)`
   - `engine.textures.clearSelection()`
   - `engine.textures.clearAll()`
@@ -306,12 +347,21 @@
   - URL -> Texture 的最小缓存
   - 颜色贴图加载失败的标准错误归一
   - 将纹理应用到材质层的独立 `texture:manual` 作用域
+- 当前已补：
+  - 颜色 / 法线 / 粗糙度 / 金属度四个稳定贴图通道
+  - 单通道清理而不影响同对象其他贴图通道
+  - 相同 URL 在不同贴图通道间按通道隔离缓存，避免颜色空间互相污染
+  - 纹理状态快照已升级为多通道字段：
+    - `colorMapUrl`
+    - `normalMapUrl`
+    - `roughnessMapUrl`
+    - `metalnessMapUrl`
 - 当前纹理层与材质/高亮层不再互相覆盖：
   - 手动颜色/线框覆盖保留在 `manual`
   - 手动纹理覆盖走 `texture:manual`
   - hover / selection 高亮继续走各自高亮作用域
 - 这样清理纹理覆盖时不会抹掉手动颜色覆盖，清理高亮时也不会抹掉纹理覆盖。
-- `apps/playground` 已开始用 `textures` facade 做 dogfood，可对当前选中对象应用示例纹理并清理。
+- `apps/playground` 已开始用 `textures` facade 做 dogfood，可对当前选中对象分别应用颜色 / 法线 / 粗糙度 / 金属度示例贴图，并按通道清理。
 - 已补纹理层测试：
   - `tests/texture-manager.test.ts`
 
@@ -329,6 +379,7 @@
   - URL 级缓存
   - 引用计数雏形
   - 相同 URL 资源加载结果复用
+  - 失败资源记录与重试后清理
 - 当前已正式接入：
   - `TextureManager`
   - `ModelLoaderManager` 的远程 URL 加载路径
@@ -440,9 +491,9 @@
   - 当前已提供更稳定的 `mode` 策略：
     - `avoid-current`
     - `allow-current`
+    - `idle-only`
   - `allowCurrentClip` 仍可作为兼容别名继续工作
-  - 下次可继续补一档更业务化的随机策略，例如：
-    - 仅在非 `paused` / 非 `active` clip 中随机
+  - 当前 `idle-only` 已可优先只在非 `paused` / 非 `active` clip 中随机
   - 若只有一段 clip，则允许回落到该唯一 clip
 - `apps/playground` 已补随机过渡按钮，并在动画遥测中显示：
   - 当前 clip 时间进度
@@ -452,6 +503,58 @@
 - 已补测试：
   - `tests/cerebro-engine.test.ts`
   - `tests/engine-kernel.test.ts`
+
+### 14.2 动画语义已继续增强到“序列编排”场景
+
+- 当前 `engine.animation` 在已有单 clip、显式过渡与随机过渡基础上，新增：
+  - `playSequenceByName(name, clipNames, options?)`
+  - `playSelectionSequence(clipNames, options?)`
+- 当前序列编排语义约束为：
+  - 仅通过稳定 facade 对外暴露，不新增旧顶层平铺入口
+  - 支持按给定 clip 列表顺序自动串播
+  - 支持两种稳定模式：
+    - `once`
+    - `repeat-sequence`
+  - 序列内部每段 clip 按 `once` 语义播放，最终一段可通过 `clampWhenFinished` 控制末帧保持
+  - 当前已支持 `iterationCount`：
+    - `once` 模式默认 1 轮
+    - `repeat-sequence` 模式默认无限轮
+    - 可显式指定有限轮数后自动结束
+  - `animation.state` 已新增：
+    - `sequenceCount`
+    - `activeSequences`
+  - `activeSequences` 当前进一步暴露：
+    - `sequenceIteration`
+    - `iterationCount`
+  - 业务侧可在不监听底层 `AnimationMixer` 的前提下读取当前活动编排状态
+- `apps/playground` 已补序列模式选择与“按当前列表播放动画序列”按钮，可直接用当前选中对象的 clip 列表做 dogfood。
+- 已补测试：
+  - `tests/animation-manager.test.ts`
+  - `tests/cerebro-engine.test.ts`
+  - `tests/engine-kernel.test.ts`
+
+### 14.3 动画语义已继续增强到“序列事件”场景
+
+- 当前 `engine.events` 在已有动画开始 / 暂停 / 恢复 / 停止 / 完成与过渡事件基础上，新增稳定序列生命周期事件：
+  - `animationSequenceStarted`
+  - `animationSequenceStepChanged`
+  - `animationSequenceCompleted`
+- 当前事件语义约束为：
+  - 统一通过类型化事件总线对外暴露，不新增低层回调或 `AnimationMixer` 暴露
+  - `animationSequenceStarted` 仅表示一条序列编排的启动
+  - `animationSequenceStepChanged` 用于序列步进，包括 `repeat-sequence` 回到首段时的新一轮步进
+  - `animationSequenceCompleted` 表示一整轮序列已播放完成；在 `repeat-sequence` 模式下，每完成一轮都会派发一次
+  - 事件载荷当前提供：
+    - `clipNames`
+    - `currentStepIndex`
+    - `currentClipName`
+    - `mode`
+    - `clampWhenFinished`
+    - `sequenceIteration`
+    - `iterationCount`
+- `apps/playground` 已补序列事件 dogfood，当前会在状态栏直接展示序列启动、步进与完成信息。
+- 已补测试：
+  - `tests/animation-manager.test.ts`
 
 ### 16. `ShadowManager` 第一条阶段 C 阴影视觉闭环已接入
 
@@ -493,6 +596,19 @@
 - 当前通过稳定 facade 提供最小后处理能力：
   - `engine.postprocessing.state`
   - `engine.postprocessing.setEnabled(enabled)`
+  - `engine.postprocessing.applyPreset(preset)`
+  - `engine.postprocessing.applyQualityProfile(profile)`
+  - `engine.postprocessing.setPassOrder(passOrder)`
+  - `engine.postprocessing.applyBloomStyle(style)`
+  - `engine.postprocessing.applyOutlineStyle(style)`
+  - `engine.postprocessing.applyVisualStyle(style)`
+  - `engine.postprocessing.applyAntiAliasingStyle(style)`
+  - `engine.postprocessing.applyOutputStyle(style)`
+  - `engine.postprocessing.setResolutionStrategy(strategy)`
+  - `engine.postprocessing.setResolutionScale(scale)`
+  - `engine.postprocessing.setToneMapping(toneMapping)`
+  - `engine.postprocessing.setToneMappingExposure(exposure)`
+  - `engine.postprocessing.setOutputColorSpace(outputColorSpace)`
   - `engine.postprocessing.setOutlineEnabled(enabled)`
   - `engine.postprocessing.setBloomEnabled(enabled)`
   - `engine.postprocessing.setFxaaEnabled(enabled)`
@@ -507,7 +623,19 @@
   - `FXAAPass`
   - 与 `HighlightManager` 的 hover / selection outline 联动
   - 渲染循环切到后处理管线统一出帧
-- `apps/playground` 已开始用 `postprocessing` facade 做 dogfood，可启用后处理、Bloom、FXAA 并调整 Bloom 参数。
+  - `performance / clarity / cinematic` 稳定组合预设
+  - `performance / balanced / quality` 稳定性能质量档位
+  - `outline-before-bloom / bloom-before-outline` 稳定 pass 排序语义
+  - `subtle / balanced / dramatic` 稳定 Bloom 风格语义
+  - `soft / balanced / bold` 稳定 Outline 风格语义
+  - `neutral / vivid / filmic` 稳定输出风格语义
+  - `technical / balanced / cinematic` 稳定视觉组合风格语义
+  - `disabled / balanced / refined` 稳定抗锯齿风格语义
+  - `manual / auto-performance / auto-balanced / auto-quality` 稳定分辨率策略
+  - `resolution scale` 手动精调与 `effective resolution scale` 自动收敛
+  - 手动开关与 Bloom 参数调整后自动回落为 `custom` 语义
+  - `tone mapping / exposure / output color space` 稳定输出控制
+- `apps/playground` 已开始用 `postprocessing` facade 做 dogfood，可启用后处理、应用预设、切换质量档位、pass 排序、Bloom/Outline/输出/视觉/抗锯齿风格与分辨率策略，并调整 Bloom、resolution scale、tone mapping、输出色彩空间与曝光参数。
 - 已补测试：
   - `tests/post-processing-manager.test.ts`
   - `tests/cerebro-engine.test.ts`
@@ -550,15 +678,18 @@
 - `interaction` 已进入最小骨架阶段，并先通过事件系统对外承接交互结果
 - `selection` 已进入最小闭环阶段，并通过 facade + event 双通道对外暴露
 - `environment` 已进入增强版最小闭环阶段，并通过 facade 对外承接背景与环境层入口
+- `environment` 已进一步具备背景 / 环境强度与水平旋转语义
 - `materials` 已进入最小闭环阶段，并通过 facade 对外承接颜色/线框覆盖语义
 - `highlight` 已进入最小闭环阶段，并通过 facade 对外承接 hover / selection 高亮语义
-- `textures` 已进入最小闭环阶段，并通过 facade 对外承接基础颜色贴图语义
+- `textures` 已进入增强版最小闭环阶段，并通过 facade 对外承接多纹理通道语义
 - `asset cache` 已进入最小内部骨架阶段，并开始统一承接 URL 资源缓存语义
+- `asset cache` 已进一步具备失败记录与基础重试语义
 - `transform` 已进入最小闭环阶段，并通过 facade 对外承接对象变换语义
 - `shadow` 已进入增强版最小闭环阶段，并通过 facade 对外承接阴影语义与高级调参能力
-- `postprocessing` 已进入最小闭环阶段，并通过 facade 对外承接基础后处理语义
+- `postprocessing` 已进入增强版最小闭环阶段，并通过 facade 对外承接基础后处理语义、稳定组合预设、性能档位、pass 排序、Bloom/Outline/输出/视觉/抗锯齿风格、分辨率策略与输出风格控制
 - `time` 已进入最小闭环阶段，并通过 facade 对外承接统一时间推进语义
 - `animation` 已进入最小闭环阶段，并通过 facade 对外承接模型 clip 播放语义
+- `animation` 已进入增强版最小闭环阶段，并通过 facade 对外承接过渡、随机过渡、序列编排、有限轮数控制与稳定序列事件语义
 - `gizmo` 已进入最小闭环阶段，并通过 facade 对外承接编辑型对象操控语义
 - 后续应继续按任务规划和标准文档推进，而不是回退兼容层设计
 
@@ -571,8 +702,15 @@
 当前这一轮 facade 收口目标已基本完成，下次优先做这几件事：
 
 1. 在 [packages/core/src/core/CerebroEngine.ts](../../packages/core/src/core/CerebroEngine.ts) 继续保持 facade-only 入口，不新增任何顶层平铺快捷方法。
-2. 阶段 A 已实质收口，阶段 B 已形成多条最小闭环，阶段 C 现已完成 `time / animation / shadow / postprocessing / gizmo` 五条闭环，其中阴影已补到增强版最小闭环，下一步可以继续推进更丰富的动画 / 阴影策略 / 后处理组合语义。
-   - 若继续沿动画线推进，优先补“更业务化的随机过渡策略”，例如仅在非 `paused` / 非 `active` clip 中随机。
+2. 阶段 A 已实质收口，阶段 B 已进一步补到多纹理通道语义，阶段 C 现已完成 `time / animation / shadow / postprocessing / gizmo` 五条闭环，其中动画、阴影与后处理都已补到增强版最小闭环；动画当前已具备稳定序列编排、有限轮数与稳定序列事件语义，后处理已具备稳定抗锯齿与分辨率策略语义。
+   - 下次若继续沿动画线推进，优先补更高阶的编排能力：
+     - 按标签或过滤条件生成序列
+     - 多 clip 混合 / 叠加语义
+     - 更稳定的业务态编排入口
+   - 下次若切到后处理线，优先补更完整的组合控制：
+     - 更丰富的 pass 组合语义
+     - 更细粒度的输出治理与性能策略
+     - 面向业务状态切换的视觉编排入口
 3. 同步 README / 示例 / 文档中的使用方式，统一只写稳定子门面和事件接入方式。
 4. 若以上完成，再按 [cerebro3d-task-plan.md](./cerebro3d-task-plan.md) 继续推进阴影、后处理或更丰富的材质 / 纹理 / 动画语义。
 
@@ -587,17 +725,34 @@
 - `SelectionManager` 最小选择闭环与 dogfood 已完成，选择层测试已通过。
 - hover/miss 语义、helper 过滤和选择去重已补齐并通过。
 - `EnvironmentManager` 增强版最小环境闭环与 dogfood 已完成，环境层测试已通过。
+- `EnvironmentManager` 已继续补上背景 / 环境强度与水平旋转语义，playground 面板与环境遥测已同步接入，core 测试、typecheck 与 playground 构建均已通过。
 - `MaterialManager` 最小材质闭环与 dogfood 已完成，材质层测试已通过。
 - `HighlightManager` 最小高亮闭环与 dogfood 已完成，高亮层测试已通过。
 - `TextureManager` 最小纹理闭环与 dogfood 已完成，纹理层测试已通过。
+- `TextureManager` 已继续补上颜色 / 法线 / 粗糙度 / 金属度四个稳定贴图通道、单通道清理与按通道缓存隔离，playground、core 测试、typecheck 与构建均已通过。
 - `AssetCacheManager` 最小缓存骨架已完成，缓存层测试已通过，并已接入纹理路径与远程模型 URL 路径。
+- `AssetCacheManager` 已继续补上失败记录与重试后清理语义，缓存状态快照与测试已同步更新。
 - 引擎销毁阶段对已加载模型的深度释放已补齐，相关缓存引用释放已通过测试。
 - `TransformManager` 已正式接入稳定 facade，变换层 dogfood 与测试已通过。
 - `TimeManager` + `AnimationManager` 第一条阶段 C 闭环已完成，时间/动画层 dogfood 与测试已通过。
 - 动画随机过渡语义已扩展到 by-name 与 selection 两条链路，并升级为 `mode` 策略选项；playground 也已补纵向滚动，新增 facade / kernel / 测试均已通过。
+- 动画随机过渡已进一步补上 `idle-only` 策略，可优先只在空闲 clip 中随机，相关 kernel 逻辑、类型与 playground 选项均已通过验证。
+- 动画序列编排语义已完成，当前支持 `once / repeat-sequence` 两种稳定模式，并在状态快照中暴露 `sequenceCount / activeSequences`；相关 facade、kernel、测试与 playground 均已通过验证。
+- 动画序列编排已继续补上 `iterationCount` 有限轮数控制，当前可显式控制序列总轮数，并在状态快照与事件载荷中暴露 `sequenceIteration / iterationCount`。
+- 动画序列生命周期事件已完成，当前支持 `animationSequenceStarted / animationSequenceStepChanged / animationSequenceCompleted` 三类稳定事件，playground 已同步接入 dogfood。
 - `ShadowManager` 第一条阶段 C 阴影视觉闭环已完成，阴影层 dogfood 与测试已通过。
 - `ShadowManager` 高级阴影调参已完成，新增 facade、测试与 playground 参数面板均已通过验证。
 - `PostProcessingManager` 第一条阶段 C 后处理闭环已完成，后处理层 dogfood 与测试已通过。
+- `PostProcessingManager` 已进一步补上稳定组合预设，当前支持 `performance / clarity / cinematic`，并在手动调参后自动回落到 `custom` 语义；core 测试、typecheck 与 playground 构建均已再次通过。
+- `PostProcessingManager` 已继续补上 `tone mapping / exposure / output color space` 输出控制，playground 面板与后处理遥测已同步接入，core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定性能质量档位与 `resolution scale` 手动精调，当前支持 `performance / balanced / quality`；playground 面板、状态快照与测试已同步更新，core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定 pass 排序语义，当前支持 `outline-before-bloom / bloom-before-outline`；playground 面板、状态快照与测试已同步更新，core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定 Bloom 风格语义，当前支持 `subtle / balanced / dramatic`，并在手动调整 `strength / radius / threshold` 后自动回落到 `custom`；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定 Outline 风格语义，当前支持 `soft / balanced / bold`，并通过风格语义统一控制 hover / selection outline 强度；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定输出风格语义，当前支持 `neutral / vivid / filmic`，并在手动调整 `toneMapping / exposure / outputColorSpace` 后自动回落到 `custom`；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定视觉组合风格语义，当前支持 `technical / balanced / cinematic`，并统一收敛 `passOrder / bloom / outline / output` 等视觉组合，同时在手动调整这些子语义后自动回落到 `custom`；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定抗锯齿风格语义，当前支持 `disabled / balanced / refined`，并在手动切换 `FXAA` 开关后自动回落到 `custom`；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定分辨率策略，当前支持 `manual / auto-performance / auto-balanced / auto-quality`，并在状态快照中暴露 `effectiveResolutionScale`；core 测试、typecheck 与 playground 构建均已通过。
 - `GizmoManager` 第一条阶段 C 编辑增强闭环已完成，gizmo 层 dogfood 与测试已通过。
 - `packages/core` 单测已统一收口到 `tests/` 目录，测试与源码职责边界更清晰。
 - `apps/playground/src/App.vue` 已修复上一轮遗留的乱码文本，并保持阴影控制面板可正常构建。

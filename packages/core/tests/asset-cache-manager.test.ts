@@ -18,6 +18,11 @@ describe('AssetCacheManager', () => {
       textureEntryCount: 1,
       modelEntryCount: 0,
       environmentEntryCount: 0,
+      pendingEntryCount: 0,
+      failedEntryCount: 0,
+      failedTextureEntryCount: 0,
+      failedModelEntryCount: 0,
+      failedEnvironmentEntryCount: 0,
     })
   })
 
@@ -50,6 +55,50 @@ describe('AssetCacheManager', () => {
       textureEntryCount: 0,
       modelEntryCount: 0,
       environmentEntryCount: 0,
+      pendingEntryCount: 0,
+      failedEntryCount: 0,
+      failedTextureEntryCount: 0,
+      failedModelEntryCount: 0,
+      failedEnvironmentEntryCount: 0,
     })
+  })
+
+  it('tracks failed resources and clears failure state after a successful retry', async () => {
+    const cacheManager = new AssetCacheManager()
+    const failingLoader = vi.fn(async () => {
+      throw new Error('network failed')
+    })
+
+    await expect(
+      cacheManager.acquire('environment', '/env/studio.hdr', failingLoader)
+    ).rejects.toThrow('network failed')
+
+    expect(cacheManager.getState()).toEqual({
+      totalEntryCount: 0,
+      textureEntryCount: 0,
+      modelEntryCount: 0,
+      environmentEntryCount: 0,
+      pendingEntryCount: 0,
+      failedEntryCount: 1,
+      failedTextureEntryCount: 0,
+      failedModelEntryCount: 0,
+      failedEnvironmentEntryCount: 1,
+    })
+    expect(cacheManager.getFailureState('environment', '/env/studio.hdr')).toMatchObject({
+      kind: 'environment',
+      url: '/env/studio.hdr',
+      failureCount: 1,
+    })
+
+    await expect(
+      cacheManager.acquire('environment', '/env/studio.hdr', async () => ({
+        url: '/env/studio.hdr',
+      }))
+    ).resolves.toEqual({
+      url: '/env/studio.hdr',
+    })
+
+    expect(cacheManager.getFailureState('environment', '/env/studio.hdr')).toBeNull()
+    expect(cacheManager.getState().failedEntryCount).toBe(0)
   })
 })

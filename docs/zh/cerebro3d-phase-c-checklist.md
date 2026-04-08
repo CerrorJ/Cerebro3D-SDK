@@ -33,15 +33,15 @@
 结合当前实现，阶段 C 当前状态建议定义为：
 
 - `HighlightManager` 已经提前完成最小闭环
-- `TimeManager / AnimationManager / ShadowManager / PostProcessingManager / GizmoManager` 已完成首轮最小闭环
+- `TimeManager / AnimationManager / ShadowManager / PostProcessingManager / GizmoManager` 已完成首轮闭环，其中动画、阴影与后处理已进入增强版最小闭环
 - 阶段 C 已具备第一轮视觉与编辑增强能力基座，后续重点转向补强深度而不是从零起步
 
 当前阶段 C 状态建议口径：
 
 - `HighlightManager`：已提前落地最小闭环
-- `ShadowManager`：已完成最小闭环
-- `PostProcessingManager`：已完成最小闭环
-- `AnimationManager`：已完成最小闭环
+- `ShadowManager`：已完成增强版最小闭环
+- `PostProcessingManager`：已完成增强版最小闭环
+- `AnimationManager`：已完成增强版最小闭环
 - `TimeManager`：已完成最小闭环
 - `GizmoManager`：已完成最小闭环
 
@@ -92,7 +92,7 @@
 
 当前状态：
 
-- 已完成最小闭环
+- 已完成增强版最小闭环
 
 首轮建议：
 
@@ -103,8 +103,22 @@
 后续待补：
 
 - 更丰富的播放控制语义
-- 多 clip 编排与混合
-- 动画事件与状态回调
+- 更完整的随机编排与状态过滤策略
+- 更复杂的多 clip 混合与状态机能力
+- 更完整的业务事件语义与高级回调编排
+
+当前已补增强：
+
+- 已支持稳定动画过渡事件
+- 已支持稳定动画序列事件：
+  - `animationSequenceStarted`
+  - `animationSequenceStepChanged`
+  - `animationSequenceCompleted`
+- 已支持通过 `iterationCount` 控制序列总轮数：
+  - `once` 模式默认 1 轮
+  - `repeat-sequence` 模式默认无限轮
+  - 业务侧可显式指定有限轮数
+- 业务侧可通过 `engine.events` 直接消费序列生命周期，而不需要监听底层 `AnimationMixer`
 
 ### 5.3 `ShadowManager`
 
@@ -116,7 +130,7 @@
 
 当前状态：
 
-- 已完成最小闭环
+- 已完成增强版最小闭环
 
 首轮建议：
 
@@ -141,17 +155,29 @@
 
 当前状态：
 
-- 已完成最小闭环
+- 已完成增强版最小闭环
 
 首轮建议：
 
 - 已完成 composer 骨架与 RenderPass
 - 已完成 Outline、Bloom 与 FXAA 基础接入
+- 已完成 `performance / clarity / cinematic` 稳定组合预设
+- 已完成 `performance / balanced / quality` 稳定性能质量档位
+- 已完成 `outline-before-bloom / bloom-before-outline` 稳定 pass 排序语义
+- 已支持 `subtle / balanced / dramatic` 稳定 Bloom 风格语义
+- 已支持 `soft / balanced / bold` 稳定 Outline 风格语义
+- 已支持 `neutral / vivid / filmic` 稳定输出风格语义
+- 已支持 `technical / balanced / cinematic` 稳定视觉组合风格语义
+- 已支持 `disabled / balanced / refined` 稳定抗锯齿风格语义
+- 已支持 `manual / auto-performance / auto-balanced / auto-quality` 稳定分辨率策略
+- 已支持 `resolution scale` 手动精调与 `effective resolution scale` 自动收敛
+- 已支持业务侧在“预设组合”与“手动调参”之间自然切换
+- 已支持 `tone mapping / exposure / output color space` 稳定输出控制
 
 后续待补：
 
 - 更丰富的后处理组合与排序控制
-- Tone mapping、输出控制与性能策略
+- Tone mapping、输出控制与更复杂的性能治理组合
 
 ### 5.5 `HighlightManager`
 
@@ -202,8 +228,8 @@
 | 能力项 | 当前状态 | 当前结论 |
 | --- | --- | --- |
 | C1 ShadowManager | 已完成增强版最小闭环 | 已支持全局开关、质量预设、对象级 cast/receive 与高级阴影调参 |
-| C2 PostProcessingManager | 已完成最小闭环 | 已支持 composer、RenderPass、Outline、Bloom 与 FXAA |
-| C3 AnimationManager | 已完成最小闭环 | 已支持 clip 查询、播放与停止 |
+| C2 PostProcessingManager | 已完成增强版最小闭环 | 已支持 composer、RenderPass、Outline、Bloom、FXAA、稳定组合预设、性能档位、pass 排序、Bloom/Outline/输出风格、视觉组合风格、抗锯齿风格、分辨率策略与输出风格控制 |
+| C3 AnimationManager | 已完成增强版最小闭环 | 已支持 clip 查询、播放、暂停、恢复、过渡、随机策略、序列编排、有限轮数控制与稳定序列事件 |
 | C3 TimeManager | 已完成最小闭环 | 已支持统一时间推进、暂停、恢复与 timeScale |
 | C4 HighlightManager | 已提前完成最小闭环 | 可视为阶段 C 的预落地能力 |
 | C5 GizmoManager | 已完成最小闭环 | 已支持 selection 驱动 attach、mode/space 切换与拖拽态管理 |
@@ -222,8 +248,9 @@
 
 当前以下内容都不应视为阶段 C 已完成：
 
-- 更丰富的动画编排能力
+- 更复杂的动画混合与编排回调能力
 - 更完整的阴影 / 后处理高级组合策略
+- 更细的后处理动画编排与多 pass 语义
 
 ## 9. 开发约束
 

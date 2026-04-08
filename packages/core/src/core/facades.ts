@@ -2,6 +2,7 @@ import type {
   AnimationClipSnapshot,
   AnimationPlaybackOptions,
   AnimationRandomTransitionOptions,
+  AnimationSequenceOptions,
   AnimationState,
   AnimationTransitionOptions,
 } from '../animation/types'
@@ -14,8 +15,21 @@ import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
 import type { HighlightState } from '../highlight/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
-import type { PostProcessingState } from '../postprocessing/types'
-import type { TextureState } from '../textures/types'
+import type {
+  PostProcessingAntiAliasingStyle,
+  PostProcessingBloomStyle,
+  PostProcessingOutlineStyle,
+  PostProcessingOutputColorSpace,
+  PostProcessingOutputStyle,
+  PostProcessingPassOrder,
+  PostProcessingPreset,
+  PostProcessingQualityProfile,
+  PostProcessingResolutionStrategy,
+  PostProcessingState,
+  PostProcessingToneMapping,
+  PostProcessingVisualStyle,
+} from '../postprocessing/types'
+import type { TextureChannel, TextureState } from '../textures/types'
 import type { ViewportState } from '../render/types'
 import type { TransformInput } from '../scene/types'
 import type { ShadowQualityPreset, ShadowState } from '../shadow/types'
@@ -200,6 +214,16 @@ export interface EnvironmentFacade {
   setBackgroundMapFromURL(url: string): Promise<void>
 
   /**
+   * 设置背景层强度。
+   */
+  setBackgroundIntensity(intensity: number): void
+
+  /**
+   * 设置背景层水平旋转角度。
+   */
+  setBackgroundRotationDegrees(rotationDegrees: number): void
+
+  /**
    * 清空当前背景。
    */
   clearBackground(): void
@@ -208,6 +232,16 @@ export interface EnvironmentFacade {
    * 从远程地址加载环境贴图；支持常规等距全景图和 `.hdr`。
    */
   setEnvironmentMapFromURL(url: string): Promise<void>
+
+  /**
+   * 设置环境层强度。
+   */
+  setEnvironmentIntensity(intensity: number): void
+
+  /**
+   * 设置环境层水平旋转角度。
+   */
+  setEnvironmentRotationDegrees(rotationDegrees: number): void
 
   /**
    * 清空当前环境贴图。
@@ -313,6 +347,46 @@ export interface TextureFacade {
    * 对当前选中对象应用颜色贴图。
    */
   applyColorMapToSelection(url: string): Promise<boolean>
+
+  /**
+   * 按名称对目标对象应用法线贴图。
+   */
+  applyNormalMapByName(name: string, url: string): Promise<boolean>
+
+  /**
+   * 对当前选中对象应用法线贴图。
+   */
+  applyNormalMapToSelection(url: string): Promise<boolean>
+
+  /**
+   * 按名称对目标对象应用粗糙度贴图。
+   */
+  applyRoughnessMapByName(name: string, url: string): Promise<boolean>
+
+  /**
+   * 对当前选中对象应用粗糙度贴图。
+   */
+  applyRoughnessMapToSelection(url: string): Promise<boolean>
+
+  /**
+   * 按名称对目标对象应用金属度贴图。
+   */
+  applyMetalnessMapByName(name: string, url: string): Promise<boolean>
+
+  /**
+   * 对当前选中对象应用金属度贴图。
+   */
+  applyMetalnessMapToSelection(url: string): Promise<boolean>
+
+  /**
+   * 按名称清理目标对象上的单个纹理通道覆盖。
+   */
+  clearChannelByName(name: string, channel: TextureChannel): boolean
+
+  /**
+   * 清理当前选中对象上的单个纹理通道覆盖。
+   */
+  clearSelectionChannel(channel: TextureChannel): boolean
 
   /**
    * 按名称清理目标对象上的纹理覆盖。
@@ -483,6 +557,72 @@ export interface PostProcessingFacade {
    * 切换后处理主开关。
    */
   setEnabled(enabled: boolean): void
+
+  /**
+   * 应用一组稳定的后处理组合预设。
+   */
+  applyPreset(preset: PostProcessingPreset): void
+
+  /**
+   * 应用稳定的后处理性能质量档位。
+   */
+  applyQualityProfile(profile: PostProcessingQualityProfile): void
+
+  /**
+   * 设置稳定的后处理 pass 排序语义。
+   */
+  setPassOrder(passOrder: PostProcessingPassOrder): void
+
+  /**
+   * 应用稳定的 Bloom 风格语义。
+   */
+  applyBloomStyle(style: PostProcessingBloomStyle): void
+
+  /**
+   * 应用稳定的 Outline 风格语义。
+   */
+  applyOutlineStyle(style: PostProcessingOutlineStyle): void
+
+  /**
+   * 应用稳定的视觉组合风格语义。
+   */
+  applyVisualStyle(style: PostProcessingVisualStyle): void
+
+  /**
+   * 应用稳定的抗锯齿风格语义。
+   */
+  applyAntiAliasingStyle(style: PostProcessingAntiAliasingStyle): void
+
+  /**
+   * 应用稳定的输出风格语义。
+   */
+  applyOutputStyle(style: PostProcessingOutputStyle): void
+
+  /**
+   * 设置后处理内部渲染缩放。
+   */
+  setResolutionScale(scale: number): void
+
+  /**
+   * 设置稳定的后处理分辨率策略。
+   */
+  setResolutionStrategy(strategy: PostProcessingResolutionStrategy): void
+
+  /**
+   * 设置 Tone Mapping 语义。
+   */
+  setToneMapping(toneMapping: PostProcessingToneMapping): void
+
+  /**
+   * 设置 Tone Mapping 曝光值。
+   */
+  setToneMappingExposure(exposure: number): void
+
+  /**
+   * 设置输出色彩空间。
+   */
+  setOutputColorSpace(outputColorSpace: PostProcessingOutputColorSpace): void
+
   setOutlineEnabled(enabled: boolean): void
 
   /**
@@ -570,6 +710,15 @@ export interface AnimationFacade {
   ): boolean
 
   /**
+   * 按名称按顺序播放对象上的一组动画片段。
+   */
+  playSequenceByName(
+    name: string,
+    clipNames: string[],
+    options?: AnimationSequenceOptions
+  ): boolean
+
+  /**
    * 按名称以显式过渡语义切到目标动画片段。
    */
   transitionClipByName(
@@ -580,7 +729,7 @@ export interface AnimationFacade {
 
   /**
    * 以显式过渡语义随机切到指定对象上的另一段动画片段。
-   * 当存在多段 clip 时，优先避开当前活动 clip。
+   * 支持通过 `mode` 指定避开当前 clip、允许当前 clip 或仅在空闲 clip 中随机。
    */
   transitionToRandomClipByName(
     name: string,
@@ -591,6 +740,14 @@ export interface AnimationFacade {
    * 播放当前选中对象上的动画片段；未指定名称时默认播放第一个。
    */
   playSelectionClip(clipName?: string, options?: AnimationPlaybackOptions): boolean
+
+  /**
+   * 按当前列表顺序播放当前选中对象上的一组动画片段。
+   */
+  playSelectionSequence(
+    clipNames: string[],
+    options?: AnimationSequenceOptions
+  ): boolean
 
   /**
    * 以显式过渡语义切到当前选中对象上的目标动画片段。
@@ -612,7 +769,7 @@ export interface AnimationFacade {
 
   /**
    * 以显式过渡语义随机切到当前选中对象上的另一段动画片段。
-   * 当存在多段 clip 时，优先避开当前活动 clip。
+   * 支持通过 `mode` 指定避开当前 clip、允许当前 clip 或仅在空闲 clip 中随机。
    */
   transitionToRandomSelectionClip(options: AnimationRandomTransitionOptions): boolean
   pauseByName(name: string): boolean

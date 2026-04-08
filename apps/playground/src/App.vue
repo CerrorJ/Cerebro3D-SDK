@@ -9,7 +9,21 @@ import {
   type AnimationPlaybackOptions,
   type AnimationRandomTransitionMode,
   type AnimationRandomTransitionOptions,
+  type AnimationSequenceMode,
+  type AnimationSequenceOptions,
   type AnimationTransitionOptions,
+  type PostProcessingOutputColorSpace,
+  type PostProcessingPassOrder,
+  type PostProcessingPreset,
+  type PostProcessingAntiAliasingStyle,
+  type PostProcessingBloomStyle,
+  type PostProcessingOutlineStyle,
+  type PostProcessingQualityProfile,
+  type PostProcessingResolutionStrategy,
+  type PostProcessingOutputStyle,
+  type PostProcessingToneMapping,
+  type PostProcessingVisualStyle,
+  type TextureChannel,
 } from '@cerebro3d/core'
 
 const engineRef = shallowRef<CerebroEngine | null>(null)
@@ -37,6 +51,10 @@ const postprocessingLabel = ref('-')
 const timeLabel = ref('-')
 const animationLabel = ref('-')
 const useAltBackground = ref(false)
+const backgroundIntensity = ref(1)
+const environmentIntensity = ref(1)
+const backgroundRotationDegrees = ref(0)
+const environmentRotationDegrees = ref(0)
 const selectionWireframe = ref(false)
 const hoverHighlightEnabled = ref(true)
 const selectionHighlightEnabled = ref(true)
@@ -53,6 +71,19 @@ const gizmoEnabled = ref(false)
 const gizmoMode = ref<'translate' | 'rotate' | 'scale'>('translate')
 const gizmoSpace = ref<'world' | 'local'>('world')
 const postprocessingEnabled = ref(false)
+const postprocessingPreset = ref<PostProcessingPreset | 'custom'>('custom')
+const postprocessingQualityProfile = ref<PostProcessingQualityProfile | 'custom'>('custom')
+const postprocessingPassOrder = ref<PostProcessingPassOrder>('outline-before-bloom')
+const postprocessingBloomStyle = ref<PostProcessingBloomStyle | 'custom'>('custom')
+const postprocessingOutlineStyle = ref<PostProcessingOutlineStyle | 'custom'>('custom')
+const postprocessingOutputStyle = ref<PostProcessingOutputStyle | 'custom'>('custom')
+const postprocessingVisualStyle = ref<PostProcessingVisualStyle | 'custom'>('custom')
+const postprocessingAntiAliasingStyle = ref<PostProcessingAntiAliasingStyle | 'custom'>('custom')
+const postprocessingResolutionStrategy = ref<PostProcessingResolutionStrategy>('manual')
+const postprocessingResolutionScale = ref(1)
+const postprocessingToneMapping = ref<PostProcessingToneMapping>('none')
+const postprocessingOutputColorSpace = ref<PostProcessingOutputColorSpace>('srgb')
+const postprocessingToneMappingExposure = ref(1)
 const outlineEnabled = ref(false)
 const bloomEnabled = ref(false)
 const fxaaEnabled = ref(false)
@@ -66,10 +97,13 @@ const animationFadeIn = ref(0.15)
 const animationTransition = ref(0)
 const animationClampWhenFinished = ref(false)
 const animationRandomMode = ref<AnimationRandomTransitionMode>('avoid-current')
+const animationSequenceMode = ref<AnimationSequenceMode>('once')
+const animationSequenceIterationCount = ref(0)
 const selectionAnimationClips = ref<AnimationClipSnapshot[]>([])
 const selectedAnimationClipName = ref('')
+const textureClearChannel = ref<TextureChannel>('normal-map')
 
-const sampleTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
+const sampleColorTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
   <rect width="160" height="160" fill="#1a2433"/>
   <rect x="0" y="0" width="80" height="80" fill="#ffd166"/>
@@ -78,6 +112,58 @@ const sampleTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
   <path d="M18 142 L142 18" stroke="#f8fafc" stroke-width="10" stroke-linecap="round"/>
 </svg>
 `)}`
+
+const sampleNormalTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="#7f7fff"/>
+  <circle cx="44" cy="48" r="26" fill="#9fb8ff"/>
+  <circle cx="116" cy="112" r="30" fill="#6f95ff"/>
+  <path d="M24 124 C52 88 94 72 138 40" stroke="#d7f2ff" stroke-width="18" stroke-linecap="round" opacity="0.7"/>
+</svg>
+`)}`
+
+const sampleRoughnessTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <defs>
+    <linearGradient id="roughness" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7f7f7"/>
+      <stop offset="50%" stop-color="#7f7f7f"/>
+      <stop offset="100%" stop-color="#111111"/>
+    </linearGradient>
+  </defs>
+  <rect width="160" height="160" fill="url(#roughness)"/>
+  <path d="M0 120 L160 40" stroke="#444444" stroke-width="16" opacity="0.45"/>
+  <path d="M0 48 L160 132" stroke="#d9d9d9" stroke-width="12" opacity="0.35"/>
+</svg>
+`)}`
+
+const sampleMetalnessTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" fill="#101010"/>
+  <rect x="18" y="18" width="52" height="52" rx="10" fill="#e8e8e8"/>
+  <rect x="90" y="26" width="42" height="42" rx="8" fill="#9b9b9b"/>
+  <rect x="32" y="96" width="96" height="34" rx="12" fill="#f3f3f3"/>
+</svg>
+`)}`
+
+const textureChannelSamples: Record<TextureChannel, { label: string; url: string }> = {
+  'color-map': {
+    label: 'color map',
+    url: sampleColorTextureUrl,
+  },
+  'normal-map': {
+    label: 'normal map',
+    url: sampleNormalTextureUrl,
+  },
+  'roughness-map': {
+    label: 'roughness map',
+    url: sampleRoughnessTextureUrl,
+  },
+  'metalness-map': {
+    label: 'metalness map',
+    url: sampleMetalnessTextureUrl,
+  },
+}
 
 const sampleEnvironmentUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512" viewBox="0 0 1024 512">
@@ -287,6 +373,30 @@ const registerEngineSubscriptions = (engine: CerebroEngine) => {
       syncRuntimeSnapshot(engine)
     })
   )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationSequenceStarted', (payload) => {
+      selectedAnimationClipName.value = payload.currentClipName
+      statusMessage.value = `Sequence started ${payload.currentStepIndex + 1}/${payload.clipNames.length} on ${payload.objectName ?? payload.objectId} (${getSequenceIterationLabel(payload.sequenceIteration, payload.iterationCount)})`
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationSequenceStepChanged', (payload) => {
+      selectedAnimationClipName.value = payload.currentClipName
+      statusMessage.value = `Sequence step ${payload.currentStepIndex + 1}/${payload.clipNames.length}: ${payload.currentClipName} (${getSequenceIterationLabel(payload.sequenceIteration, payload.iterationCount)})`
+      syncRuntimeSnapshot(engine)
+    })
+  )
+
+  cleanupCallbacks.push(
+    engine.events.on('animationSequenceCompleted', (payload) => {
+      selectedAnimationClipName.value = payload.currentClipName
+      statusMessage.value = `Sequence completed ${getSequenceIterationLabel(payload.sequenceIteration, payload.iterationCount)}: ${payload.currentClipName}`
+      syncRuntimeSnapshot(engine)
+    })
+  )
 }
 
 const onEnvironmentToggle = () => {
@@ -351,6 +461,21 @@ const clearEnvironmentLayers = () => {
   syncRuntimeSnapshot(engine)
 }
 
+const applyEnvironmentTuning = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.environment.setBackgroundIntensity(backgroundIntensity.value)
+  engine.environment.setBackgroundRotationDegrees(backgroundRotationDegrees.value)
+  engine.environment.setEnvironmentIntensity(environmentIntensity.value)
+  engine.environment.setEnvironmentRotationDegrees(environmentRotationDegrees.value)
+  statusMessage.value = 'Updated environment tuning'
+  syncRuntimeSnapshot(engine)
+}
+
 const applySelectionHighlight = () => {
   const engine = engineRef.value
 
@@ -397,7 +522,48 @@ const clearMaterialOverrides = () => {
   syncRuntimeSnapshot(engine)
 }
 
-const applySelectionTexture = async () => {
+const getTextureChannelLabel = (channel: TextureChannel): string => {
+  switch (channel) {
+    case 'normal-map':
+      return 'normal map'
+    case 'roughness-map':
+      return 'roughness map'
+    case 'metalness-map':
+      return 'metalness map'
+    case 'color-map':
+    default:
+      return 'color map'
+  }
+}
+
+const getTextureOverrideChannels = (override: {
+  colorMapUrl: string | null
+  normalMapUrl: string | null
+  roughnessMapUrl: string | null
+  metalnessMapUrl: string | null
+}): string => {
+  const channels: string[] = []
+
+  if (override.colorMapUrl) {
+    channels.push('color')
+  }
+
+  if (override.normalMapUrl) {
+    channels.push('normal')
+  }
+
+  if (override.roughnessMapUrl) {
+    channels.push('roughness')
+  }
+
+  if (override.metalnessMapUrl) {
+    channels.push('metalness')
+  }
+
+  return channels.length > 0 ? channels.join('+') : 'none'
+}
+
+const applySelectionTextureChannel = async (channel: TextureChannel) => {
   const engine = engineRef.value
 
   if (!engine) {
@@ -405,12 +571,52 @@ const applySelectionTexture = async () => {
   }
 
   try {
-    const applied = await engine.textures.applyColorMapToSelection(sampleTextureUrl)
-    statusMessage.value = applied ? 'Applied selection texture' : 'Select an object first'
+    const sample = textureChannelSamples[channel]
+    const applied =
+      channel === 'normal-map'
+        ? await engine.textures.applyNormalMapToSelection(sample.url)
+        : channel === 'roughness-map'
+          ? await engine.textures.applyRoughnessMapToSelection(sample.url)
+          : channel === 'metalness-map'
+            ? await engine.textures.applyMetalnessMapToSelection(sample.url)
+            : await engine.textures.applyColorMapToSelection(sample.url)
+    statusMessage.value = applied
+      ? `Applied ${sample.label} to selection`
+      : 'Select an object first'
     syncRuntimeSnapshot(engine)
   } catch (error) {
     statusMessage.value = resolveErrorMessage(error)
   }
+}
+
+const applySelectionColorTexture = async () => {
+  await applySelectionTextureChannel('color-map')
+}
+
+const applySelectionNormalTexture = async () => {
+  await applySelectionTextureChannel('normal-map')
+}
+
+const applySelectionRoughnessTexture = async () => {
+  await applySelectionTextureChannel('roughness-map')
+}
+
+const applySelectionMetalnessTexture = async () => {
+  await applySelectionTextureChannel('metalness-map')
+}
+
+const clearSelectionTextureChannel = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const cleared = engine.textures.clearSelectionChannel(textureClearChannel.value)
+  statusMessage.value = cleared
+    ? `Cleared selection ${getTextureChannelLabel(textureClearChannel.value)}`
+    : 'Select an object first or apply that channel before clearing'
+  syncRuntimeSnapshot(engine)
 }
 
 const clearTextureOverrides = () => {
@@ -663,6 +869,182 @@ const onPostProcessingEnabledToggle = () => {
   syncRuntimeSnapshot(engine)
 }
 
+const applyPostProcessingPreset = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (postprocessingPreset.value === 'custom') {
+    statusMessage.value = 'Custom preset reflects current manual post-processing settings'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  engine.postprocessing.applyPreset(postprocessingPreset.value)
+  statusMessage.value = `Applied post-processing preset: ${postprocessingPreset.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingQualityProfile = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (postprocessingQualityProfile.value === 'custom') {
+    statusMessage.value = 'Custom quality profile reflects current manual resolution scale'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  engine.postprocessing.applyQualityProfile(postprocessingQualityProfile.value)
+  statusMessage.value = `Applied post-processing quality profile: ${postprocessingQualityProfile.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingResolutionScale = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setResolutionScale(postprocessingResolutionScale.value)
+  statusMessage.value = 'Updated post-processing resolution scale (manual)'
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingResolutionStrategy = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setResolutionStrategy(postprocessingResolutionStrategy.value)
+  statusMessage.value = `Updated post-processing resolution strategy: ${postprocessingResolutionStrategy.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingPassOrder = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setPassOrder(postprocessingPassOrder.value)
+  statusMessage.value = `Updated post-processing pass order: ${postprocessingPassOrder.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingBloomStyle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (postprocessingBloomStyle.value === 'custom') {
+    statusMessage.value = 'Custom bloom style reflects current manual bloom settings'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  engine.postprocessing.applyBloomStyle(postprocessingBloomStyle.value)
+  statusMessage.value = `Applied bloom style: ${postprocessingBloomStyle.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingOutlineStyle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (postprocessingOutlineStyle.value === 'custom') {
+    statusMessage.value = 'Custom outline style reflects current outline settings'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  engine.postprocessing.applyOutlineStyle(postprocessingOutlineStyle.value)
+  statusMessage.value = `Applied outline style: ${postprocessingOutlineStyle.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingOutputStyle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (postprocessingOutputStyle.value === 'custom') {
+    statusMessage.value = 'Custom output style reflects current manual output settings'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  engine.postprocessing.applyOutputStyle(postprocessingOutputStyle.value)
+  statusMessage.value = `Applied output style: ${postprocessingOutputStyle.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingVisualStyle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (postprocessingVisualStyle.value === 'custom') {
+    statusMessage.value = 'Custom visual style reflects current manual visual settings'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  engine.postprocessing.applyVisualStyle(postprocessingVisualStyle.value)
+  statusMessage.value = `Applied visual style: ${postprocessingVisualStyle.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingAntiAliasingStyle = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (postprocessingAntiAliasingStyle.value === 'custom') {
+    statusMessage.value = 'Custom anti-aliasing style reflects current manual edge settings'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  engine.postprocessing.applyAntiAliasingStyle(postprocessingAntiAliasingStyle.value)
+  statusMessage.value = `Applied anti-aliasing style: ${postprocessingAntiAliasingStyle.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingOutputSettings = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setToneMapping(postprocessingToneMapping.value)
+  engine.postprocessing.setOutputColorSpace(postprocessingOutputColorSpace.value)
+  engine.postprocessing.setToneMappingExposure(postprocessingToneMappingExposure.value)
+  statusMessage.value = 'Updated post-processing output settings'
+  syncRuntimeSnapshot(engine)
+}
+
 const onOutlineEnabledToggle = () => {
   const engine = engineRef.value
 
@@ -771,6 +1153,40 @@ const playSelectionAnimation = () => {
   syncRuntimeSnapshot(engine)
 }
 
+const playSelectionAnimationSequence = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const clips = engine.animation.listSelectionClips()
+  syncSelectionAnimationOptions(engine, clips)
+
+  if (clips.length === 0) {
+    statusMessage.value = 'Selected object has no animation clips'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  const selectedClipIndex = clips.findIndex((clip) => clip.name === selectedAnimationClipName.value)
+  const clipNames =
+    selectedClipIndex > 0
+      ? [
+          ...clips.slice(selectedClipIndex).map((clip) => clip.name),
+          ...clips.slice(0, selectedClipIndex).map((clip) => clip.name),
+        ]
+      : clips.map((clip) => clip.name)
+  const played = engine.animation.playSelectionSequence(
+    clipNames,
+    createAnimationSequenceOptions()
+  )
+  statusMessage.value = played
+    ? `Playing selection sequence (${animationSequenceMode.value})`
+    : 'Failed to play selection sequence'
+  syncRuntimeSnapshot(engine)
+}
+
 const pauseSelectionAnimation = () => {
   const engine = engineRef.value
 
@@ -852,7 +1268,9 @@ const transitionToRandomSelectionAnimation = () => {
   statusMessage.value = transitioned
     ? animationRandomMode.value === 'allow-current'
       ? 'Transitioned to random selection clip (including current)'
-      : 'Transitioned to random selection clip'
+      : animationRandomMode.value === 'idle-only'
+        ? 'Transitioned to random idle selection clip'
+        : 'Transitioned to random selection clip'
     : 'Unable to transition to random selection clip'
   syncRuntimeSnapshot(engine)
 }
@@ -878,6 +1296,7 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   const timeState = engine.time.state
   const animationState = engine.animation.state
   syncSelectionAnimationOptions(engine)
+  const firstActiveSequence = animationState.activeSequences[0]
 
   backendLabel.value = diagnosticsSnapshot.backend.toUpperCase()
   featureLabel.value = diagnosticsSnapshot.features.length > 0
@@ -892,7 +1311,17 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
     environmentState.backgroundColor ? `bg:${environmentState.backgroundColor}` : 'bg:none',
     environmentState.backgroundMapUrl ? 'bg-map:on' : 'bg-map:off',
     environmentState.environmentMapUrl ? 'env:on' : 'env:off',
+    `bg-int:${environmentState.backgroundIntensity.toFixed(2)}`,
+    `env-int:${environmentState.environmentIntensity.toFixed(2)}`,
+    `bg-rot:${environmentState.backgroundRotationDegrees.toFixed(0)}`,
+    `env-rot:${environmentState.environmentRotationDegrees.toFixed(0)}`,
+    `cached:${environmentState.cachedEnvironmentCount}`,
   ].join(' / ')
+  useAltBackground.value = environmentState.backgroundColor === '#f3efe4'
+  backgroundIntensity.value = environmentState.backgroundIntensity
+  environmentIntensity.value = environmentState.environmentIntensity
+  backgroundRotationDegrees.value = environmentState.backgroundRotationDegrees
+  environmentRotationDegrees.value = environmentState.environmentRotationDegrees
   materialLabel.value = materialState.activeOverrideCount > 0
     ? `${materialState.activeOverrideCount} overrides`
     : 'none'
@@ -901,7 +1330,15 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
     highlightState.selectionEnabled ? 'selection:on' : 'selection:off',
   ].join(' / ')
   textureLabel.value = textureState.activeOverrideCount > 0
-    ? `${textureState.activeOverrideCount} overrides / ${textureState.cachedTextureCount} cached`
+    ? [
+        `${textureState.activeOverrideCount} overrides`,
+        `${textureState.cachedTextureCount} cached`,
+        textureState.overrides[0]
+          ? `${textureState.overrides[0].name ?? textureState.overrides[0].objectId}:${getTextureOverrideChannels(textureState.overrides[0])}`
+          : null,
+      ]
+        .filter((item): item is string => item !== null)
+        .join(' / ')
     : `${textureState.cachedTextureCount} cached`
   transformLabel.value = selectionState
     ? `selection:${selectionState.name ?? selectionState.type}`
@@ -940,6 +1377,19 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
     gizmoState.dragging ? 'dragging' : 'idle',
   ].join(' / ')
   postprocessingEnabled.value = postProcessingState.enabled
+  postprocessingPreset.value = postProcessingState.preset ?? 'custom'
+  postprocessingQualityProfile.value = postProcessingState.qualityProfile ?? 'custom'
+  postprocessingPassOrder.value = postProcessingState.passOrder
+  postprocessingBloomStyle.value = postProcessingState.bloomStyle ?? 'custom'
+  postprocessingOutlineStyle.value = postProcessingState.outlineStyle ?? 'custom'
+  postprocessingOutputStyle.value = postProcessingState.outputStyle ?? 'custom'
+  postprocessingVisualStyle.value = postProcessingState.visualStyle ?? 'custom'
+  postprocessingAntiAliasingStyle.value = postProcessingState.antiAliasingStyle ?? 'custom'
+  postprocessingResolutionStrategy.value = postProcessingState.resolutionStrategy
+  postprocessingResolutionScale.value = postProcessingState.resolutionScale
+  postprocessingToneMapping.value = postProcessingState.toneMapping
+  postprocessingOutputColorSpace.value = postProcessingState.outputColorSpace
+  postprocessingToneMappingExposure.value = postProcessingState.toneMappingExposure
   outlineEnabled.value = postProcessingState.outlineEnabled
   bloomEnabled.value = postProcessingState.bloomEnabled
   fxaaEnabled.value = postProcessingState.fxaaEnabled
@@ -948,9 +1398,26 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   bloomThreshold.value = postProcessingState.bloomThreshold
   postprocessingLabel.value = [
     postProcessingState.enabled ? 'enabled' : 'disabled',
+    `preset:${postProcessingState.preset ?? 'custom'}`,
+    `quality:${postProcessingState.qualityProfile ?? 'custom'}`,
+    `order:${postProcessingState.passOrder}`,
+    `bloom-style:${postProcessingState.bloomStyle ?? 'custom'}`,
+    `outline-style:${postProcessingState.outlineStyle ?? 'custom'}`,
+    `output-style:${postProcessingState.outputStyle ?? 'custom'}`,
+    `visual-style:${postProcessingState.visualStyle ?? 'custom'}`,
+    `aa-style:${postProcessingState.antiAliasingStyle ?? 'custom'}`,
+    `strategy:${postProcessingState.resolutionStrategy}`,
+    `scale:${postProcessingState.resolutionScale.toFixed(2)}`,
+    `effective:${postProcessingState.effectiveResolutionScale.toFixed(2)}`,
+    `tone:${postProcessingState.toneMapping}`,
+    `output:${postProcessingState.outputColorSpace}`,
+    `exposure:${postProcessingState.toneMappingExposure.toFixed(2)}`,
     postProcessingState.outlineEnabled ? 'outline:on' : 'outline:off',
     postProcessingState.bloomEnabled ? 'bloom:on' : 'bloom:off',
     postProcessingState.fxaaEnabled ? 'fxaa:on' : 'fxaa:off',
+    `strength:${postProcessingState.bloomStrength.toFixed(2)}`,
+    `radius:${postProcessingState.bloomRadius.toFixed(2)}`,
+    `threshold:${postProcessingState.bloomThreshold.toFixed(2)}`,
   ].join(' / ')
   timePaused.value = timeState.paused
   timeLabel.value = `${timeState.paused ? 'paused' : 'running'} / ${timeState.elapsedSeconds.toFixed(2)}s`
@@ -960,12 +1427,16 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
     ? [
         `${animationState.activeActionCount} active`,
         `${animationState.transitionCount} transitions`,
+        `${animationState.sequenceCount} sequences`,
         `${animationState.pausedObjectCount} paused`,
         `${animationState.registeredObjectCount} animated`,
         `clip:${firstActiveClip.clipName}`,
         `time:${firstActiveClip.timeSeconds.toFixed(2)}/${firstActiveClip.duration.toFixed(2)}s`,
         `loop:${firstActiveClip.loop}`,
         `speed:${firstActiveClip.speed.toFixed(2)}`,
+        firstActiveSequence
+          ? `sequence:${firstActiveSequence.currentStepIndex + 1}/${firstActiveSequence.clipNames.length} ${firstActiveSequence.mode} ${getSequenceIterationLabel(firstActiveSequence.sequenceIteration, firstActiveSequence.iterationCount)}`
+          : 'sequence:none',
         firstActiveTransition
           ? `blend:${firstActiveTransition.fromClipName}->${firstActiveTransition.toClipName} ${Math.round(firstActiveTransition.progress * 100)}% (${firstActiveTransition.remainingSeconds.toFixed(2)}s left)`
           : 'blend:none',
@@ -973,6 +1444,7 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
     : [
         `${animationState.registeredObjectCount} animated`,
         `${animationState.transitionCount} transitions`,
+        `${animationState.sequenceCount} sequences`,
         selectionAnimationClips.value.length > 0
           ? `selected:${selectedAnimationClipName.value || selectionAnimationClips.value[0]?.name || '-'}`
           : 'selected:none',
@@ -1001,6 +1473,27 @@ const createAnimationRandomTransitionOptions = (
   ...createAnimationTransitionOptions(playbackOptions),
   mode: animationRandomMode.value,
 })
+
+const createAnimationSequenceOptions = (): AnimationSequenceOptions => ({
+  mode: animationSequenceMode.value,
+  speed: Math.max(animationSpeed.value, 0.1),
+  fadeInSeconds: Math.max(animationFadeIn.value, 0),
+  transitionSeconds: Math.max(animationTransition.value, 0),
+  clampWhenFinished: animationClampWhenFinished.value,
+  startAtSeconds: Math.max(animationStartAt.value, 0),
+  iterationCount:
+    animationSequenceIterationCount.value > 0
+      ? Math.max(1, Math.floor(animationSequenceIterationCount.value))
+      : undefined,
+})
+
+const getSequenceIterationLabel = (
+  sequenceIteration: number,
+  iterationCount: number | null
+): string =>
+  iterationCount === null
+    ? `iteration ${sequenceIteration}`
+    : `iteration ${sequenceIteration}/${iterationCount}`
 
 const syncSelectionAnimationOptions = (
   engine: CerebroEngine,
@@ -1072,6 +1565,11 @@ const resolveErrorMessage = (error: unknown): string => {
         <button class="action-button" type="button" @click="applyBackgroundPanorama">应用背景全景图</button>
         <button class="action-button" type="button" @click="applyEnvironmentMap">应用环境贴图</button>
         <button class="secondary-button" type="button" @click="clearEnvironmentLayers">清空环境层</button>
+        <label class="field-item"><span>背景强度</span><input v-model.number="backgroundIntensity" type="number" min="0" max="5" step="0.05" /></label>
+        <label class="field-item"><span>环境强度</span><input v-model.number="environmentIntensity" type="number" min="0" max="5" step="0.05" /></label>
+        <label class="field-item"><span>背景旋转</span><input v-model.number="backgroundRotationDegrees" type="number" min="-360" max="360" step="1" /></label>
+        <label class="field-item"><span>环境旋转</span><input v-model.number="environmentRotationDegrees" type="number" min="-360" max="360" step="1" /></label>
+        <button class="secondary-button" type="button" @click="applyEnvironmentTuning">应用环境参数</button>
         <label class="checkbox-item"><input v-model="shadowEnabled" type="checkbox" @change="onShadowEnabledToggle" /><span>启用阴影</span></label>
         <label class="field-item">
           <span>阴影质量</span>
@@ -1090,6 +1588,113 @@ const resolveErrorMessage = (error: unknown): string => {
         <label class="field-item"><span>阴影最大距离</span><input v-model.number="shadowMaxDistance" type="number" min="1" max="1000" step="1" /></label>
         <button class="secondary-button" type="button" @click="applyShadowSettings">应用阴影参数</button>
         <label class="checkbox-item"><input v-model="postprocessingEnabled" type="checkbox" @change="onPostProcessingEnabledToggle" /><span>启用后处理</span></label>
+        <label class="field-item">
+          <span>后处理预设</span>
+          <select v-model="postprocessingPreset">
+            <option value="performance">performance</option>
+            <option value="clarity">clarity</option>
+            <option value="cinematic">cinematic</option>
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingPreset">应用后处理预设</button>
+        <label class="field-item">
+          <span>后处理质量档位</span>
+          <select v-model="postprocessingQualityProfile">
+            <option value="performance">performance</option>
+            <option value="balanced">balanced</option>
+            <option value="quality">quality</option>
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingQualityProfile">应用质量档位</button>
+        <label class="field-item">
+          <span>Pass 排序</span>
+          <select v-model="postprocessingPassOrder">
+            <option value="outline-before-bloom">outline-before-bloom</option>
+            <option value="bloom-before-outline">bloom-before-outline</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingPassOrder">应用 Pass 排序</button>
+        <label class="field-item">
+          <span>Bloom 风格</span>
+          <select v-model="postprocessingBloomStyle">
+            <option value="subtle">subtle</option>
+            <option value="balanced">balanced</option>
+            <option value="dramatic">dramatic</option>
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingBloomStyle">应用 Bloom 风格</button>
+        <label class="field-item">
+          <span>Outline 风格</span>
+          <select v-model="postprocessingOutlineStyle">
+            <option value="soft">soft</option>
+            <option value="balanced">balanced</option>
+            <option value="bold">bold</option>
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingOutlineStyle">应用 Outline 风格</button>
+        <label class="field-item">
+          <span>输出风格</span>
+          <select v-model="postprocessingOutputStyle">
+            <option value="neutral">neutral</option>
+            <option value="vivid">vivid</option>
+            <option value="filmic">filmic</option>
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingOutputStyle">应用输出风格</button>
+        <label class="field-item">
+          <span>视觉风格</span>
+          <select v-model="postprocessingVisualStyle">
+            <option value="technical">technical</option>
+            <option value="balanced">balanced</option>
+            <option value="cinematic">cinematic</option>
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingVisualStyle">应用视觉风格</button>
+        <label class="field-item">
+          <span>抗锯齿风格</span>
+          <select v-model="postprocessingAntiAliasingStyle">
+            <option value="disabled">disabled</option>
+            <option value="balanced">balanced</option>
+            <option value="refined">refined</option>
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingAntiAliasingStyle">应用抗锯齿风格</button>
+        <label class="field-item">
+          <span>分辨率策略</span>
+          <select v-model="postprocessingResolutionStrategy">
+            <option value="manual">manual</option>
+            <option value="auto-performance">auto-performance</option>
+            <option value="auto-balanced">auto-balanced</option>
+            <option value="auto-quality">auto-quality</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingResolutionStrategy">应用分辨率策略</button>
+        <label class="field-item"><span>内部渲染缩放</span><input v-model.number="postprocessingResolutionScale" type="number" min="0.5" max="1.5" step="0.05" /></label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingResolutionScale">应用渲染缩放</button>
+        <label class="field-item">
+          <span>Tone Mapping</span>
+          <select v-model="postprocessingToneMapping">
+            <option value="none">none</option>
+            <option value="linear">linear</option>
+            <option value="aces">aces</option>
+          </select>
+        </label>
+        <label class="field-item">
+          <span>输出色彩空间</span>
+          <select v-model="postprocessingOutputColorSpace">
+            <option value="srgb">srgb</option>
+            <option value="linear-srgb">linear-srgb</option>
+          </select>
+        </label>
+        <label class="field-item"><span>曝光</span><input v-model.number="postprocessingToneMappingExposure" type="number" min="0" max="5" step="0.05" /></label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingOutputSettings">应用输出参数</button>
         <label class="checkbox-item"><input v-model="outlineEnabled" type="checkbox" @change="onOutlineEnabledToggle" /><span>启用轮廓高亮</span></label>
         <label class="checkbox-item"><input v-model="bloomEnabled" type="checkbox" @change="onBloomEnabledToggle" /><span>启用 Bloom</span></label>
         <label class="checkbox-item"><input v-model="fxaaEnabled" type="checkbox" @change="onFxaaEnabledToggle" /><span>启用 FXAA</span></label>
@@ -1102,7 +1707,20 @@ const resolveErrorMessage = (error: unknown): string => {
         <button class="action-button" type="button" @click="applySelectionHighlight">高亮当前选中</button>
         <label class="checkbox-item"><input v-model="selectionWireframe" type="checkbox" @change="onSelectionWireframeToggle" /><span>当前选中线框</span></label>
         <button class="secondary-button" type="button" @click="clearMaterialOverrides">清空材质覆盖</button>
-        <button class="action-button" type="button" @click="applySelectionTexture">给当前选中应用纹理</button>
+        <button class="action-button" type="button" @click="applySelectionColorTexture">给当前选中应用颜色贴图</button>
+        <button class="secondary-button" type="button" @click="applySelectionNormalTexture">给当前选中应用法线贴图</button>
+        <button class="secondary-button" type="button" @click="applySelectionRoughnessTexture">给当前选中应用粗糙度贴图</button>
+        <button class="secondary-button" type="button" @click="applySelectionMetalnessTexture">给当前选中应用金属度贴图</button>
+        <label class="field-item">
+          <span>纹理清理通道</span>
+          <select v-model="textureClearChannel">
+            <option value="color-map">color-map</option>
+            <option value="normal-map">normal-map</option>
+            <option value="roughness-map">roughness-map</option>
+            <option value="metalness-map">metalness-map</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="clearSelectionTextureChannel">清空当前选中纹理通道</button>
         <button class="secondary-button" type="button" @click="clearTextureOverrides">清空纹理覆盖</button>
         <button class="action-button" type="button" @click="liftSelection">抬起当前选中</button>
         <button class="action-button" type="button" @click="enlargeSelection">放大当前选中</button>
@@ -1149,13 +1767,26 @@ const resolveErrorMessage = (error: unknown): string => {
         <label class="field-item"><span>动画 Transition</span><input v-model.number="animationTransition" type="number" min="0" max="3" step="0.05" /></label>
         <label class="checkbox-item"><input v-model="animationClampWhenFinished" type="checkbox" /><span>结束后保持末帧</span></label>
         <label class="field-item">
+          <span>序列模式</span>
+          <select v-model="animationSequenceMode">
+            <option value="once">once</option>
+            <option value="repeat-sequence">repeat-sequence</option>
+          </select>
+        </label>
+        <label class="field-item">
+          <span>序列轮数</span>
+          <input v-model.number="animationSequenceIterationCount" type="number" min="0" max="20" step="1" />
+        </label>
+        <label class="field-item">
           <span>随机过渡策略</span>
           <select v-model="animationRandomMode">
             <option value="avoid-current">avoid-current</option>
             <option value="allow-current">allow-current</option>
+            <option value="idle-only">idle-only</option>
           </select>
         </label>
         <button class="action-button" type="button" @click="playSelectionAnimation">播放当前选中动画</button>
+        <button class="secondary-button" type="button" @click="playSelectionAnimationSequence">按当前列表播放动画序列</button>
         <button class="secondary-button" type="button" @click="transitionToPreviousSelectionAnimation">过渡到上一个动画</button>
         <button class="secondary-button" type="button" @click="transitionToNextSelectionAnimation">过渡到下一个动画</button>
         <button class="secondary-button" type="button" @click="transitionToRandomSelectionAnimation">随机过渡到其他动画</button>

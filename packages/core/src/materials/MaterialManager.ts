@@ -7,6 +7,7 @@ import {
 } from 'three'
 import { ObjectManager } from '../scene/ObjectManager'
 import type { MaterialOverrideSnapshot, MaterialState } from './types'
+import type { TextureChannel } from '../textures/types'
 
 export type MaterialOverrideScope =
   | 'manual'
@@ -26,7 +27,10 @@ interface MaterialOverrideEntry {
 
 interface MaterialOverrideLayer {
   color: string | null
-  texture: Texture | null
+  colorMap: Texture | null
+  normalMap: Texture | null
+  roughnessMap: Texture | null
+  metalnessMap: Texture | null
   wireframe: boolean | null
 }
 
@@ -39,7 +43,10 @@ interface MaterialOverrideRecord {
 
 interface ResolvedMaterialOverrideState {
   color: string | null
-  texture: Texture | null
+  colorMap: Texture | null
+  normalMap: Texture | null
+  roughnessMap: Texture | null
+  metalnessMap: Texture | null
   wireframe: boolean | null
 }
 
@@ -101,6 +108,7 @@ export class MaterialManager {
   public applyScopedTextureByName(
     scope: MaterialOverrideScope,
     name: string,
+    channel: TextureChannel,
     texture: Texture
   ): boolean {
     const object = this.objectManager.findByName(name)
@@ -109,14 +117,13 @@ export class MaterialManager {
       return false
     }
 
-    return this.applyScopedState(scope, object, {
-      texture,
-    })
+    return this.applyScopedTextureState(scope, object, channel, texture)
   }
 
   public applyScopedTextureById(
     scope: MaterialOverrideScope,
     objectId: string,
+    channel: TextureChannel,
     texture: Texture
   ): boolean {
     const object = this.objectManager.findById(objectId)
@@ -125,9 +132,50 @@ export class MaterialManager {
       return false
     }
 
-    return this.applyScopedState(scope, object, {
-      texture,
-    })
+    return this.applyScopedTextureState(scope, object, channel, texture)
+  }
+
+  public clearScopedTextureByName(
+    scope: MaterialOverrideScope,
+    name: string,
+    channel: TextureChannel
+  ): boolean {
+    const object = this.objectManager.findByName(name)
+
+    if (!object) {
+      return false
+    }
+
+    return this.clearScopedTextureById(scope, object.uuid, channel)
+  }
+
+  public clearScopedTextureById(
+    scope: MaterialOverrideScope,
+    objectId: string,
+    channel: TextureChannel
+  ): boolean {
+    const record = this.records.get(objectId)
+    const layer = record?.layers.get(scope)
+
+    if (!record || !layer || this.getTextureChannelValue(layer, channel) === null) {
+      return false
+    }
+
+    const nextLayer = this.setTextureChannelValue(layer, channel, null)
+
+    if (this.isLayerEmpty(nextLayer)) {
+      record.layers.delete(scope)
+    } else {
+      record.layers.set(scope, nextLayer)
+    }
+
+    if (record.layers.size === 0) {
+      this.restoreOriginalMaterials(objectId)
+      return true
+    }
+
+    this.reapplyResolvedMaterials(record)
+    return true
   }
 
   public applyScopedColorByName(
@@ -253,16 +301,15 @@ export class MaterialManager {
       return false
     }
 
-    const existingLayer = record.layers.get(scope) ?? {
-      color: null,
-      texture: null,
-      wireframe: null,
-    }
+    const existingLayer = record.layers.get(scope) ?? this.createEmptyLayer()
 
     record.name = object.name.length > 0 ? object.name : null
     record.layers.set(scope, {
       color: nextState.color ?? existingLayer.color,
-      texture: nextState.texture ?? existingLayer.texture,
+      colorMap: nextState.colorMap ?? existingLayer.colorMap,
+      normalMap: nextState.normalMap ?? existingLayer.normalMap,
+      roughnessMap: nextState.roughnessMap ?? existingLayer.roughnessMap,
+      metalnessMap: nextState.metalnessMap ?? existingLayer.metalnessMap,
       wireframe: nextState.wireframe ?? existingLayer.wireframe,
     })
 
@@ -371,13 +418,19 @@ export class MaterialManager {
 
         return {
           color: layer.color ?? resolvedState.color,
-          texture: layer.texture ?? resolvedState.texture,
+          colorMap: layer.colorMap ?? resolvedState.colorMap,
+          normalMap: layer.normalMap ?? resolvedState.normalMap,
+          roughnessMap: layer.roughnessMap ?? resolvedState.roughnessMap,
+          metalnessMap: layer.metalnessMap ?? resolvedState.metalnessMap,
           wireframe: layer.wireframe ?? resolvedState.wireframe,
         }
       },
       {
         color: null,
-        texture: null,
+        colorMap: null,
+        normalMap: null,
+        roughnessMap: null,
+        metalnessMap: null,
         wireframe: null,
       }
     )
@@ -433,7 +486,22 @@ export class MaterialManager {
     }
 
     if (this.supportsMap(material)) {
-      material.map = state.texture
+      material.map = state.colorMap
+      material.needsUpdate = true
+    }
+
+    if (this.supportsNormalMap(material)) {
+      material.normalMap = state.normalMap
+      material.needsUpdate = true
+    }
+
+    if (this.supportsRoughnessMap(material)) {
+      material.roughnessMap = state.roughnessMap
+      material.needsUpdate = true
+    }
+
+    if (this.supportsMetalnessMap(material)) {
+      material.metalnessMap = state.metalnessMap
       material.needsUpdate = true
     }
 
@@ -460,6 +528,24 @@ export class MaterialManager {
     return 'map' in material && 'needsUpdate' in material
   }
 
+  private supportsNormalMap(
+    material: Material
+  ): material is Material & { normalMap: Texture | null; needsUpdate: boolean } {
+    return 'normalMap' in material && 'needsUpdate' in material
+  }
+
+  private supportsRoughnessMap(
+    material: Material
+  ): material is Material & { roughnessMap: Texture | null; needsUpdate: boolean } {
+    return 'roughnessMap' in material && 'needsUpdate' in material
+  }
+
+  private supportsMetalnessMap(
+    material: Material
+  ): material is Material & { metalnessMap: Texture | null; needsUpdate: boolean } {
+    return 'metalnessMap' in material && 'needsUpdate' in material
+  }
+
   private toManualSnapshot(record: MaterialOverrideRecord): MaterialOverrideSnapshot | null {
     const manualLayer = record.layers.get('manual')
 
@@ -477,5 +563,94 @@ export class MaterialManager {
 
   private normalizeColor(color: ColorRepresentation): string {
     return `#${new Color(color).getHexString()}`
+  }
+
+  private applyScopedTextureState(
+    scope: MaterialOverrideScope,
+    object: Object3D,
+    channel: TextureChannel,
+    texture: Texture
+  ): boolean {
+    const record = this.getOrCreateRecord(object)
+
+    if (!record) {
+      return false
+    }
+
+    const existingLayer = record.layers.get(scope) ?? this.createEmptyLayer()
+    const nextLayer = this.setTextureChannelValue(existingLayer, channel, texture)
+    record.name = object.name.length > 0 ? object.name : null
+    record.layers.set(scope, nextLayer)
+    this.reapplyResolvedMaterials(record)
+    return true
+  }
+
+  private createEmptyLayer(): MaterialOverrideLayer {
+    return {
+      color: null,
+      colorMap: null,
+      normalMap: null,
+      roughnessMap: null,
+      metalnessMap: null,
+      wireframe: null,
+    }
+  }
+
+  private setTextureChannelValue(
+    layer: MaterialOverrideLayer,
+    channel: TextureChannel,
+    texture: Texture | null
+  ): MaterialOverrideLayer {
+    switch (channel) {
+      case 'normal-map':
+        return {
+          ...layer,
+          normalMap: texture,
+        }
+      case 'roughness-map':
+        return {
+          ...layer,
+          roughnessMap: texture,
+        }
+      case 'metalness-map':
+        return {
+          ...layer,
+          metalnessMap: texture,
+        }
+      case 'color-map':
+      default:
+        return {
+          ...layer,
+          colorMap: texture,
+        }
+    }
+  }
+
+  private getTextureChannelValue(
+    layer: MaterialOverrideLayer,
+    channel: TextureChannel
+  ): Texture | null {
+    switch (channel) {
+      case 'normal-map':
+        return layer.normalMap
+      case 'roughness-map':
+        return layer.roughnessMap
+      case 'metalness-map':
+        return layer.metalnessMap
+      case 'color-map':
+      default:
+        return layer.colorMap
+    }
+  }
+
+  private isLayerEmpty(layer: MaterialOverrideLayer): boolean {
+    return (
+      layer.color === null &&
+      layer.colorMap === null &&
+      layer.normalMap === null &&
+      layer.roughnessMap === null &&
+      layer.metalnessMap === null &&
+      layer.wireframe === null
+    )
   }
 }

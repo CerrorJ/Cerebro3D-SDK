@@ -3,6 +3,7 @@ import type {
   AnimationPlaybackOptions,
   AnimationRandomTransitionMode,
   AnimationRandomTransitionOptions,
+  AnimationSequenceOptions,
   AnimationState,
   AnimationTransitionOptions,
 } from '../animation/types'
@@ -33,10 +34,23 @@ import type { EnvironmentState } from '../environment/types'
 import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
-import type { PostProcessingState } from '../postprocessing/types'
+import type {
+  PostProcessingAntiAliasingStyle,
+  PostProcessingBloomStyle,
+  PostProcessingOutlineStyle,
+  PostProcessingOutputColorSpace,
+  PostProcessingOutputStyle,
+  PostProcessingPassOrder,
+  PostProcessingPreset,
+  PostProcessingQualityProfile,
+  PostProcessingResolutionStrategy,
+  PostProcessingState,
+  PostProcessingToneMapping,
+  PostProcessingVisualStyle,
+} from '../postprocessing/types'
 import type { ViewportState } from '../render/types'
 import type { TransformInput } from '../scene/types'
-import type { TextureState } from '../textures/types'
+import type { TextureChannel, TextureState } from '../textures/types'
 import type { TimeState } from '../time/types'
 import type {
   CameraState,
@@ -176,6 +190,26 @@ export class EngineKernel {
     return this.modules.environmentManager.state
   }
 
+  public setBackgroundIntensity(intensity: number): void {
+    this.assertRunning('setBackgroundIntensity')
+    this.modules.environmentManager.setBackgroundIntensity(intensity)
+  }
+
+  public setBackgroundRotationDegrees(rotationDegrees: number): void {
+    this.assertRunning('setBackgroundRotationDegrees')
+    this.modules.environmentManager.setBackgroundRotationDegrees(rotationDegrees)
+  }
+
+  public setEnvironmentIntensity(intensity: number): void {
+    this.assertRunning('setEnvironmentIntensity')
+    this.modules.environmentManager.setEnvironmentIntensity(intensity)
+  }
+
+  public setEnvironmentRotationDegrees(rotationDegrees: number): void {
+    this.assertRunning('setEnvironmentRotationDegrees')
+    this.modules.environmentManager.setEnvironmentRotationDegrees(rotationDegrees)
+  }
+
   public getMaterialState(): Readonly<MaterialState> {
     this.assertRunning('getMaterialState')
     return this.modules.materialManager.state
@@ -209,6 +243,77 @@ export class EngineKernel {
   public setPostProcessingEnabled(enabled: boolean): void {
     this.assertRunning('setPostProcessingEnabled')
     this.modules.postProcessingManager.setEnabled(enabled)
+  }
+
+  public applyPostProcessingPreset(preset: PostProcessingPreset): void {
+    this.assertRunning('applyPostProcessingPreset')
+    this.modules.postProcessingManager.applyPreset(preset)
+  }
+
+  public applyPostProcessingQualityProfile(profile: PostProcessingQualityProfile): void {
+    this.assertRunning('applyPostProcessingQualityProfile')
+    this.modules.postProcessingManager.applyQualityProfile(profile)
+  }
+
+  public setPostProcessingPassOrder(passOrder: PostProcessingPassOrder): void {
+    this.assertRunning('setPostProcessingPassOrder')
+    this.modules.postProcessingManager.setPassOrder(passOrder)
+  }
+
+  public applyPostProcessingBloomStyle(style: PostProcessingBloomStyle): void {
+    this.assertRunning('applyPostProcessingBloomStyle')
+    this.modules.postProcessingManager.applyBloomStyle(style)
+  }
+
+  public applyPostProcessingOutlineStyle(style: PostProcessingOutlineStyle): void {
+    this.assertRunning('applyPostProcessingOutlineStyle')
+    this.modules.postProcessingManager.applyOutlineStyle(style)
+  }
+
+  public applyPostProcessingVisualStyle(style: PostProcessingVisualStyle): void {
+    this.assertRunning('applyPostProcessingVisualStyle')
+    this.modules.postProcessingManager.applyVisualStyle(style)
+  }
+
+  public applyPostProcessingAntiAliasingStyle(
+    style: PostProcessingAntiAliasingStyle
+  ): void {
+    this.assertRunning('applyPostProcessingAntiAliasingStyle')
+    this.modules.postProcessingManager.applyAntiAliasingStyle(style)
+  }
+
+  public applyPostProcessingOutputStyle(style: PostProcessingOutputStyle): void {
+    this.assertRunning('applyPostProcessingOutputStyle')
+    this.modules.postProcessingManager.applyOutputStyle(style)
+  }
+
+  public setPostProcessingResolutionScale(scale: number): void {
+    this.assertRunning('setPostProcessingResolutionScale')
+    this.modules.postProcessingManager.setResolutionScale(scale)
+  }
+
+  public setPostProcessingResolutionStrategy(
+    strategy: PostProcessingResolutionStrategy
+  ): void {
+    this.assertRunning('setPostProcessingResolutionStrategy')
+    this.modules.postProcessingManager.setResolutionStrategy(strategy)
+  }
+
+  public setPostProcessingToneMapping(toneMapping: PostProcessingToneMapping): void {
+    this.assertRunning('setPostProcessingToneMapping')
+    this.modules.postProcessingManager.setToneMapping(toneMapping)
+  }
+
+  public setPostProcessingToneMappingExposure(exposure: number): void {
+    this.assertRunning('setPostProcessingToneMappingExposure')
+    this.modules.postProcessingManager.setToneMappingExposure(exposure)
+  }
+
+  public setPostProcessingOutputColorSpace(
+    outputColorSpace: PostProcessingOutputColorSpace
+  ): void {
+    this.assertRunning('setPostProcessingOutputColorSpace')
+    this.modules.postProcessingManager.setOutputColorSpace(outputColorSpace)
   }
 
   public setOutlineEnabled(enabled: boolean): void {
@@ -383,6 +488,18 @@ export class EngineKernel {
     )
   }
 
+  public playAnimationSequenceByName(
+    name: string,
+    clipNames: string[],
+    options?: AnimationSequenceOptions
+  ): boolean {
+    this.assertRunning('playAnimationSequenceByName')
+    return this.withSceneObjectByName(
+      name,
+      (object) => this.modules.animationManager.playSequence(object, clipNames, options)
+    )
+  }
+
   public playSelectionAnimationClip(
     clipName?: string,
     options?: AnimationPlaybackOptions
@@ -390,6 +507,16 @@ export class EngineKernel {
     this.assertRunning('playSelectionAnimationClip')
     return this.withSelectedSceneObject(
       (object) => this.modules.animationManager.playClip(object, clipName, options)
+    )
+  }
+
+  public playSelectionAnimationSequence(
+    clipNames: string[],
+    options?: AnimationSequenceOptions
+  ): boolean {
+    this.assertRunning('playSelectionAnimationSequence')
+    return this.withSelectedSceneObject(
+      (object) => this.modules.animationManager.playSequence(object, clipNames, options)
     )
   }
 
@@ -633,13 +760,13 @@ export class EngineKernel {
     this.modules.materialManager.clearAll()
   }
 
-  public async applyTextureByName(name: string, url: string): Promise<boolean> {
-    this.assertRunning('applyTextureByName')
+  public async applyColorMapByName(name: string, url: string): Promise<boolean> {
+    this.assertRunning('applyColorMapByName')
     return this.modules.textureManager.applyColorMapByName(name, url)
   }
 
-  public async applyTextureToSelection(url: string): Promise<boolean> {
-    this.assertRunning('applyTextureToSelection')
+  public async applyColorMapToSelection(url: string): Promise<boolean> {
+    this.assertRunning('applyColorMapToSelection')
     const selection = this.modules.selectionManager.current
 
     if (!selection) {
@@ -647,6 +774,70 @@ export class EngineKernel {
     }
 
     return this.modules.textureManager.applyColorMapById(selection.objectId, url)
+  }
+
+  public async applyNormalMapByName(name: string, url: string): Promise<boolean> {
+    this.assertRunning('applyNormalMapByName')
+    return this.modules.textureManager.applyNormalMapByName(name, url)
+  }
+
+  public async applyNormalMapToSelection(url: string): Promise<boolean> {
+    this.assertRunning('applyNormalMapToSelection')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.textureManager.applyNormalMapById(selection.objectId, url)
+  }
+
+  public async applyRoughnessMapByName(name: string, url: string): Promise<boolean> {
+    this.assertRunning('applyRoughnessMapByName')
+    return this.modules.textureManager.applyRoughnessMapByName(name, url)
+  }
+
+  public async applyRoughnessMapToSelection(url: string): Promise<boolean> {
+    this.assertRunning('applyRoughnessMapToSelection')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.textureManager.applyRoughnessMapById(selection.objectId, url)
+  }
+
+  public async applyMetalnessMapByName(name: string, url: string): Promise<boolean> {
+    this.assertRunning('applyMetalnessMapByName')
+    return this.modules.textureManager.applyMetalnessMapByName(name, url)
+  }
+
+  public async applyMetalnessMapToSelection(url: string): Promise<boolean> {
+    this.assertRunning('applyMetalnessMapToSelection')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.textureManager.applyMetalnessMapById(selection.objectId, url)
+  }
+
+  public clearTextureChannelByName(name: string, channel: TextureChannel): boolean {
+    this.assertRunning('clearTextureChannelByName')
+    return this.modules.textureManager.clearChannelByName(name, channel)
+  }
+
+  public clearSelectionTextureChannel(channel: TextureChannel): boolean {
+    this.assertRunning('clearSelectionTextureChannel')
+    const selection = this.modules.selectionManager.current
+
+    if (!selection) {
+      return false
+    }
+
+    return this.modules.textureManager.clearChannelById(selection.objectId, channel)
   }
 
   public clearTextureByName(name: string): boolean {
@@ -1151,10 +1342,16 @@ export class EngineKernel {
 
     const activeClipName = this.getPreferredActiveClipName(object)
     const randomMode = this.resolveRandomTransitionMode(options)
-    const candidateClips =
+    const idleCandidateClips =
+      randomMode === 'idle-only'
+        ? clips.filter((clip) => clip.playing !== true && clip.paused !== true)
+        : []
+    const nonCurrentCandidateClips =
       clips.length > 1 && activeClipName && randomMode !== 'allow-current'
         ? clips.filter((clip) => clip.name !== activeClipName)
         : clips
+    const candidateClips =
+      idleCandidateClips.length > 0 ? idleCandidateClips : nonCurrentCandidateClips
 
     const resolvedCandidates = candidateClips.length > 0 ? candidateClips : clips
     const sampledRandomValue = Math.random()

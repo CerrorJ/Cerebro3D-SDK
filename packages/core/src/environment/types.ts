@@ -6,6 +6,10 @@ export interface EnvironmentState {
   backgroundColor: string | null
   backgroundMapUrl: string | null
   environmentMapUrl: string | null
+  backgroundIntensity: number
+  environmentIntensity: number
+  backgroundRotationDegrees: number
+  environmentRotationDegrees: number
   usesPmrem: boolean
   cachedEnvironmentCount: number
 }

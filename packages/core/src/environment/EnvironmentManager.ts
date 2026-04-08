@@ -33,6 +33,10 @@ export class EnvironmentManager {
   private backgroundColor: string | null = null
   private backgroundMapUrl: string | null = null
   private environmentMapUrl: string | null = null
+  private backgroundIntensity = 1
+  private environmentIntensity = 1
+  private backgroundRotationDegrees = 0
+  private environmentRotationDegrees = 0
   private usesPmrem = false
   private pmremGenerator: PMREMGeneratorLike | null = null
 
@@ -54,6 +58,7 @@ export class EnvironmentManager {
   public init(): void {
     this.pmremGenerator = this.createPmremGenerator(this.rendererManager.instance)
     this.pmremGenerator.compileEquirectangularShader()
+    this.syncSceneEnvironmentTuning()
     this.setBackgroundColor(this.context.configManager.renderer.clearColor)
   }
 
@@ -89,6 +94,7 @@ export class EnvironmentManager {
     this.sceneManager.sceneGraph.background = resource.backgroundTexture
     this.backgroundMapUrl = url
     this.backgroundColor = null
+    this.syncSceneBackgroundTuning()
 
     if (previousBackgroundMapUrl && previousBackgroundMapUrl !== url) {
       this.assetCacheManager.release('environment', previousBackgroundMapUrl)
@@ -106,6 +112,7 @@ export class EnvironmentManager {
     this.sceneManager.sceneGraph.environment = resource.environmentTexture
     this.environmentMapUrl = url
     this.usesPmrem = resource.usesPmrem
+    this.syncSceneEnvironmentTuning()
 
     if (previousEnvironmentMapUrl && previousEnvironmentMapUrl !== url) {
       this.assetCacheManager.release('environment', previousEnvironmentMapUrl)
@@ -118,11 +125,35 @@ export class EnvironmentManager {
     this.usesPmrem = false
   }
 
+  public setBackgroundIntensity(intensity: number): void {
+    this.backgroundIntensity = clampIntensity(intensity)
+    this.syncSceneBackgroundTuning()
+  }
+
+  public setEnvironmentIntensity(intensity: number): void {
+    this.environmentIntensity = clampIntensity(intensity)
+    this.syncSceneEnvironmentTuning()
+  }
+
+  public setBackgroundRotationDegrees(rotationDegrees: number): void {
+    this.backgroundRotationDegrees = sanitizeDegrees(rotationDegrees)
+    this.syncSceneBackgroundTuning()
+  }
+
+  public setEnvironmentRotationDegrees(rotationDegrees: number): void {
+    this.environmentRotationDegrees = sanitizeDegrees(rotationDegrees)
+    this.syncSceneEnvironmentTuning()
+  }
+
   public get state(): Readonly<EnvironmentState> {
     return {
       backgroundColor: this.backgroundColor,
       backgroundMapUrl: this.backgroundMapUrl,
       environmentMapUrl: this.environmentMapUrl,
+      backgroundIntensity: this.backgroundIntensity,
+      environmentIntensity: this.environmentIntensity,
+      backgroundRotationDegrees: this.backgroundRotationDegrees,
+      environmentRotationDegrees: this.environmentRotationDegrees,
       usesPmrem: this.usesPmrem,
       cachedEnvironmentCount: this.assetCacheManager.getState().environmentEntryCount,
     }
@@ -250,6 +281,21 @@ export class EnvironmentManager {
     this.assetCacheManager.release('environment', this.environmentMapUrl)
     this.environmentMapUrl = null
   }
+
+  private syncSceneBackgroundTuning(): void {
+    const sceneGraph = this.sceneManager.sceneGraph as SceneEnvironmentControls
+
+    sceneGraph.backgroundIntensity = this.backgroundIntensity
+    sceneGraph.backgroundRotation?.set(0, degreesToRadians(this.backgroundRotationDegrees), 0)
+  }
+
+  private syncSceneEnvironmentTuning(): void {
+    const sceneGraph = this.sceneManager.sceneGraph as SceneEnvironmentControls
+
+    sceneGraph.environmentIntensity = this.environmentIntensity
+    sceneGraph.environmentRotation?.set(0, degreesToRadians(this.environmentRotationDegrees), 0)
+    this.syncSceneBackgroundTuning()
+  }
 }
 
 interface EnvironmentTextureLoader {
@@ -277,6 +323,37 @@ interface LoadedEnvironmentResource {
   usesPmrem: boolean
 }
 
+interface SceneEnvironmentControls {
+  backgroundIntensity?: number
+  environmentIntensity?: number
+  backgroundRotation?: {
+    set(x: number, y: number, z: number): void
+  }
+  environmentRotation?: {
+    set(x: number, y: number, z: number): void
+  }
+}
+
 function isHDRTextureUrl(url: string): boolean {
   return /\.hdr(?:$|\?)/i.test(url)
+}
+
+function clampIntensity(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 1
+  }
+
+  return Math.min(5, Math.max(0, value))
+}
+
+function sanitizeDegrees(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0
+  }
+
+  return value
+}
+
+function degreesToRadians(value: number): number {
+  return (value * Math.PI) / 180
 }

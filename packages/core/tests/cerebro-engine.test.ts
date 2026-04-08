@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
   AnimationPlaybackOptions,
   AnimationRandomTransitionOptions,
+  AnimationSequenceOptions,
   AnimationTransitionOptions,
 } from '../src/animation/types'
 import { CerebroEngine } from '../src/core/CerebroEngine'
@@ -25,8 +26,12 @@ interface EngineKernelStub {
   getEnvironmentState: ReturnType<typeof vi.fn>
   setBackgroundColor: ReturnType<typeof vi.fn>
   setBackgroundMapFromURL: ReturnType<typeof vi.fn>
+  setBackgroundIntensity: ReturnType<typeof vi.fn>
+  setBackgroundRotationDegrees: ReturnType<typeof vi.fn>
   clearBackground: ReturnType<typeof vi.fn>
   setEnvironmentMapFromURL: ReturnType<typeof vi.fn>
+  setEnvironmentIntensity: ReturnType<typeof vi.fn>
+  setEnvironmentRotationDegrees: ReturnType<typeof vi.fn>
   clearEnvironment: ReturnType<typeof vi.fn>
   getSelectionState: ReturnType<typeof vi.fn>
   clearSelection: ReturnType<typeof vi.fn>
@@ -52,8 +57,16 @@ interface EngineKernelStub {
   setSelectionHighlightColor: ReturnType<typeof vi.fn>
   clearHighlights: ReturnType<typeof vi.fn>
   getTextureState: ReturnType<typeof vi.fn>
-  applyTextureByName: ReturnType<typeof vi.fn>
-  applyTextureToSelection: ReturnType<typeof vi.fn>
+  applyColorMapByName: ReturnType<typeof vi.fn>
+  applyColorMapToSelection: ReturnType<typeof vi.fn>
+  applyNormalMapByName: ReturnType<typeof vi.fn>
+  applyNormalMapToSelection: ReturnType<typeof vi.fn>
+  applyRoughnessMapByName: ReturnType<typeof vi.fn>
+  applyRoughnessMapToSelection: ReturnType<typeof vi.fn>
+  applyMetalnessMapByName: ReturnType<typeof vi.fn>
+  applyMetalnessMapToSelection: ReturnType<typeof vi.fn>
+  clearTextureChannelByName: ReturnType<typeof vi.fn>
+  clearSelectionTextureChannel: ReturnType<typeof vi.fn>
   clearTextureByName: ReturnType<typeof vi.fn>
   clearSelectionTexture: ReturnType<typeof vi.fn>
   clearAllTextureOverrides: ReturnType<typeof vi.fn>
@@ -85,6 +98,19 @@ interface EngineKernelStub {
   clearAllShadows: ReturnType<typeof vi.fn>
   getPostProcessingState: ReturnType<typeof vi.fn>
   setPostProcessingEnabled: ReturnType<typeof vi.fn>
+  applyPostProcessingPreset: ReturnType<typeof vi.fn>
+  applyPostProcessingQualityProfile: ReturnType<typeof vi.fn>
+  setPostProcessingPassOrder: ReturnType<typeof vi.fn>
+  applyPostProcessingBloomStyle: ReturnType<typeof vi.fn>
+  applyPostProcessingOutlineStyle: ReturnType<typeof vi.fn>
+  applyPostProcessingVisualStyle: ReturnType<typeof vi.fn>
+  applyPostProcessingAntiAliasingStyle: ReturnType<typeof vi.fn>
+  applyPostProcessingOutputStyle: ReturnType<typeof vi.fn>
+  setPostProcessingResolutionStrategy: ReturnType<typeof vi.fn>
+  setPostProcessingResolutionScale: ReturnType<typeof vi.fn>
+  setPostProcessingToneMapping: ReturnType<typeof vi.fn>
+  setPostProcessingToneMappingExposure: ReturnType<typeof vi.fn>
+  setPostProcessingOutputColorSpace: ReturnType<typeof vi.fn>
   setOutlineEnabled: ReturnType<typeof vi.fn>
   setBloomEnabled: ReturnType<typeof vi.fn>
   setFxaaEnabled: ReturnType<typeof vi.fn>
@@ -100,9 +126,11 @@ interface EngineKernelStub {
   listAnimationClipsByName: ReturnType<typeof vi.fn>
   listSelectionAnimationClips: ReturnType<typeof vi.fn>
   playAnimationClipByName: ReturnType<typeof vi.fn>
+  playAnimationSequenceByName: ReturnType<typeof vi.fn>
   transitionAnimationClipByName: ReturnType<typeof vi.fn>
   transitionToRandomAnimationClipByName: ReturnType<typeof vi.fn>
   playSelectionAnimationClip: ReturnType<typeof vi.fn>
+  playSelectionAnimationSequence: ReturnType<typeof vi.fn>
   transitionSelectionAnimationClip: ReturnType<typeof vi.fn>
   transitionToNextSelectionAnimationClip: ReturnType<typeof vi.fn>
   transitionToPreviousSelectionAnimationClip: ReturnType<typeof vi.fn>
@@ -202,13 +230,21 @@ function createKernelStub(): EngineKernelStub {
       backgroundColor: '#1a1a1a',
       backgroundMapUrl: null,
       environmentMapUrl: null,
+      backgroundIntensity: 1,
+      environmentIntensity: 1,
+      backgroundRotationDegrees: 0,
+      environmentRotationDegrees: 0,
       usesPmrem: false,
       cachedEnvironmentCount: 0,
     })),
     setBackgroundColor: vi.fn(),
     setBackgroundMapFromURL: vi.fn(async () => undefined),
+    setBackgroundIntensity: vi.fn(),
+    setBackgroundRotationDegrees: vi.fn(),
     clearBackground: vi.fn(),
     setEnvironmentMapFromURL: vi.fn(async () => undefined),
+    setEnvironmentIntensity: vi.fn(),
+    setEnvironmentRotationDegrees: vi.fn(),
     clearEnvironment: vi.fn(),
     getSelectionState: vi.fn(() => ({
       objectId: 'mesh-1',
@@ -272,12 +308,23 @@ function createKernelStub(): EngineKernelStub {
         {
           objectId: 'mesh-1',
           name: 'robot',
-          url: 'data:image/svg+xml;base64,test',
+          colorMapUrl: 'data:image/svg+xml;base64,test',
+          normalMapUrl: null,
+          roughnessMapUrl: null,
+          metalnessMapUrl: null,
         },
       ],
     })),
-    applyTextureByName: vi.fn(async () => true),
-    applyTextureToSelection: vi.fn(async () => true),
+    applyColorMapByName: vi.fn(async () => true),
+    applyColorMapToSelection: vi.fn(async () => true),
+    applyNormalMapByName: vi.fn(async () => true),
+    applyNormalMapToSelection: vi.fn(async () => true),
+    applyRoughnessMapByName: vi.fn(async () => true),
+    applyRoughnessMapToSelection: vi.fn(async () => true),
+    applyMetalnessMapByName: vi.fn(async () => true),
+    applyMetalnessMapToSelection: vi.fn(async () => true),
+    clearTextureChannelByName: vi.fn(() => true),
+    clearSelectionTextureChannel: vi.fn(() => true),
     clearTextureByName: vi.fn(() => true),
     clearSelectionTexture: vi.fn(() => true),
     clearAllTextureOverrides: vi.fn(),
@@ -326,6 +373,20 @@ function createKernelStub(): EngineKernelStub {
     clearAllShadows: vi.fn(),
     getPostProcessingState: vi.fn(() => ({
       enabled: false,
+      preset: null,
+      visualStyle: null,
+      qualityProfile: null,
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'manual',
+      resolutionScale: 1,
+      effectiveResolutionScale: 1,
+      bloomStyle: null,
+      outlineStyle: null,
+      outputStyle: null,
+      antiAliasingStyle: null,
+      toneMapping: 'none',
+      toneMappingExposure: 1,
+      outputColorSpace: 'srgb',
       outlineEnabled: false,
       bloomEnabled: false,
       fxaaEnabled: false,
@@ -334,6 +395,19 @@ function createKernelStub(): EngineKernelStub {
       bloomThreshold: 0.85,
     })),
     setPostProcessingEnabled: vi.fn(),
+    applyPostProcessingPreset: vi.fn(),
+    applyPostProcessingQualityProfile: vi.fn(),
+    setPostProcessingPassOrder: vi.fn(),
+    applyPostProcessingBloomStyle: vi.fn(),
+    applyPostProcessingOutlineStyle: vi.fn(),
+    applyPostProcessingVisualStyle: vi.fn(),
+    applyPostProcessingAntiAliasingStyle: vi.fn(),
+    applyPostProcessingOutputStyle: vi.fn(),
+    setPostProcessingResolutionStrategy: vi.fn(),
+    setPostProcessingResolutionScale: vi.fn(),
+    setPostProcessingToneMapping: vi.fn(),
+    setPostProcessingToneMappingExposure: vi.fn(),
+    setPostProcessingOutputColorSpace: vi.fn(),
     setOutlineEnabled: vi.fn(),
     setBloomEnabled: vi.fn(),
     setFxaaEnabled: vi.fn(),
@@ -358,6 +432,7 @@ function createKernelStub(): EngineKernelStub {
       pausedObjectCount: 0,
       activeActionCount: 1,
       transitionCount: 1,
+      sequenceCount: 1,
       activeClips: [
         {
           objectId: 'mesh-1',
@@ -382,6 +457,19 @@ function createKernelStub(): EngineKernelStub {
           progress: 0.5,
         },
       ],
+      activeSequences: [
+        {
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          clipNames: ['Idle', 'Run'],
+          currentStepIndex: 0,
+          currentClipName: 'Idle',
+          sequenceIteration: 1,
+          iterationCount: null,
+          mode: 'repeat-sequence',
+          clampWhenFinished: false,
+        },
+      ],
     })),
     listAnimationClipsByName: vi.fn(() => [
       {
@@ -400,9 +488,11 @@ function createKernelStub(): EngineKernelStub {
       },
     ]),
     playAnimationClipByName: vi.fn(() => true),
+    playAnimationSequenceByName: vi.fn(() => true),
     transitionAnimationClipByName: vi.fn(() => true),
     transitionToRandomAnimationClipByName: vi.fn(() => true),
     playSelectionAnimationClip: vi.fn(() => true),
+    playSelectionAnimationSequence: vi.fn(() => true),
     transitionSelectionAnimationClip: vi.fn(() => true),
     transitionToNextSelectionAnimationClip: vi.fn(() => true),
     transitionToPreviousSelectionAnimationClip: vi.fn(() => true),
@@ -455,8 +545,12 @@ describe('CerebroEngine facade', () => {
     expect(engine.environment.state).toMatchObject({ backgroundColor: '#1a1a1a' })
     engine.environment.setBackgroundColor('#224466')
     await engine.environment.setBackgroundMapFromURL('/env/studio.hdr')
+    engine.environment.setBackgroundIntensity(1.8)
+    engine.environment.setBackgroundRotationDegrees(30)
     engine.environment.clearBackground()
     await engine.environment.setEnvironmentMapFromURL('/env/studio.hdr')
+    engine.environment.setEnvironmentIntensity(2.2)
+    engine.environment.setEnvironmentRotationDegrees(-45)
     engine.environment.clearEnvironment()
     expect(engine.selection.current).toMatchObject({ objectId: 'mesh-1' })
     engine.selection.clear()
@@ -489,6 +583,24 @@ describe('CerebroEngine facade', () => {
       .resolves.toBe(true)
     await expect(engine.textures.applyColorMapToSelection('data:image/svg+xml;base64,test'))
       .resolves.toBe(true)
+    await expect(engine.textures.applyNormalMapByName('robot', 'data:image/svg+xml;base64,normal'))
+      .resolves.toBe(true)
+    await expect(engine.textures.applyNormalMapToSelection('data:image/svg+xml;base64,normal'))
+      .resolves.toBe(true)
+    await expect(
+      engine.textures.applyRoughnessMapByName('robot', 'data:image/svg+xml;base64,roughness')
+    ).resolves.toBe(true)
+    await expect(
+      engine.textures.applyRoughnessMapToSelection('data:image/svg+xml;base64,roughness')
+    ).resolves.toBe(true)
+    await expect(
+      engine.textures.applyMetalnessMapByName('robot', 'data:image/svg+xml;base64,metalness')
+    ).resolves.toBe(true)
+    await expect(
+      engine.textures.applyMetalnessMapToSelection('data:image/svg+xml;base64,metalness')
+    ).resolves.toBe(true)
+    expect(engine.textures.clearChannelByName('robot', 'normal-map')).toBe(true)
+    expect(engine.textures.clearSelectionChannel('roughness-map')).toBe(true)
     expect(engine.textures.clearByName('robot')).toBe(true)
     expect(engine.textures.clearSelection()).toBe(true)
     engine.textures.clearAll()
@@ -525,6 +637,19 @@ describe('CerebroEngine facade', () => {
     engine.shadow.clearAll()
     expect(engine.postprocessing.state.bloomStrength).toBeCloseTo(0.8)
     engine.postprocessing.setEnabled(true)
+    engine.postprocessing.applyPreset('cinematic')
+    engine.postprocessing.applyQualityProfile('performance')
+    engine.postprocessing.setPassOrder('bloom-before-outline')
+    engine.postprocessing.applyBloomStyle('subtle')
+    engine.postprocessing.applyOutlineStyle('soft')
+    engine.postprocessing.applyVisualStyle('balanced')
+    engine.postprocessing.applyAntiAliasingStyle('balanced')
+    engine.postprocessing.applyOutputStyle('vivid')
+    engine.postprocessing.setResolutionStrategy('auto-quality')
+    engine.postprocessing.setResolutionScale(0.85)
+    engine.postprocessing.setToneMapping('aces')
+    engine.postprocessing.setToneMappingExposure(1.6)
+    engine.postprocessing.setOutputColorSpace('linear-srgb')
     engine.postprocessing.setOutlineEnabled(true)
     engine.postprocessing.setBloomEnabled(true)
     engine.postprocessing.setFxaaEnabled(true)
@@ -542,6 +667,13 @@ describe('CerebroEngine facade', () => {
       clampWhenFinished: true,
       startAtSeconds: 0.2,
       fadeInSeconds: 0.1,
+    }
+    const animationSequenceOptions: AnimationSequenceOptions = {
+      mode: 'repeat-sequence',
+      speed: 1.2,
+      fadeInSeconds: 0.05,
+      transitionSeconds: 0.15,
+      clampWhenFinished: false,
     }
     const animationTransitionOptions: AnimationTransitionOptions = {
       transitionSeconds: 0.3,
@@ -567,13 +699,19 @@ describe('CerebroEngine facade', () => {
       },
     ])
     expect(engine.animation.playClipByName('robot', 'Idle', animationOptions)).toBe(true)
+    expect(
+      engine.animation.playSequenceByName('robot', ['Idle', 'Run'], animationSequenceOptions)
+    ).toBe(true)
     expect(engine.animation.playSelectionClip(undefined, animationOptions)).toBe(true)
+    expect(
+      engine.animation.playSelectionSequence(['Idle', 'Run'], animationSequenceOptions)
+    ).toBe(true)
     expect(
       engine.animation.transitionClipByName('robot', 'Idle', animationTransitionOptions)
     ).toBe(true)
     const animationRandomTransitionOptions: AnimationRandomTransitionOptions = {
       ...animationTransitionOptions,
-      mode: 'allow-current',
+      mode: 'idle-only',
     }
     expect(
       engine.animation.transitionToRandomClipByName('robot', animationRandomTransitionOptions)
@@ -610,8 +748,12 @@ describe('CerebroEngine facade', () => {
     expect(kernel.setAxesVisible).toHaveBeenCalledWith(false)
     expect(kernel.setBackgroundColor).toHaveBeenCalledWith('#224466')
     expect(kernel.setBackgroundMapFromURL).toHaveBeenCalledWith('/env/studio.hdr')
+    expect(kernel.setBackgroundIntensity).toHaveBeenCalledWith(1.8)
+    expect(kernel.setBackgroundRotationDegrees).toHaveBeenCalledWith(30)
     expect(kernel.clearBackground).toHaveBeenCalled()
     expect(kernel.setEnvironmentMapFromURL).toHaveBeenCalledWith('/env/studio.hdr')
+    expect(kernel.setEnvironmentIntensity).toHaveBeenCalledWith(2.2)
+    expect(kernel.setEnvironmentRotationDegrees).toHaveBeenCalledWith(-45)
     expect(kernel.clearEnvironment).toHaveBeenCalled()
     expect(kernel.clearSelection).toHaveBeenCalled()
     expect(kernel.setGizmoEnabled).toHaveBeenCalledWith(false)
@@ -632,13 +774,36 @@ describe('CerebroEngine facade', () => {
     expect(kernel.setHoverHighlightColor).toHaveBeenCalledWith('#66ccff')
     expect(kernel.setSelectionHighlightColor).toHaveBeenCalledWith('#ffaa22')
     expect(kernel.clearHighlights).toHaveBeenCalled()
-    expect(kernel.applyTextureByName).toHaveBeenCalledWith(
+    expect(kernel.applyColorMapByName).toHaveBeenCalledWith(
       'robot',
       'data:image/svg+xml;base64,test'
     )
-    expect(kernel.applyTextureToSelection).toHaveBeenCalledWith(
+    expect(kernel.applyColorMapToSelection).toHaveBeenCalledWith(
       'data:image/svg+xml;base64,test'
     )
+    expect(kernel.applyNormalMapByName).toHaveBeenCalledWith(
+      'robot',
+      'data:image/svg+xml;base64,normal'
+    )
+    expect(kernel.applyNormalMapToSelection).toHaveBeenCalledWith(
+      'data:image/svg+xml;base64,normal'
+    )
+    expect(kernel.applyRoughnessMapByName).toHaveBeenCalledWith(
+      'robot',
+      'data:image/svg+xml;base64,roughness'
+    )
+    expect(kernel.applyRoughnessMapToSelection).toHaveBeenCalledWith(
+      'data:image/svg+xml;base64,roughness'
+    )
+    expect(kernel.applyMetalnessMapByName).toHaveBeenCalledWith(
+      'robot',
+      'data:image/svg+xml;base64,metalness'
+    )
+    expect(kernel.applyMetalnessMapToSelection).toHaveBeenCalledWith(
+      'data:image/svg+xml;base64,metalness'
+    )
+    expect(kernel.clearTextureChannelByName).toHaveBeenCalledWith('robot', 'normal-map')
+    expect(kernel.clearSelectionTextureChannel).toHaveBeenCalledWith('roughness-map')
     expect(kernel.clearTextureByName).toHaveBeenCalledWith('robot')
     expect(kernel.clearSelectionTexture).toHaveBeenCalled()
     expect(kernel.clearAllTextureOverrides).toHaveBeenCalled()
@@ -668,6 +833,19 @@ describe('CerebroEngine facade', () => {
     expect(kernel.clearSelectionShadow).toHaveBeenCalled()
     expect(kernel.clearAllShadows).toHaveBeenCalled()
     expect(kernel.setPostProcessingEnabled).toHaveBeenCalledWith(true)
+    expect(kernel.applyPostProcessingPreset).toHaveBeenCalledWith('cinematic')
+    expect(kernel.applyPostProcessingQualityProfile).toHaveBeenCalledWith('performance')
+    expect(kernel.setPostProcessingPassOrder).toHaveBeenCalledWith('bloom-before-outline')
+    expect(kernel.applyPostProcessingBloomStyle).toHaveBeenCalledWith('subtle')
+    expect(kernel.applyPostProcessingOutlineStyle).toHaveBeenCalledWith('soft')
+    expect(kernel.applyPostProcessingVisualStyle).toHaveBeenCalledWith('balanced')
+    expect(kernel.applyPostProcessingAntiAliasingStyle).toHaveBeenCalledWith('balanced')
+    expect(kernel.applyPostProcessingOutputStyle).toHaveBeenCalledWith('vivid')
+    expect(kernel.setPostProcessingResolutionStrategy).toHaveBeenCalledWith('auto-quality')
+    expect(kernel.setPostProcessingResolutionScale).toHaveBeenCalledWith(0.85)
+    expect(kernel.setPostProcessingToneMapping).toHaveBeenCalledWith('aces')
+    expect(kernel.setPostProcessingToneMappingExposure).toHaveBeenCalledWith(1.6)
+    expect(kernel.setPostProcessingOutputColorSpace).toHaveBeenCalledWith('linear-srgb')
     expect(kernel.setOutlineEnabled).toHaveBeenCalledWith(true)
     expect(kernel.setBloomEnabled).toHaveBeenCalledWith(true)
     expect(kernel.setFxaaEnabled).toHaveBeenCalledWith(true)
@@ -685,7 +863,16 @@ describe('CerebroEngine facade', () => {
       'Idle',
       animationOptions
     )
+    expect(kernel.playAnimationSequenceByName).toHaveBeenCalledWith(
+      'robot',
+      ['Idle', 'Run'],
+      animationSequenceOptions
+    )
     expect(kernel.playSelectionAnimationClip).toHaveBeenCalledWith(undefined, animationOptions)
+    expect(kernel.playSelectionAnimationSequence).toHaveBeenCalledWith(
+      ['Idle', 'Run'],
+      animationSequenceOptions
+    )
     expect(kernel.transitionAnimationClipByName).toHaveBeenCalledWith(
       'robot',
       'Idle',

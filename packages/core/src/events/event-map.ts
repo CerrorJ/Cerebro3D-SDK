@@ -1,6 +1,7 @@
 import type { Box3, Vector3 } from 'three'
 import type {
   AnimationEventPayload,
+  AnimationSequenceEventPayload,
   AnimationTransitionEventPayload,
 } from '../animation/types'
 import type { DiagnosticContext, LogLevel } from '../diagnostics/types'
@@ -76,5 +77,8 @@ export interface EngineEventMap {
   animationResumed: [payload: AnimationEventPayload]
   animationStopped: [payload: AnimationEventPayload]
   animationFinished: [payload: AnimationEventPayload]
+  animationSequenceStarted: [payload: AnimationSequenceEventPayload]
+  animationSequenceStepChanged: [payload: AnimationSequenceEventPayload]
+  animationSequenceCompleted: [payload: AnimationSequenceEventPayload]
   diagnostic: [payload: DiagnosticEventPayload]
 }

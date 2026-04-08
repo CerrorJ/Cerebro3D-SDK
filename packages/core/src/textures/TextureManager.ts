@@ -12,7 +12,7 @@ import {
 import { TEXTURE_ERROR_CODES } from '../diagnostics/error-codes'
 import type { MaterialManager } from '../materials/MaterialManager'
 import { ObjectManager } from '../scene/ObjectManager'
-import type { TextureOverrideSnapshot, TextureState } from './types'
+import type { TextureChannel, TextureOverrideSnapshot, TextureState } from './types'
 
 interface TextureLoaderLike {
   loadAsync(url: string): Promise<Texture>
@@ -21,7 +21,10 @@ interface TextureLoaderLike {
 interface TextureOverrideRecord {
   objectId: string
   name: string | null
-  url: string
+  colorMapUrl: string | null
+  normalMapUrl: string | null
+  roughnessMapUrl: string | null
+  metalnessMapUrl: string | null
 }
 
 /**
@@ -42,49 +45,80 @@ export class TextureManager {
   }
 
   public async applyColorMapByName(name: string, url: string): Promise<boolean> {
+    return this.applyTextureByName(name, 'color-map', url)
+  }
+
+  public async applyColorMapById(objectId: string, url: string): Promise<boolean> {
+    return this.applyTextureById(objectId, 'color-map', url)
+  }
+
+  public async applyNormalMapByName(name: string, url: string): Promise<boolean> {
+    return this.applyTextureByName(name, 'normal-map', url)
+  }
+
+  public async applyNormalMapById(objectId: string, url: string): Promise<boolean> {
+    return this.applyTextureById(objectId, 'normal-map', url)
+  }
+
+  public async applyRoughnessMapByName(name: string, url: string): Promise<boolean> {
+    return this.applyTextureByName(name, 'roughness-map', url)
+  }
+
+  public async applyRoughnessMapById(objectId: string, url: string): Promise<boolean> {
+    return this.applyTextureById(objectId, 'roughness-map', url)
+  }
+
+  public async applyMetalnessMapByName(name: string, url: string): Promise<boolean> {
+    return this.applyTextureByName(name, 'metalness-map', url)
+  }
+
+  public async applyMetalnessMapById(objectId: string, url: string): Promise<boolean> {
+    return this.applyTextureById(objectId, 'metalness-map', url)
+  }
+
+  public clearChannelByName(name: string, channel: TextureChannel): boolean {
     const object = this.objectManager.findByName(name)
 
     if (!object) {
       return false
     }
 
-    return this.applyColorMapById(object.uuid, url)
+    return this.clearChannelById(object.uuid, channel)
   }
 
-  public async applyColorMapById(objectId: string, url: string): Promise<boolean> {
-    const object = this.objectManager.findById(objectId)
+  public clearChannelById(objectId: string, channel: TextureChannel): boolean {
+    const overrideRecord = this.overrides.get(objectId)
 
-    if (!object) {
+    if (!overrideRecord) {
       return false
     }
 
-    const previousOverrideUrl = this.overrides.get(objectId)?.url
+    const previousUrl = this.getChannelUrl(overrideRecord, channel)
 
-    if (previousOverrideUrl === url) {
+    if (!previousUrl) {
+      return false
+    }
+
+    const cleared = this.materialManager.clearScopedTextureById(
+      'texture:manual',
+      objectId,
+      channel
+    )
+
+    if (!cleared) {
+      return false
+    }
+
+    this.assetCacheManager.release('texture', this.getTextureCacheKey(channel, previousUrl))
+
+    const nextRecord = this.setChannelUrl(overrideRecord, channel, null)
+
+    if (this.hasNoTextureChannels(nextRecord)) {
+      this.overrides.delete(objectId)
       return true
     }
 
-    const texture = await this.loadTexture(url)
-    const applied = this.materialManager.applyScopedTextureById(
-      'texture:manual',
-      objectId,
-      texture
-    )
-
-    if (!applied) {
-      this.assetCacheManager.release('texture', url)
-      return false
-    }
-
-    if (previousOverrideUrl) {
-      this.assetCacheManager.release('texture', previousOverrideUrl)
-    }
-
-    this.overrides.set(objectId, {
-      objectId,
-      name: object.name.length > 0 ? object.name : null,
-      url,
-    })
+    this.overrides.set(objectId, nextRecord)
     return true
   }
 
@@ -106,9 +140,7 @@ export class TextureManager {
       return false
     }
 
-    if (overrideRecord) {
-      this.assetCacheManager.release('texture', overrideRecord.url)
-    }
+    this.releaseOverrideRecord(overrideRecord)
 
     this.overrides.delete(objectId)
     return true
@@ -128,7 +160,10 @@ export class TextureManager {
     const overrides: TextureOverrideSnapshot[] = [...this.overrides.values()].map((record) => ({
       objectId: record.objectId,
       name: record.name,
-      url: record.url,
+      colorMapUrl: record.colorMapUrl,
+      normalMapUrl: record.normalMapUrl,
+      roughnessMapUrl: record.roughnessMapUrl,
+      metalnessMapUrl: record.metalnessMapUrl,
     }))
 
     return {
@@ -139,13 +174,99 @@ export class TextureManager {
   }
 
   private async loadTexture(url: string): Promise<Texture> {
+    return this.loadTextureByChannel('color-map', url)
+  }
+
+  private async applyTextureByName(
+    name: string,
+    channel: TextureChannel,
+    url: string
+  ): Promise<boolean> {
+    const object = this.objectManager.findByName(name)
+
+    if (!object) {
+      return false
+    }
+
+    return this.applyTextureById(object.uuid, channel, url)
+  }
+
+  private async applyTextureById(
+    objectId: string,
+    channel: TextureChannel,
+    url: string
+  ): Promise<boolean> {
+    const object = this.objectManager.findById(objectId)
+
+    if (!object) {
+      return false
+    }
+
+    const previousOverride = this.overrides.get(objectId)
+    const previousOverrideUrl = previousOverride
+      ? this.getChannelUrl(previousOverride, channel)
+      : null
+
+    if (previousOverrideUrl === url) {
+      return true
+    }
+
+    const texture =
+      channel === 'color-map'
+        ? await this.loadTexture(url)
+        : await this.loadTextureByChannel(channel, url)
+    const applied = this.materialManager.applyScopedTextureById(
+      'texture:manual',
+      objectId,
+      channel,
+      texture
+    )
+
+    if (!applied) {
+      this.assetCacheManager.release('texture', this.getTextureCacheKey(channel, url))
+      return false
+    }
+
+    if (previousOverrideUrl) {
+      this.assetCacheManager.release(
+        'texture',
+        this.getTextureCacheKey(channel, previousOverrideUrl)
+      )
+    }
+
+    const nextRecord = this.setChannelUrl(
+      previousOverride ?? {
+        objectId,
+        name: object.name.length > 0 ? object.name : null,
+        colorMapUrl: null,
+        normalMapUrl: null,
+        roughnessMapUrl: null,
+        metalnessMapUrl: null,
+      },
+      channel,
+      url
+    )
+
+    nextRecord.name = object.name.length > 0 ? object.name : null
+    this.overrides.set(objectId, nextRecord)
+    return true
+  }
+
+  private async loadTextureByChannel(
+    channel: TextureChannel,
+    url: string
+  ): Promise<Texture> {
+    const cacheUrl = this.getTextureCacheKey(channel, url)
+
     return this.assetCacheManager.acquire(
       'texture',
-      url,
+      cacheUrl,
       async () => {
         try {
           const texture = await this.loader.loadAsync(url)
-          texture.colorSpace = SRGBColorSpace
+          if (channel === 'color-map') {
+            texture.colorSpace = SRGBColorSpace
+          }
           texture.needsUpdate = true
           return texture
         } catch (error) {
@@ -169,5 +290,85 @@ export class TextureManager {
         texture.dispose()
       }
     )
+  }
+
+  private getTextureCacheKey(channel: TextureChannel, url: string): string {
+    return `${channel}:${url}`
+  }
+
+  private getChannelUrl(
+    overrideRecord: TextureOverrideRecord,
+    channel: TextureChannel
+  ): string | null {
+    switch (channel) {
+      case 'normal-map':
+        return overrideRecord.normalMapUrl
+      case 'roughness-map':
+        return overrideRecord.roughnessMapUrl
+      case 'metalness-map':
+        return overrideRecord.metalnessMapUrl
+      case 'color-map':
+      default:
+        return overrideRecord.colorMapUrl
+    }
+  }
+
+  private setChannelUrl(
+    overrideRecord: TextureOverrideRecord,
+    channel: TextureChannel,
+    url: string | null
+  ): TextureOverrideRecord {
+    switch (channel) {
+      case 'normal-map':
+        return {
+          ...overrideRecord,
+          normalMapUrl: url,
+        }
+      case 'roughness-map':
+        return {
+          ...overrideRecord,
+          roughnessMapUrl: url,
+        }
+      case 'metalness-map':
+        return {
+          ...overrideRecord,
+          metalnessMapUrl: url,
+        }
+      case 'color-map':
+      default:
+        return {
+          ...overrideRecord,
+          colorMapUrl: url,
+        }
+    }
+  }
+
+  private releaseOverrideRecord(overrideRecord?: TextureOverrideRecord): void {
+    if (!overrideRecord) {
+      return
+    }
+
+    this.toTextureChannelEntries(overrideRecord).forEach(([channel, url]) => {
+      if (!url) {
+        return
+      }
+
+      this.assetCacheManager.release('texture', this.getTextureCacheKey(channel, url))
+    })
+  }
+
+  private hasNoTextureChannels(overrideRecord: TextureOverrideRecord): boolean {
+    return this.toTextureChannelEntries(overrideRecord).every(([, url]) => url === null)
+  }
+
+  private toTextureChannelEntries(
+    overrideRecord: TextureOverrideRecord
+  ): Array<[TextureChannel, string | null]> {
+    return [
+      ['color-map', overrideRecord.colorMapUrl],
+      ['normal-map', overrideRecord.normalMapUrl],
+      ['roughness-map', overrideRecord.roughnessMapUrl],
+      ['metalness-map', overrideRecord.metalnessMapUrl],
+    ]
   }
 }

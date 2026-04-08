@@ -65,6 +65,10 @@ describe('EnvironmentManager', () => {
       backgroundColor: '#123456',
       backgroundMapUrl: null,
       environmentMapUrl: null,
+      backgroundIntensity: 1,
+      environmentIntensity: 1,
+      backgroundRotationDegrees: 0,
+      environmentRotationDegrees: 0,
       usesPmrem: false,
       cachedEnvironmentCount: 0,
     })
@@ -125,6 +129,10 @@ describe('EnvironmentManager', () => {
       backgroundColor: null,
       backgroundMapUrl: '/env/studio.hdr',
       environmentMapUrl: '/env/studio.hdr',
+      backgroundIntensity: 1,
+      environmentIntensity: 1,
+      backgroundRotationDegrees: 0,
+      environmentRotationDegrees: 0,
       usesPmrem: true,
       cachedEnvironmentCount: 1,
     })
@@ -135,6 +143,11 @@ describe('EnvironmentManager', () => {
       textureEntryCount: 0,
       modelEntryCount: 0,
       environmentEntryCount: 1,
+      pendingEntryCount: 0,
+      failedEntryCount: 0,
+      failedTextureEntryCount: 0,
+      failedModelEntryCount: 0,
+      failedEnvironmentEntryCount: 0,
     })
 
     manager.clearBackground()
@@ -154,6 +167,78 @@ describe('EnvironmentManager', () => {
       textureEntryCount: 0,
       modelEntryCount: 0,
       environmentEntryCount: 0,
+      pendingEntryCount: 0,
+      failedEntryCount: 0,
+      failedTextureEntryCount: 0,
+      failedModelEntryCount: 0,
+      failedEnvironmentEntryCount: 0,
     })
+  })
+
+  it('updates stable environment tuning semantics for intensity and horizontal rotation', () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager(),
+      eventBus,
+      diagnosticsManager
+    )
+    const backgroundRotationSet = vi.fn()
+    const environmentRotationSet = vi.fn()
+    const sceneGraph = {
+      background: null,
+      environment: null,
+      backgroundIntensity: 1,
+      environmentIntensity: 1,
+      backgroundRotation: {
+        set: backgroundRotationSet,
+      },
+      environmentRotation: {
+        set: environmentRotationSet,
+      },
+    }
+    const manager = new EnvironmentManager(
+      context,
+      {
+        sceneGraph,
+      } as never,
+      new AssetCacheManager(),
+      {
+        instance: {} as never,
+      } as never,
+      {
+        createPmremGenerator: () => ({
+          compileEquirectangularShader: () => undefined,
+          fromEquirectangular: () => ({
+            texture: new Texture(),
+            dispose: () => undefined,
+          }) as never,
+          dispose: () => undefined,
+        }),
+      }
+    )
+
+    manager.init()
+    manager.setBackgroundIntensity(2.5)
+    manager.setEnvironmentIntensity(1.75)
+    manager.setBackgroundRotationDegrees(45)
+    manager.setEnvironmentRotationDegrees(-90)
+
+    expect(manager.state).toMatchObject({
+      backgroundIntensity: 2.5,
+      environmentIntensity: 1.75,
+      backgroundRotationDegrees: 45,
+      environmentRotationDegrees: -90,
+    })
+    expect(sceneGraph.backgroundIntensity).toBe(2.5)
+    expect(sceneGraph.environmentIntensity).toBe(1.75)
+    expect(backgroundRotationSet).toHaveBeenLastCalledWith(0, Math.PI / 4, 0)
+    expect(environmentRotationSet).toHaveBeenLastCalledWith(0, -Math.PI / 2, 0)
   })
 })

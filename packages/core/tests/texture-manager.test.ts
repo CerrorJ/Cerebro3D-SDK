@@ -1,10 +1,9 @@
-import {
-  AssetCacheManager,
-} from '../src/assets/AssetCacheManager'
+import { AssetCacheManager } from '../src/assets/AssetCacheManager'
 import {
   BoxGeometry,
   Mesh,
   MeshStandardMaterial,
+  SRGBColorSpace,
   Texture,
 } from 'three'
 import { describe, expect, it, vi } from 'vitest'
@@ -56,19 +55,24 @@ function createHarness(loadAsync = vi.fn(async () => new Texture())) {
   }
 }
 
+function createMesh(name: string): Mesh {
+  const mesh = new Mesh(
+    new BoxGeometry(),
+    new MeshStandardMaterial({
+      color: '#224466',
+    })
+  )
+  mesh.name = name
+  return mesh
+}
+
 describe('TextureManager', () => {
-  it('loads textures once, applies them by object name, and tracks cache state', async () => {
+  it('loads color maps once, applies them by object name, and tracks cache state', async () => {
     const texture = new Texture()
     const { objectManager, textureManager, loadAsync } = createHarness(
       vi.fn(async () => texture)
     )
-    const mesh = new Mesh(
-      new BoxGeometry(),
-      new MeshStandardMaterial({
-        color: '#224466',
-      })
-    )
-    mesh.name = 'robot'
+    const mesh = createMesh('robot')
     const originalMaterial = mesh.material as MeshStandardMaterial
 
     objectManager.add(mesh)
@@ -79,6 +83,7 @@ describe('TextureManager', () => {
       .resolves.toBe(true)
 
     expect(loadAsync).toHaveBeenCalledTimes(1)
+    expect(texture.colorSpace).toBe(SRGBColorSpace)
     expect((mesh.material as MeshStandardMaterial).map).toBe(texture)
     expect(originalMaterial.map).toBeNull()
     expect(textureManager.state).toEqual({
@@ -88,7 +93,10 @@ describe('TextureManager', () => {
         {
           objectId: mesh.uuid,
           name: 'robot',
-          url: '/textures/checker.png',
+          colorMapUrl: '/textures/checker.png',
+          normalMapUrl: null,
+          roughnessMapUrl: null,
+          metalnessMapUrl: null,
         },
       ],
     })
@@ -104,13 +112,7 @@ describe('TextureManager', () => {
     const { objectManager, materialManager, textureManager } = createHarness(
       vi.fn(async () => texture)
     )
-    const mesh = new Mesh(
-      new BoxGeometry(),
-      new MeshStandardMaterial({
-        color: '#223344',
-      })
-    )
-    mesh.name = 'robot'
+    const mesh = createMesh('robot')
 
     objectManager.add(mesh)
     materialManager.applyColorByName('robot', '#335577')
@@ -133,20 +135,8 @@ describe('TextureManager', () => {
     const { objectManager, textureManager, loadAsync } = createHarness(
       vi.fn(async () => texture)
     )
-    const firstMesh = new Mesh(
-      new BoxGeometry(),
-      new MeshStandardMaterial({
-        color: '#223344',
-      })
-    )
-    firstMesh.name = 'robot-a'
-    const secondMesh = new Mesh(
-      new BoxGeometry(),
-      new MeshStandardMaterial({
-        color: '#556677',
-      })
-    )
-    secondMesh.name = 'robot-b'
+    const firstMesh = createMesh('robot-a')
+    const secondMesh = createMesh('robot-b')
 
     objectManager.add(firstMesh)
     objectManager.add(secondMesh)
@@ -162,12 +152,18 @@ describe('TextureManager', () => {
         {
           objectId: firstMesh.uuid,
           name: 'robot-a',
-          url: '/textures/shared.png',
+          colorMapUrl: '/textures/shared.png',
+          normalMapUrl: null,
+          roughnessMapUrl: null,
+          metalnessMapUrl: null,
         },
         {
           objectId: secondMesh.uuid,
           name: 'robot-b',
-          url: '/textures/shared.png',
+          colorMapUrl: '/textures/shared.png',
+          normalMapUrl: null,
+          roughnessMapUrl: null,
+          metalnessMapUrl: null,
         },
       ],
     })
@@ -179,6 +175,94 @@ describe('TextureManager', () => {
 
     objectManager.disposeObject(firstMesh)
     objectManager.disposeObject(secondMesh)
+  })
+
+  it('uses channel-specific cache keys when the same url is applied to different texture channels', async () => {
+    const colorTexture = new Texture()
+    const normalTexture = new Texture()
+    const loadAsync = vi
+      .fn<() => Promise<Texture>>()
+      .mockResolvedValueOnce(colorTexture)
+      .mockResolvedValueOnce(normalTexture)
+    const { objectManager, textureManager } = createHarness(loadAsync)
+    const mesh = createMesh('robot')
+
+    objectManager.add(mesh)
+
+    await expect(textureManager.applyColorMapByName('robot', '/textures/shared.png'))
+      .resolves.toBe(true)
+    await expect(textureManager.applyNormalMapByName('robot', '/textures/shared.png'))
+      .resolves.toBe(true)
+
+    expect(loadAsync).toHaveBeenCalledTimes(2)
+    expect(colorTexture.colorSpace).toBe(SRGBColorSpace)
+    expect(normalTexture.colorSpace).not.toBe(SRGBColorSpace)
+    expect((mesh.material as MeshStandardMaterial).map).toBe(colorTexture)
+    expect((mesh.material as MeshStandardMaterial).normalMap).toBe(normalTexture)
+    expect(textureManager.state.cachedTextureCount).toBe(2)
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('applies semantic multi-channel textures and clears one channel without affecting the others', async () => {
+    const colorTexture = new Texture()
+    const normalTexture = new Texture()
+    const roughnessTexture = new Texture()
+    const metalnessTexture = new Texture()
+    const loadAsync = vi
+      .fn<() => Promise<Texture>>()
+      .mockResolvedValueOnce(colorTexture)
+      .mockResolvedValueOnce(normalTexture)
+      .mockResolvedValueOnce(roughnessTexture)
+      .mockResolvedValueOnce(metalnessTexture)
+    const { objectManager, textureManager } = createHarness(loadAsync)
+    const mesh = createMesh('robot')
+
+    objectManager.add(mesh)
+
+    await textureManager.applyColorMapByName('robot', '/textures/color.png')
+    await textureManager.applyNormalMapByName('robot', '/textures/normal.png')
+    await textureManager.applyRoughnessMapByName('robot', '/textures/roughness.png')
+    await textureManager.applyMetalnessMapById(mesh.uuid, '/textures/metalness.png')
+
+    const material = mesh.material as MeshStandardMaterial
+    expect(material.map).toBe(colorTexture)
+    expect(material.normalMap).toBe(normalTexture)
+    expect(material.roughnessMap).toBe(roughnessTexture)
+    expect(material.metalnessMap).toBe(metalnessTexture)
+    expect(textureManager.state.overrides).toEqual([
+      {
+        objectId: mesh.uuid,
+        name: 'robot',
+        colorMapUrl: '/textures/color.png',
+        normalMapUrl: '/textures/normal.png',
+        roughnessMapUrl: '/textures/roughness.png',
+        metalnessMapUrl: '/textures/metalness.png',
+      },
+    ])
+
+    expect(textureManager.clearChannelByName('robot', 'normal-map')).toBe(true)
+
+    expect((mesh.material as MeshStandardMaterial).map).toBe(colorTexture)
+    expect((mesh.material as MeshStandardMaterial).normalMap).toBeNull()
+    expect((mesh.material as MeshStandardMaterial).roughnessMap).toBe(roughnessTexture)
+    expect((mesh.material as MeshStandardMaterial).metalnessMap).toBe(metalnessTexture)
+    expect(textureManager.state).toEqual({
+      activeOverrideCount: 1,
+      cachedTextureCount: 3,
+      overrides: [
+        {
+          objectId: mesh.uuid,
+          name: 'robot',
+          colorMapUrl: '/textures/color.png',
+          normalMapUrl: null,
+          roughnessMapUrl: '/textures/roughness.png',
+          metalnessMapUrl: '/textures/metalness.png',
+        },
+      ],
+    })
+
+    objectManager.disposeObject(mesh)
   })
 
   it('records a structured diagnostics error when texture loading fails', async () => {
@@ -193,9 +277,7 @@ describe('TextureManager', () => {
       textureManager.applyColorMapById('missing-object', '/textures/missing.png')
     ).resolves.toBe(false)
 
-    await expect(
-      textureManager['loadTexture']('/textures/missing.png')
-    ).rejects.toMatchObject({
+    await expect(textureManager['loadTexture']('/textures/missing.png')).rejects.toMatchObject({
       payload: {
         code: 'C3D-TEXTURE-001',
         module: 'TextureManager',

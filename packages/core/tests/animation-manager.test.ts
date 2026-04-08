@@ -62,6 +62,7 @@ describe('AnimationManager', () => {
       pausedObjectCount: 0,
       activeActionCount: 1,
       transitionCount: 0,
+      sequenceCount: 0,
       activeClips: [
         {
           objectId: object.uuid,
@@ -76,6 +77,7 @@ describe('AnimationManager', () => {
         },
       ],
       activeTransitions: [],
+      activeSequences: [],
     })
     expect(object.position.x).toBeGreaterThan(0)
     expect(manager.pause(object)).toBe(true)
@@ -199,8 +201,10 @@ describe('AnimationManager', () => {
       pausedObjectCount: 0,
       activeActionCount: 0,
       transitionCount: 0,
+      sequenceCount: 0,
       activeClips: [],
       activeTransitions: [],
+      activeSequences: [],
     })
     expect(finishedEvents).toEqual([
       {
@@ -380,6 +384,7 @@ describe('AnimationManager', () => {
     ])
     expect(manager.state.activeClips.map((clip) => clip.clipName).sort()).toEqual(['Idle', 'Walk'])
     expect(manager.state.transitionCount).toBe(1)
+    expect(manager.state.sequenceCount).toBe(0)
     expect(manager.state.activeTransitions).toEqual([
       {
         objectId: object.uuid,
@@ -467,8 +472,383 @@ describe('AnimationManager', () => {
       pausedObjectCount: 0,
       activeActionCount: 0,
       transitionCount: 0,
+      sequenceCount: 0,
       activeClips: [],
       activeTransitions: [],
+      activeSequences: [],
     })
+  })
+
+  it('plays a clip sequence in order and clears the active sequence when finished', () => {
+    const eventBus = new EventBus()
+    const manager = new AnimationManager(eventBus)
+    const object = new Object3D()
+    const startedEvents: string[] = []
+    const finishedEvents: string[] = []
+    const sequenceStartedEvents: Array<{
+      currentClipName: string
+      currentStepIndex: number
+      sequenceIteration: number
+    }> = []
+    const sequenceStepEvents: Array<{
+      currentClipName: string
+      currentStepIndex: number
+      sequenceIteration: number
+    }> = []
+    const sequenceCompletedEvents: Array<{
+      currentClipName: string
+      currentStepIndex: number
+      sequenceIteration: number
+    }> = []
+    const idleClip = new AnimationClip('Idle', 1, [
+      new NumberKeyframeTrack('.position[x]', [0, 1], [0, 1]),
+    ])
+    const walkClip = new AnimationClip('Walk', 1, [
+      new NumberKeyframeTrack('.position[y]', [0, 1], [0, 2]),
+    ])
+
+    object.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [idleClip, walkClip]
+
+    manager.init()
+    manager.registerObject(object)
+    eventBus.on('animationStarted', ({ clipName }) => {
+      startedEvents.push(clipName)
+    })
+    eventBus.on('animationFinished', ({ clipName }) => {
+      finishedEvents.push(clipName)
+    })
+    eventBus.on(
+      'animationSequenceStarted',
+      ({ currentClipName, currentStepIndex, sequenceIteration }) => {
+        sequenceStartedEvents.push({
+          currentClipName,
+          currentStepIndex,
+          sequenceIteration,
+        })
+      }
+    )
+    eventBus.on(
+      'animationSequenceStepChanged',
+      ({ currentClipName, currentStepIndex, sequenceIteration }) => {
+        sequenceStepEvents.push({
+          currentClipName,
+          currentStepIndex,
+          sequenceIteration,
+        })
+      }
+    )
+    eventBus.on(
+      'animationSequenceCompleted',
+      ({ currentClipName, currentStepIndex, sequenceIteration }) => {
+        sequenceCompletedEvents.push({
+          currentClipName,
+          currentStepIndex,
+          sequenceIteration,
+        })
+      }
+    )
+
+    expect(
+      manager.playSequence(object, ['Idle', 'Walk'], {
+        mode: 'once',
+        speed: 1.25,
+      })
+    ).toBe(true)
+    expect(manager.state.activeSequences).toEqual([
+      {
+        objectId: object.uuid,
+        objectName: null,
+        clipNames: ['Idle', 'Walk'],
+        currentStepIndex: 0,
+        currentClipName: 'Idle',
+        sequenceIteration: 1,
+        iterationCount: 1,
+        mode: 'once',
+        clampWhenFinished: true,
+      },
+    ])
+
+    eventBus.emit('frameTick', {
+      frame: 1,
+      rawDeltaSeconds: 1.05,
+      deltaSeconds: 1.05,
+      elapsedSeconds: 1.05,
+      timeScale: 1,
+      paused: false,
+    })
+
+    expect(manager.state.activeSequences).toEqual([
+      {
+        objectId: object.uuid,
+        objectName: null,
+        clipNames: ['Idle', 'Walk'],
+        currentStepIndex: 1,
+        currentClipName: 'Walk',
+        sequenceIteration: 1,
+        iterationCount: 1,
+        mode: 'once',
+        clampWhenFinished: true,
+      },
+    ])
+    expect(manager.state.activeClips).toEqual([
+      {
+        objectId: object.uuid,
+        objectName: null,
+        clipName: 'Walk',
+        duration: 1,
+        timeSeconds: 0,
+        loop: 'once',
+        clampWhenFinished: true,
+        speed: 1.25,
+        paused: false,
+      },
+    ])
+
+    eventBus.emit('frameTick', {
+      frame: 2,
+      rawDeltaSeconds: 1.05,
+      deltaSeconds: 1.05,
+      elapsedSeconds: 2.1,
+      timeScale: 1,
+      paused: false,
+    })
+
+    expect(manager.state.sequenceCount).toBe(0)
+    expect(manager.state.activeSequences).toEqual([])
+    expect(startedEvents).toEqual(['Idle', 'Walk'])
+    expect(finishedEvents).toEqual(['Idle', 'Walk'])
+    expect(sequenceStartedEvents).toEqual([
+      {
+        currentClipName: 'Idle',
+        currentStepIndex: 0,
+        sequenceIteration: 1,
+      },
+    ])
+    expect(sequenceStepEvents).toEqual([
+      {
+        currentClipName: 'Walk',
+        currentStepIndex: 1,
+        sequenceIteration: 1,
+      },
+    ])
+    expect(sequenceCompletedEvents).toEqual([
+      {
+        currentClipName: 'Walk',
+        currentStepIndex: 1,
+        sequenceIteration: 1,
+      },
+    ])
+  })
+
+  it('supports repeating animation sequences and keeps choreography state active', () => {
+    const eventBus = new EventBus()
+    const manager = new AnimationManager(eventBus)
+    const object = new Object3D()
+    const startedEvents: string[] = []
+    const sequenceStartedEvents: Array<{
+      currentClipName: string
+      currentStepIndex: number
+      sequenceIteration: number
+    }> = []
+    const sequenceStepEvents: Array<{
+      currentClipName: string
+      currentStepIndex: number
+      sequenceIteration: number
+    }> = []
+    const sequenceCompletedEvents: Array<{
+      currentClipName: string
+      currentStepIndex: number
+      sequenceIteration: number
+    }> = []
+    const idleClip = new AnimationClip('Idle', 0.5, [
+      new NumberKeyframeTrack('.position[x]', [0, 0.5], [0, 1]),
+    ])
+    const walkClip = new AnimationClip('Walk', 0.5, [
+      new NumberKeyframeTrack('.position[y]', [0, 0.5], [0, 1]),
+    ])
+
+    object.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [idleClip, walkClip]
+
+    manager.init()
+    manager.registerObject(object)
+    eventBus.on('animationStarted', ({ clipName }) => {
+      startedEvents.push(clipName)
+    })
+    eventBus.on(
+      'animationSequenceStarted',
+      ({ currentClipName, currentStepIndex, sequenceIteration }) => {
+        sequenceStartedEvents.push({
+          currentClipName,
+          currentStepIndex,
+          sequenceIteration,
+        })
+      }
+    )
+    eventBus.on(
+      'animationSequenceStepChanged',
+      ({ currentClipName, currentStepIndex, sequenceIteration }) => {
+        sequenceStepEvents.push({
+          currentClipName,
+          currentStepIndex,
+          sequenceIteration,
+        })
+      }
+    )
+    eventBus.on(
+      'animationSequenceCompleted',
+      ({ currentClipName, currentStepIndex, sequenceIteration }) => {
+        sequenceCompletedEvents.push({
+          currentClipName,
+          currentStepIndex,
+          sequenceIteration,
+        })
+      }
+    )
+
+    expect(
+      manager.playSequence(object, ['Idle', 'Walk'], {
+        mode: 'repeat-sequence',
+        clampWhenFinished: false,
+      })
+    ).toBe(true)
+
+    eventBus.emit('frameTick', {
+      frame: 1,
+      rawDeltaSeconds: 0.6,
+      deltaSeconds: 0.6,
+      elapsedSeconds: 0.6,
+      timeScale: 1,
+      paused: false,
+    })
+    eventBus.emit('frameTick', {
+      frame: 2,
+      rawDeltaSeconds: 0.6,
+      deltaSeconds: 0.6,
+      elapsedSeconds: 1.2,
+      timeScale: 1,
+      paused: false,
+    })
+
+    expect(manager.state.sequenceCount).toBe(1)
+    expect(manager.state.activeSequences).toEqual([
+      {
+        objectId: object.uuid,
+        objectName: null,
+        clipNames: ['Idle', 'Walk'],
+        currentStepIndex: 0,
+        currentClipName: 'Idle',
+        sequenceIteration: 2,
+        iterationCount: null,
+        mode: 'repeat-sequence',
+        clampWhenFinished: false,
+      },
+    ])
+    expect(startedEvents).toEqual(['Idle', 'Walk', 'Idle'])
+    expect(sequenceStartedEvents).toEqual([
+      {
+        currentClipName: 'Idle',
+        currentStepIndex: 0,
+        sequenceIteration: 1,
+      },
+    ])
+    expect(sequenceStepEvents).toEqual([
+      {
+        currentClipName: 'Walk',
+        currentStepIndex: 1,
+        sequenceIteration: 1,
+      },
+      {
+        currentClipName: 'Idle',
+        currentStepIndex: 0,
+        sequenceIteration: 2,
+      },
+    ])
+    expect(sequenceCompletedEvents).toEqual([
+      {
+        currentClipName: 'Walk',
+        currentStepIndex: 1,
+        sequenceIteration: 1,
+      },
+    ])
+  })
+
+  it('supports bounded sequence iteration counts and stops after the requested cycles', () => {
+    const eventBus = new EventBus()
+    const manager = new AnimationManager(eventBus)
+    const object = new Object3D()
+    const sequenceCompletedEvents: number[] = []
+    const idleClip = new AnimationClip('Idle', 0.5, [
+      new NumberKeyframeTrack('.position[x]', [0, 0.5], [0, 1]),
+    ])
+    const walkClip = new AnimationClip('Walk', 0.5, [
+      new NumberKeyframeTrack('.position[y]', [0, 0.5], [0, 1]),
+    ])
+
+    object.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [idleClip, walkClip]
+
+    manager.init()
+    manager.registerObject(object)
+    eventBus.on('animationSequenceCompleted', ({ sequenceIteration }) => {
+      sequenceCompletedEvents.push(sequenceIteration)
+    })
+
+    expect(
+      manager.playSequence(object, ['Idle', 'Walk'], {
+        mode: 'repeat-sequence',
+        iterationCount: 2,
+      })
+    ).toBe(true)
+
+    eventBus.emit('frameTick', {
+      frame: 1,
+      rawDeltaSeconds: 0.6,
+      deltaSeconds: 0.6,
+      elapsedSeconds: 0.6,
+      timeScale: 1,
+      paused: false,
+    })
+    eventBus.emit('frameTick', {
+      frame: 2,
+      rawDeltaSeconds: 0.6,
+      deltaSeconds: 0.6,
+      elapsedSeconds: 1.2,
+      timeScale: 1,
+      paused: false,
+    })
+
+    expect(manager.state.activeSequences).toEqual([
+      {
+        objectId: object.uuid,
+        objectName: null,
+        clipNames: ['Idle', 'Walk'],
+        currentStepIndex: 0,
+        currentClipName: 'Idle',
+        sequenceIteration: 2,
+        iterationCount: 2,
+        mode: 'repeat-sequence',
+        clampWhenFinished: true,
+      },
+    ])
+
+    eventBus.emit('frameTick', {
+      frame: 3,
+      rawDeltaSeconds: 0.6,
+      deltaSeconds: 0.6,
+      elapsedSeconds: 1.8,
+      timeScale: 1,
+      paused: false,
+    })
+    eventBus.emit('frameTick', {
+      frame: 4,
+      rawDeltaSeconds: 0.6,
+      deltaSeconds: 0.6,
+      elapsedSeconds: 2.4,
+      timeScale: 1,
+      paused: false,
+    })
+
+    expect(manager.state.sequenceCount).toBe(0)
+    expect(manager.state.activeSequences).toEqual([])
+    expect(sequenceCompletedEvents).toEqual([1, 2])
   })
 })
