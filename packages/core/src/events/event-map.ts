@@ -62,6 +62,7 @@ export interface EngineEventMap {
   frameTick: [payload: FrameTickPayload]
   beforeRender: []
   afterRender: []
+  sceneGraphChanged: []
   modelBoundsCalculated: [payload: ModelBoundsPayload]
   modelLoadStart: [payload: ModelLoadStartPayload]
   modelLoadProgress: [payload: ModelLoadProgressPayload]

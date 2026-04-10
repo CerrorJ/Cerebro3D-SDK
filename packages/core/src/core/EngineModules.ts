@@ -71,7 +71,7 @@ export function createEngineModules(context: EngineContext): EngineModules {
     cameraManager,
     rendererManager
   )
-  const objectManager = new ObjectManager(sceneManager)
+  const objectManager = new ObjectManager(sceneManager, context.eventBus)
   const lightingManager = new LightingManager(sceneManager.sceneGraph)
   const materialManager = new MaterialManager(objectManager)
   const selectionManager = new SelectionManager(context)

@@ -316,4 +316,65 @@ describe('InteractionManager', () => {
       clientY: 120,
     })
   })
+
+  it('reuses cached pickable objects until the scene graph changes', () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager(),
+      eventBus,
+      diagnosticsManager
+    )
+    const domElement = createDomElementStub()
+    const sceneRoot = new Object3D() as Object3D & {
+      type: string
+      raycast?: () => void
+    }
+    sceneRoot.type = 'Scene'
+    const mesh = new Object3D() as Object3D & {
+      type: string
+      raycast: () => void
+    }
+    mesh.type = 'Mesh'
+    mesh.raycast = vi.fn()
+    sceneRoot.add(mesh)
+    const traverse = vi.fn((callback: (object: Object3D) => void) => {
+      callback(sceneRoot)
+      callback(mesh)
+    })
+    const manager = new InteractionManager(
+      context,
+      {
+        activeCamera: {} as never,
+      } as never,
+      {
+        domElement,
+      } as never,
+      {
+        traverse,
+        findById: vi.fn(() => null),
+      } as never
+    )
+
+    manager.init()
+
+    const collectPickableObjects = (manager as unknown as {
+      collectPickableObjects: () => Object3D[]
+    }).collectPickableObjects.bind(manager)
+
+    expect(collectPickableObjects()).toEqual([mesh])
+    expect(collectPickableObjects()).toEqual([mesh])
+    expect(traverse).toHaveBeenCalledTimes(1)
+
+    eventBus.emit('sceneGraphChanged')
+
+    expect(collectPickableObjects()).toEqual([mesh])
+    expect(traverse).toHaveBeenCalledTimes(2)
+  })
 })

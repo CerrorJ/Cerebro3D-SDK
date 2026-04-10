@@ -13,6 +13,8 @@ export class InteractionManager {
   private readonly raycaster = new Raycaster()
   private readonly pointer = new Vector2()
   private hoveredObjectId: string | null = null
+  private pickableObjectsCache: Object3D[] | null = null
+  private pickableObjectsDirty = true
 
   constructor(
     private readonly context: EngineContext,
@@ -27,6 +29,7 @@ export class InteractionManager {
     domElement.addEventListener('pointerleave', this.handlePointerLeave)
     domElement.addEventListener('click', this.handleClick)
     domElement.addEventListener('dblclick', this.handleDoubleClick)
+    this.context.eventBus.on('sceneGraphChanged', this.handleSceneGraphChanged)
   }
 
   public dispose(): void {
@@ -35,7 +38,10 @@ export class InteractionManager {
     domElement.removeEventListener('pointerleave', this.handlePointerLeave)
     domElement.removeEventListener('click', this.handleClick)
     domElement.removeEventListener('dblclick', this.handleDoubleClick)
+    this.context.eventBus.off('sceneGraphChanged', this.handleSceneGraphChanged)
 
+    this.pickableObjectsCache = null
+    this.pickableObjectsDirty = true
     this.clearHoverState()
   }
 
@@ -91,6 +97,10 @@ export class InteractionManager {
   }
 
   private collectPickableObjects(): Object3D[] {
+    if (!this.pickableObjectsDirty && this.pickableObjectsCache) {
+      return this.pickableObjectsCache
+    }
+
     const candidates: Object3D[] = []
 
     this.objectManager.traverse((object) => {
@@ -99,6 +109,8 @@ export class InteractionManager {
       }
     })
 
+    this.pickableObjectsCache = candidates
+    this.pickableObjectsDirty = false
     return candidates
   }
 
@@ -187,5 +199,11 @@ export class InteractionManager {
 
     this.hoveredObjectId = null
     this.context.eventBus.emit('objectHovered', null)
+  }
+
+  private handleSceneGraphChanged = (): void => {
+    this.pickableObjectsCache = null
+    this.pickableObjectsDirty = true
+    this.clearHoverState()
   }
 }

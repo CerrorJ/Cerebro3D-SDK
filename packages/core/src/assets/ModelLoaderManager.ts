@@ -14,6 +14,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { CEREBRO_ANIMATION_CLIPS_KEY } from '../animation/types'
+import { markSharedObjectResources } from './shared-resource'
 import type { AssetCacheManager } from './AssetCacheManager'
 import type {
   ModelLoadRequestContext,
@@ -269,6 +270,7 @@ export class ModelLoaderManager {
           this.disposeCachedModel(model)
         }
       )
+      markSharedObjectResources(sourceModel)
       const clonedModel = this.cloneLoadedModel(sourceModel)
 
       clonedModel.userData.__cerebroModelCacheUrl = url

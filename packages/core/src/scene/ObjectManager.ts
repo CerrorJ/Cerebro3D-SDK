@@ -1,4 +1,6 @@
 import type { Material, Object3D, Texture } from 'three'
+import type { EventBus } from '../events/EventBus'
+import { isSharedResource } from '../assets/shared-resource'
 import { SceneManager } from './SceneManager'
 
 type DisposableGeometry = {
@@ -17,13 +19,17 @@ type ObjectWithMaterial = Object3D & {
  * 提供场景对象增删查与资源释放能力。
  */
 export class ObjectManager {
-  constructor(private readonly sceneManager: SceneManager) {}
+  constructor(
+    private readonly sceneManager: SceneManager,
+    private readonly eventBus?: EventBus
+  ) {}
 
   /**
    * 将对象加入根场景。
    */
   public add(object: Object3D): void {
     this.sceneManager.sceneGraph.add(object)
+    this.eventBus?.emit('sceneGraphChanged')
   }
 
   /**
@@ -31,6 +37,7 @@ export class ObjectManager {
    */
   public remove(object: Object3D): void {
     this.sceneManager.sceneGraph.remove(object)
+    this.eventBus?.emit('sceneGraphChanged')
   }
 
   /**
@@ -68,6 +75,7 @@ export class ObjectManager {
     })
 
     object.removeFromParent()
+    this.eventBus?.emit('sceneGraphChanged')
   }
 
   private disposeGeometry(
@@ -75,7 +83,7 @@ export class ObjectManager {
     disposedGeometries: Set<DisposableGeometry>
   ): void {
     const geometry = (object as ObjectWithGeometry).geometry
-    if (!geometry || disposedGeometries.has(geometry)) {
+    if (!geometry || disposedGeometries.has(geometry) || isSharedResource(geometry)) {
       return
     }
 
@@ -95,7 +103,7 @@ export class ObjectManager {
 
     const materials = Array.isArray(material) ? material : [material]
     materials.forEach((item) => {
-      if (disposedMaterials.has(item)) {
+      if (disposedMaterials.has(item) || isSharedResource(item)) {
         return
       }
 
@@ -110,7 +118,11 @@ export class ObjectManager {
     disposedTextures: Set<Texture>
   ): void {
     Object.values(material).forEach((value) => {
-      if (this.isTexture(value) && !disposedTextures.has(value)) {
+      if (
+        this.isTexture(value) &&
+        !disposedTextures.has(value) &&
+        !isSharedResource(value)
+      ) {
         value.dispose()
         disposedTextures.add(value)
       }

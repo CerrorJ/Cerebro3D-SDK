@@ -279,7 +279,7 @@ const registerEngineSubscriptions = (engine: CerebroEngine) => {
 
   cleanupCallbacks.push(
     engine.events.on('modelLoadProgress', ({ progress, url }) => {
-      statusMessage.value = `Loading ${getResourceLabel(url)}... ${Math.round(progress * 100)}%`
+      statusMessage.value = `Loading ${getResourceLabel(url)}... ${Math.round(progress)}%`
     })
   )
 

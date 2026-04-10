@@ -9,7 +9,7 @@
     "build:core": "pnpm --filter @cerebro3d/core run build",
     "build:app": "pnpm --filter playground run build",
     "build:all": "pnpm run build:core && pnpm run build:app",
-    "clean": "rm -rf node_modules packages/*/node_modules apps/*/node_modules"
+    "clean": "node scripts/clean-workspace.cjs"
   },
   "pnpm": {
     "overrides": {

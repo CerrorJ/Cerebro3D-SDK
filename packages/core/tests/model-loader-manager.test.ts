@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AssetCacheManager } from '../src/assets/AssetCacheManager'
-import { Mesh, MeshStandardMaterial, Object3D } from 'three'
+import { BoxGeometry, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three'
 import { ModelLoaderManager } from '../src/assets/ModelLoaderManager'
 import { ConfigManager } from '../src/config/ConfigManager'
 import { EngineContext } from '../src/core/EngineContext'
@@ -8,6 +8,8 @@ import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
 import { ASSET_ERROR_CODES } from '../src/diagnostics/error-codes'
 import { Logger } from '../src/diagnostics/Logger'
 import { EventBus } from '../src/events/EventBus'
+import { ObjectManager } from '../src/scene/ObjectManager'
+import { SceneManager } from '../src/scene/SceneManager'
 
 function createTestHarness() {
   const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
@@ -154,6 +156,46 @@ describe('ModelLoaderManager diagnostics', () => {
     expect(assetCacheManager.getState().modelEntryCount).toBe(1)
     manager.releaseLoadedModel(secondModel)
     expect(assetCacheManager.getState().modelEntryCount).toBe(0)
+  })
+
+  it('keeps shared cached model resources alive while sibling clones are still retained', async () => {
+    const { assetCacheManager, manager } = createTestHarness()
+    const geometry = new BoxGeometry()
+    const texture = new Texture()
+    const material = new MeshStandardMaterial({
+      map: texture,
+    })
+    const sourceModel = new Mesh(geometry, material)
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+
+    vi.spyOn(geometry, 'dispose')
+    vi.spyOn(texture, 'dispose')
+    vi.spyOn(material, 'dispose')
+
+    ;(manager as unknown as { loadByExtension: (url: string, extension: string) => Promise<Object3D> })
+      .loadByExtension = vi.fn(async () => sourceModel)
+
+    const firstModel = await manager.loadFromURL('/models/robot.glb')
+    const secondModel = await manager.loadFromURL('/models/robot.glb')
+
+    objectManager.add(firstModel)
+    objectManager.add(secondModel)
+    objectManager.disposeObject(firstModel)
+
+    expect(geometry.dispose).not.toHaveBeenCalled()
+    expect(texture.dispose).not.toHaveBeenCalled()
+    expect(material.dispose).not.toHaveBeenCalled()
+    expect(assetCacheManager.getState().modelEntryCount).toBe(1)
+
+    manager.releaseLoadedModel(firstModel)
+    expect(assetCacheManager.getState().modelEntryCount).toBe(1)
+
+    manager.releaseLoadedModel(secondModel)
+    expect(assetCacheManager.getState().modelEntryCount).toBe(0)
+    expect(geometry.dispose).toHaveBeenCalledTimes(1)
+    expect(texture.dispose).toHaveBeenCalledTimes(1)
+    expect(material.dispose).toHaveBeenCalledTimes(1)
   })
 
   it('infers remote model extensions correctly when the url contains query and hash segments', async () => {

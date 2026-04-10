@@ -10,6 +10,7 @@ import {
   normalizeToCerebroErrorPayload,
 } from '../diagnostics/CerebroError'
 import { TEXTURE_ERROR_CODES } from '../diagnostics/error-codes'
+import { markSharedResource } from '../assets/shared-resource'
 import type { MaterialManager } from '../materials/MaterialManager'
 import { ObjectManager } from '../scene/ObjectManager'
 import type { TextureChannel, TextureOverrideSnapshot, TextureState } from './types'
@@ -286,6 +287,7 @@ export class TextureManager {
           if (channel === 'color-map') {
             texture.colorSpace = SRGBColorSpace
           }
+          markSharedResource(texture)
           texture.needsUpdate = true
           return texture
         } catch (error) {
