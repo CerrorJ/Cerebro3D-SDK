@@ -14,7 +14,11 @@
 
 - [cerebro3d-task-plan.md](./cerebro3d-task-plan.md)
 - [cerebro3d-architecture-v2.md](./cerebro3d-architecture-v2.md)
+- [cerebro3d-technical-handoff.md](./cerebro3d-technical-handoff.md)
 - [cerebro3d-phase-a-scaffold-checklist.md](./cerebro3d-phase-a-scaffold-checklist.md)
+- [cerebro3d-phase-b-checklist.md](./cerebro3d-phase-b-checklist.md)
+- [cerebro3d-phase-c-checklist.md](./cerebro3d-phase-c-checklist.md)
+- [cerebro3d-phase-d-checklist.md](./cerebro3d-phase-d-checklist.md)
 
 ### 二、规范与标准
 
@@ -40,15 +44,20 @@
 
 1. [cerebro3d-task-plan.md](./cerebro3d-task-plan.md)
 2. [cerebro3d-architecture-v2.md](./cerebro3d-architecture-v2.md)
-3. [standards/README.md](./standards/README.md)
+3. [cerebro3d-technical-handoff.md](./cerebro3d-technical-handoff.md)
+4. [standards/README.md](./standards/README.md)
 
 ### 如果你要开始写代码
 
 1. [standards/cerebro3d-sdk-development-guidelines.md](./standards/cerebro3d-sdk-development-guidelines.md)
 2. [standards/cerebro3d-coding-standards.md](./standards/cerebro3d-coding-standards.md)
 3. [standards/cerebro3d-directory-template-guidelines.md](./standards/cerebro3d-directory-template-guidelines.md)
-4. [cerebro3d-standards-alignment-check.md](./cerebro3d-standards-alignment-check.md)
-5. [cerebro3d-phase-a-scaffold-checklist.md](./cerebro3d-phase-a-scaffold-checklist.md)
+4. [cerebro3d-technical-handoff.md](./cerebro3d-technical-handoff.md)
+5. [cerebro3d-standards-alignment-check.md](./cerebro3d-standards-alignment-check.md)
+6. [cerebro3d-phase-a-scaffold-checklist.md](./cerebro3d-phase-a-scaffold-checklist.md)
+7. [cerebro3d-phase-b-checklist.md](./cerebro3d-phase-b-checklist.md)
+8. [cerebro3d-phase-c-checklist.md](./cerebro3d-phase-c-checklist.md)
+9. [cerebro3d-phase-d-checklist.md](./cerebro3d-phase-d-checklist.md)
 
 ### 如果你要处理错误、日志或诊断
 
