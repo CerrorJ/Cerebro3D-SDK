@@ -20,6 +20,13 @@ interface ShadowRecord {
   name: string | null
   castShadow: boolean
   receiveShadow: boolean
+  originalFlags: ShadowFlagSnapshot[]
+}
+
+interface ShadowFlagSnapshot {
+  objectId: string
+  castShadow: boolean
+  receiveShadow: boolean
 }
 
 /**
@@ -169,14 +176,15 @@ export class ShadowManager implements LifecycleParticipant {
     const objectIds = [...this.records.keys()]
 
     objectIds.forEach((objectId) => {
+      const record = this.records.get(objectId)
       const object = this.objectManager.findById(objectId)
 
-      if (!object) {
+      if (!object || !record) {
         this.records.delete(objectId)
         return
       }
 
-      this.applyShadowFlags(object, false, false)
+      this.restoreShadowFlags(object, record.originalFlags)
       this.records.delete(objectId)
     })
   }
@@ -198,12 +206,13 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   private clearObjectState(object: Object3D): boolean {
-    if (!this.records.has(object.uuid)) {
-      this.applyShadowFlags(object, false, false)
+    const record = this.records.get(object.uuid)
+
+    if (!record) {
       return true
     }
 
-    this.applyShadowFlags(object, false, false)
+    this.restoreShadowFlags(object, record.originalFlags)
     this.records.delete(object.uuid)
     return true
   }
@@ -214,6 +223,7 @@ export class ShadowManager implements LifecycleParticipant {
       name: object.name.length > 0 ? object.name : null,
       castShadow: false,
       receiveShadow: false,
+      originalFlags: this.captureShadowFlags(object),
     }
   }
 
@@ -236,6 +246,55 @@ export class ShadowManager implements LifecycleParticipant {
         shadowObject.receiveShadow = receiveShadow
       }
     })
+  }
+
+  private restoreShadowFlags(root: Object3D, originalFlags: ShadowFlagSnapshot[]): void {
+    const originalFlagMap = new Map(
+      originalFlags.map((originalFlag) => [originalFlag.objectId, originalFlag])
+    )
+
+    root.traverse((object) => {
+      const shadowObject = object as Object3D & {
+        castShadow?: boolean
+        receiveShadow?: boolean
+      }
+      const originalFlag = originalFlagMap.get(object.uuid)
+
+      if (!originalFlag) {
+        return
+      }
+
+      if ('castShadow' in shadowObject) {
+        shadowObject.castShadow = originalFlag.castShadow
+      }
+
+      if ('receiveShadow' in shadowObject) {
+        shadowObject.receiveShadow = originalFlag.receiveShadow
+      }
+    })
+  }
+
+  private captureShadowFlags(root: Object3D): ShadowFlagSnapshot[] {
+    const originalFlags: ShadowFlagSnapshot[] = []
+
+    root.traverse((object) => {
+      const shadowObject = object as Object3D & {
+        castShadow?: boolean
+        receiveShadow?: boolean
+      }
+
+      if (!('castShadow' in shadowObject) && !('receiveShadow' in shadowObject)) {
+        return
+      }
+
+      originalFlags.push({
+        objectId: object.uuid,
+        castShadow: shadowObject.castShadow === true,
+        receiveShadow: shadowObject.receiveShadow === true,
+      })
+    })
+
+    return originalFlags
   }
 
   private applyRendererShadowState(): void {

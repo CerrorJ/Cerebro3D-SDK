@@ -112,6 +112,12 @@ export class EngineKernel {
   public async loadLocalModel(file: File): Promise<void> {
     this.assertRunning('loadLocalModel')
     const model = await this.modules.modelLoaderManager.loadFromFile(file)
+
+    if (this.runtimeState !== 'running') {
+      this.discardUnintegratedModel(model)
+      return
+    }
+
     this.integrateModel(model)
   }
 
@@ -121,6 +127,12 @@ export class EngineKernel {
   ): Promise<void> {
     this.assertRunning('loadModelFromURL')
     const model = await this.modules.modelLoaderManager.loadFromURL(url, extension)
+
+    if (this.runtimeState !== 'running') {
+      this.discardUnintegratedModel(model)
+      return
+    }
+
     this.integrateModel(model)
   }
 
@@ -1421,6 +1433,11 @@ export class EngineKernel {
     })
 
     return models.length
+  }
+
+  private discardUnintegratedModel(model: Object3D): void {
+    this.modules.objectManager.disposeObject(model)
+    this.modules.modelLoaderManager.releaseLoadedModel(model)
   }
 
   private assertRunning(action: string): void {

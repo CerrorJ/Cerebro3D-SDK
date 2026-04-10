@@ -39,6 +39,9 @@ export class EnvironmentManager {
   private environmentRotationDegrees = 0
   private usesPmrem = false
   private pmremGenerator: PMREMGeneratorLike | null = null
+  private disposed = false
+  private backgroundRequestVersion = 0
+  private environmentRequestVersion = 0
 
   constructor(
     private readonly context: EngineContext,
@@ -56,6 +59,7 @@ export class EnvironmentManager {
   }
 
   public init(): void {
+    this.disposed = false
     this.pmremGenerator = this.createPmremGenerator(this.rendererManager.instance)
     this.pmremGenerator.compileEquirectangularShader()
     this.syncSceneEnvironmentTuning()
@@ -63,6 +67,9 @@ export class EnvironmentManager {
   }
 
   public dispose(): void {
+    this.disposed = true
+    this.backgroundRequestVersion += 1
+    this.environmentRequestVersion += 1
     this.clearEnvironment()
     this.clearBackground()
     this.pmremGenerator?.dispose()
@@ -72,23 +79,36 @@ export class EnvironmentManager {
   public setBackgroundColor(color: ColorRepresentation): void {
     const nextColor = new Color(color)
 
+    this.backgroundRequestVersion += 1
     this.releaseBackgroundMap()
     this.sceneManager.sceneGraph.background = nextColor
     this.backgroundColor = `#${nextColor.getHexString()}`
   }
 
   public clearBackground(): void {
+    this.backgroundRequestVersion += 1
     this.releaseBackgroundMap()
     this.sceneManager.sceneGraph.background = null
     this.backgroundColor = null
   }
 
   public async setBackgroundMapFromURL(url: string): Promise<void> {
+    if (this.disposed) {
+      return
+    }
+
     if (this.backgroundMapUrl === url) {
       return
     }
 
+    const requestVersion = ++this.backgroundRequestVersion
     const resource = await this.loadEnvironmentResource(url)
+
+    if (this.disposed || requestVersion !== this.backgroundRequestVersion) {
+      this.assetCacheManager.release('environment', url)
+      return
+    }
+
     const previousBackgroundMapUrl = this.backgroundMapUrl
 
     this.sceneManager.sceneGraph.background = resource.backgroundTexture
@@ -102,11 +122,22 @@ export class EnvironmentManager {
   }
 
   public async setEnvironmentMapFromURL(url: string): Promise<void> {
+    if (this.disposed) {
+      return
+    }
+
     if (this.environmentMapUrl === url) {
       return
     }
 
+    const requestVersion = ++this.environmentRequestVersion
     const resource = await this.loadEnvironmentResource(url)
+
+    if (this.disposed || requestVersion !== this.environmentRequestVersion) {
+      this.assetCacheManager.release('environment', url)
+      return
+    }
+
     const previousEnvironmentMapUrl = this.environmentMapUrl
 
     this.sceneManager.sceneGraph.environment = resource.environmentTexture
@@ -120,6 +151,7 @@ export class EnvironmentManager {
   }
 
   public clearEnvironment(): void {
+    this.environmentRequestVersion += 1
     this.releaseEnvironmentMap()
     this.sceneManager.sceneGraph.environment = null
     this.usesPmrem = false

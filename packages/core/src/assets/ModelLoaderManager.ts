@@ -34,6 +34,7 @@ export class ModelLoaderManager {
   private readonly manager = new LoadingManager()
 
   private gltfLoader: GLTFLoader | null = null
+  private dracoLoader: DRACOLoader | null = null
   private fbxLoader: FBXLoader | null = null
   private objLoader: OBJLoader | null = null
   private stlLoader: STLLoader | null = null
@@ -75,7 +76,7 @@ export class ModelLoaderManager {
    * 如果未显式传入扩展名，会尝试根据 URL 后缀推断。
    */
   public async loadFromURL(url: string, extension?: string): Promise<Object3D> {
-    const ext = extension ?? url.split('.').pop()?.toLowerCase()
+    const ext = extension ?? inferModelExtensionFromUrl(url)
 
     if (!ext) {
       const error = new CerebroError({
@@ -133,6 +134,8 @@ export class ModelLoaderManager {
    * 释放内部缓存的各类 loader 实例引用。
    */
   public dispose(): void {
+    this.dracoLoader?.dispose()
+    this.dracoLoader = null
     this.gltfLoader = null
     this.fbxLoader = null
     this.objLoader = null
@@ -156,9 +159,9 @@ export class ModelLoaderManager {
   private getGLTFLoader(): GLTFLoader {
     if (!this.gltfLoader) {
       this.gltfLoader = new GLTFLoader(this.manager)
-      const dracoLoader = new DRACOLoader()
-      dracoLoader.setDecoderPath(this.context.configManager.dracoPath)
-      this.gltfLoader.setDRACOLoader(dracoLoader)
+      this.dracoLoader = new DRACOLoader()
+      this.dracoLoader.setDecoderPath(this.context.configManager.dracoPath)
+      this.gltfLoader.setDRACOLoader(this.dracoLoader)
     }
 
     return this.gltfLoader
@@ -480,4 +483,14 @@ export class ModelLoaderManager {
 
     return clips.filter((clip): clip is AnimationClip => clip instanceof AnimationClip)
   }
+}
+
+function inferModelExtensionFromUrl(url: string): string | undefined {
+  const sanitizedUrl = url.split(/[?#]/, 1)[0]
+
+  if (!sanitizedUrl) {
+    return undefined
+  }
+
+  return sanitizedUrl.split('.').pop()?.toLowerCase()
 }

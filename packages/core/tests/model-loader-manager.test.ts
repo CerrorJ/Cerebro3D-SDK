@@ -155,4 +155,36 @@ describe('ModelLoaderManager diagnostics', () => {
     manager.releaseLoadedModel(secondModel)
     expect(assetCacheManager.getState().modelEntryCount).toBe(0)
   })
+
+  it('infers remote model extensions correctly when the url contains query and hash segments', async () => {
+    const { manager } = createTestHarness()
+    const sourceModel = new Mesh(undefined, new MeshStandardMaterial())
+    const loadByExtension = vi.fn(async () => sourceModel)
+
+    ;(manager as unknown as { loadByExtension: typeof loadByExtension }).loadByExtension =
+      loadByExtension
+
+    await expect(
+      manager.loadFromURL('https://cdn.example.com/models/robot.glb?version=1#preview')
+    ).resolves.toBeInstanceOf(Object3D)
+
+    expect(loadByExtension).toHaveBeenCalledWith(
+      'https://cdn.example.com/models/robot.glb?version=1#preview',
+      'glb'
+    )
+  })
+
+  it('disposes retained draco decoder resources', () => {
+    const { manager } = createTestHarness()
+    const dispose = vi.fn()
+
+    ;(manager as unknown as { dracoLoader: { dispose: () => void } | null }).dracoLoader = {
+      dispose,
+    }
+
+    manager.dispose()
+
+    expect(dispose).toHaveBeenCalledTimes(1)
+    expect((manager as unknown as { dracoLoader: unknown }).dracoLoader).toBeNull()
+  })
 })

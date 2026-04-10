@@ -33,6 +33,8 @@ interface TextureOverrideRecord {
 export class TextureManager {
   private readonly loader: TextureLoaderLike
   private readonly overrides = new Map<string, TextureOverrideRecord>()
+  private readonly requestVersions = new Map<string, number>()
+  private disposed = false
 
   constructor(
     private readonly context: EngineContext,
@@ -87,6 +89,7 @@ export class TextureManager {
   }
 
   public clearChannelById(objectId: string, channel: TextureChannel): boolean {
+    this.invalidateChannelRequest(objectId, channel)
     const overrideRecord = this.overrides.get(objectId)
 
     if (!overrideRecord) {
@@ -133,6 +136,7 @@ export class TextureManager {
   }
 
   public clearById(objectId: string): boolean {
+    this.invalidateObjectRequests(objectId)
     const overrideRecord = this.overrides.get(objectId)
     const cleared = this.materialManager.clearScopedById('texture:manual', objectId)
 
@@ -153,6 +157,8 @@ export class TextureManager {
   }
 
   public dispose(): void {
+    this.disposed = true
+    this.requestVersions.clear()
     this.clearAll()
   }
 
@@ -196,6 +202,10 @@ export class TextureManager {
     channel: TextureChannel,
     url: string
   ): Promise<boolean> {
+    if (this.disposed) {
+      return false
+    }
+
     const object = this.objectManager.findById(objectId)
 
     if (!object) {
@@ -211,10 +221,19 @@ export class TextureManager {
       return true
     }
 
+    const requestKey = this.getRequestKey(objectId, channel)
+    const requestVersion = (this.requestVersions.get(requestKey) ?? 0) + 1
+    this.requestVersions.set(requestKey, requestVersion)
     const texture =
       channel === 'color-map'
         ? await this.loadTexture(url)
         : await this.loadTextureByChannel(channel, url)
+
+    if (this.disposed || this.requestVersions.get(requestKey) !== requestVersion) {
+      this.assetCacheManager.release('texture', this.getTextureCacheKey(channel, url))
+      return false
+    }
+
     const applied = this.materialManager.applyScopedTextureById(
       'texture:manual',
       objectId,
@@ -296,6 +315,10 @@ export class TextureManager {
     return `${channel}:${url}`
   }
 
+  private getRequestKey(objectId: string, channel: TextureChannel): string {
+    return `${objectId}:${channel}`
+  }
+
   private getChannelUrl(
     overrideRecord: TextureOverrideRecord,
     channel: TextureChannel
@@ -370,5 +393,23 @@ export class TextureManager {
       ['roughness-map', overrideRecord.roughnessMapUrl],
       ['metalness-map', overrideRecord.metalnessMapUrl],
     ]
+  }
+
+  private invalidateChannelRequest(objectId: string, channel: TextureChannel): void {
+    const requestKey = this.getRequestKey(objectId, channel)
+    this.requestVersions.set(requestKey, (this.requestVersions.get(requestKey) ?? 0) + 1)
+  }
+
+  private invalidateObjectRequests(objectId: string): void {
+    const channels: TextureChannel[] = [
+      'color-map',
+      'normal-map',
+      'roughness-map',
+      'metalness-map',
+    ]
+
+    channels.forEach((channel) => {
+      this.invalidateChannelRequest(objectId, channel)
+    })
   }
 }

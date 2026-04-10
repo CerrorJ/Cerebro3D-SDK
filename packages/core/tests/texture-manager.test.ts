@@ -297,4 +297,32 @@ describe('TextureManager', () => {
       },
     })
   })
+
+  it('ignores late texture loads after dispose to avoid reviving cleared overrides', async () => {
+    let resolveTexture: ((texture: Texture) => void) | null = null
+    const { assetCacheManager, objectManager, textureManager } = createHarness(
+      vi.fn(
+        () =>
+          new Promise<Texture>((resolve) => {
+            resolveTexture = resolve
+          })
+      )
+    )
+    const mesh = createMesh('robot')
+
+    objectManager.add(mesh)
+    const pendingApply = textureManager.applyColorMapByName('robot', '/textures/checker.png')
+
+    await Promise.resolve()
+    textureManager.dispose()
+    expect(resolveTexture).not.toBeNull()
+    resolveTexture!(new Texture())
+
+    await expect(pendingApply).resolves.toBe(false)
+    expect((mesh.material as MeshStandardMaterial).map).toBeNull()
+    expect(textureManager.state.activeOverrideCount).toBe(0)
+    expect(assetCacheManager.getState().textureEntryCount).toBe(0)
+
+    objectManager.disposeObject(mesh)
+  })
 })

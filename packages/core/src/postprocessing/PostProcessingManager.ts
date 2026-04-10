@@ -1130,11 +1130,8 @@ function matchesVisualStyleState(
   state: Pick<
     PostProcessingState,
     | 'passOrder'
-    | 'bloomStyle'
     | 'outlineStyle'
     | 'outlineScope'
-    | 'outputStyle'
-    | 'antiAliasingStyle'
     | 'outlineEnabled'
     | 'bloomEnabled'
     | 'fxaaEnabled'
@@ -1149,11 +1146,8 @@ function matchesVisualStyleState(
 ): boolean {
   return (
     state.passOrder === visualStyleState.passOrder &&
-    state.bloomStyle === visualStyleState.bloomStyle &&
     state.outlineStyle === visualStyleState.outlineStyle &&
     state.outlineScope === visualStyleState.outlineScope &&
-    state.outputStyle === visualStyleState.outputStyle &&
-    state.antiAliasingStyle === visualStyleState.antiAliasingStyle &&
     state.outlineEnabled === visualStyleState.outlineEnabled &&
     state.bloomEnabled === visualStyleState.bloomEnabled &&
     state.fxaaEnabled === visualStyleState.fxaaEnabled &&

@@ -826,6 +826,82 @@ describe('PostProcessingManager', () => {
     expect(manager.state.visualStyle).toBe('technical')
   })
 
+  it('derives visual style from runtime combination even when child style labels differ', () => {
+    const eventBus = new EventBus()
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        instance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        } as WebGLRenderer,
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [] as Object3D[],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.applyAntiAliasingStyle('refined')
+    manager.setPassOrder('outline-before-bloom')
+    manager.applyOutlineStyle('balanced')
+    manager.setOutlineScope('all')
+    manager.setBloomEnabled(false)
+    manager.setBloomStrength(0.8)
+    manager.setBloomRadius(0.2)
+    manager.setBloomThreshold(0.85)
+    manager.setToneMapping('none')
+    manager.setToneMappingExposure(1)
+    manager.setOutputColorSpace('srgb')
+
+    expect(manager.state.antiAliasingStyle).toBe('refined')
+    expect(manager.state.outputStyle).toBeNull()
+    expect(manager.state.visualStyle).toBe('technical')
+  })
+
   it('applies stable view modes for business-facing post-processing states', () => {
     const eventBus = new EventBus()
     const manager = new PostProcessingManager(

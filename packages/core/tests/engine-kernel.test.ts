@@ -492,6 +492,50 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.shadowManager.clearAll).toHaveBeenCalled()
   })
 
+  it('drops late model loads after dispose instead of integrating them back into the scene', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    let resolveModel: ((model: object) => void) | null = null
+    const model = {
+      name: 'robot',
+      children: [],
+      visible: true,
+      type: 'Group',
+      traverse: vi.fn(),
+      removeFromParent: vi.fn(),
+      userData: {
+        __cerebroModelCacheUrl: '/models/robot.glb',
+      },
+    }
+
+    mockCreateEngineModules.mockImplementation(() => ({
+      ...modules,
+      modelLoaderManager: {
+        ...modules.modelLoaderManager,
+        loadFromURL: vi.fn(
+          () =>
+            new Promise<object>((resolve) => {
+              resolveModel = resolve
+            })
+        ),
+      },
+    }))
+
+    const kernel = await EngineKernel.create(container)
+    const pendingLoad = kernel.loadModelFromURL('/models/robot.glb')
+
+    await Promise.resolve()
+    await kernel.dispose()
+    expect(resolveModel).not.toBeNull()
+    resolveModel!(model)
+    await pendingLoad
+
+    expect(modules.objectManager.add).not.toHaveBeenCalled()
+    expect(modules.animationManager.registerObject).not.toHaveBeenCalled()
+    expect(modules.modelLoaderManager.releaseLoadedModel).toHaveBeenCalledWith(model)
+    expect(modules.objectManager.disposeObject).toHaveBeenCalledWith(model)
+  })
+
   it('bridges transform operations by name and by selection through the transform manager', async () => {
     const container = { innerHTML: 'active' } as HTMLElement
     const modules = createMockModules()

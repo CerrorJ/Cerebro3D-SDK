@@ -241,4 +241,65 @@ describe('EnvironmentManager', () => {
     expect(backgroundRotationSet).toHaveBeenLastCalledWith(0, Math.PI / 4, 0)
     expect(environmentRotationSet).toHaveBeenLastCalledWith(0, -Math.PI / 2, 0)
   })
+
+  it('ignores late environment loads after dispose to avoid reviving cleared scene state', async () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager(),
+      eventBus,
+      diagnosticsManager
+    )
+    const assetCacheManager = new AssetCacheManager()
+    const scene = new Scene()
+    let resolveTexture: ((texture: Texture) => void) | null = null
+    const hdrLoader = {
+      loadAsync: vi.fn(
+        () =>
+          new Promise<Texture>((resolve) => {
+            resolveTexture = resolve
+          })
+      ),
+    }
+    const manager = new EnvironmentManager(
+      context,
+      {
+        sceneGraph: scene,
+      } as never,
+      assetCacheManager,
+      {
+        instance: {} as never,
+      } as never,
+      {
+        hdrLoader,
+        createPmremGenerator: () => ({
+          compileEquirectangularShader: () => undefined,
+          fromEquirectangular: (texture) => ({
+            texture,
+            dispose: () => undefined,
+          }) as never,
+          dispose: () => undefined,
+        }),
+      }
+    )
+
+    manager.init()
+    const pendingApply = manager.setEnvironmentMapFromURL('/env/studio.hdr')
+
+    await Promise.resolve()
+    manager.dispose()
+    expect(resolveTexture).not.toBeNull()
+    resolveTexture!(new Texture())
+    await pendingApply
+
+    expect(scene.environment).toBeNull()
+    expect(manager.state.environmentMapUrl).toBeNull()
+    expect(assetCacheManager.getState().environmentEntryCount).toBe(0)
+  })
 })

@@ -125,4 +125,87 @@ describe('ShadowManager', () => {
     expect(mesh.receiveShadow).toBe(false)
     expect(manager.state.objects).toEqual([])
   })
+
+  it('restores authored shadow defaults instead of hard-resetting to false', () => {
+    const renderer = {
+      shadowMap: {
+        enabled: false,
+        type: BasicShadowMap,
+      },
+    } as unknown as WebGLRenderer
+    const light = new DirectionalLight()
+    const object = new Object3D()
+    const mesh = new Mesh(undefined, new MeshStandardMaterial())
+    const child = new Mesh(undefined, new MeshStandardMaterial())
+
+    object.name = 'robot'
+    mesh.castShadow = true
+    mesh.receiveShadow = false
+    child.castShadow = false
+    child.receiveShadow = true
+    object.add(mesh)
+    mesh.add(child)
+
+    const manager = new ShadowManager(
+      {
+        instance: renderer,
+      } as never,
+      {
+        mainDirectionalLight: light,
+      } as never,
+      {
+        findByName: vi.fn((name: string) => (name === 'robot' ? object : null)),
+        findById: vi.fn((objectId: string) => (objectId === object.uuid ? object : null)),
+      } as never
+    )
+
+    expect(manager.setCastShadowByName('robot', false)).toBe(true)
+    expect(manager.setReceiveShadowByName('robot', true)).toBe(true)
+    expect(mesh.castShadow).toBe(false)
+    expect(mesh.receiveShadow).toBe(true)
+    expect(child.castShadow).toBe(false)
+    expect(child.receiveShadow).toBe(true)
+
+    expect(manager.clearByName('robot')).toBe(true)
+    expect(mesh.castShadow).toBe(true)
+    expect(mesh.receiveShadow).toBe(false)
+    expect(child.castShadow).toBe(false)
+    expect(child.receiveShadow).toBe(true)
+    expect(manager.state.objects).toEqual([])
+  })
+
+  it('does not mutate unmanaged object shadow flags when clearing', () => {
+    const renderer = {
+      shadowMap: {
+        enabled: false,
+        type: BasicShadowMap,
+      },
+    } as unknown as WebGLRenderer
+    const light = new DirectionalLight()
+    const object = new Object3D()
+    const mesh = new Mesh(undefined, new MeshStandardMaterial())
+
+    object.name = 'robot'
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    object.add(mesh)
+
+    const manager = new ShadowManager(
+      {
+        instance: renderer,
+      } as never,
+      {
+        mainDirectionalLight: light,
+      } as never,
+      {
+        findByName: vi.fn((name: string) => (name === 'robot' ? object : null)),
+        findById: vi.fn((objectId: string) => (objectId === object.uuid ? object : null)),
+      } as never
+    )
+
+    expect(manager.clearByName('robot')).toBe(true)
+    expect(mesh.castShadow).toBe(true)
+    expect(mesh.receiveShadow).toBe(true)
+    expect(manager.state.objects).toEqual([])
+  })
 })
