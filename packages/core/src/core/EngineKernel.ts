@@ -37,6 +37,7 @@ import type { MaterialState } from '../materials/types'
 import type {
   PostProcessingAntiAliasingStyle,
   PostProcessingBloomStyle,
+  PostProcessingOutlineScope,
   PostProcessingOutlineStyle,
   PostProcessingOutputColorSpace,
   PostProcessingOutputStyle,
@@ -47,6 +48,7 @@ import type {
   PostProcessingState,
   PostProcessingToneMapping,
   PostProcessingVisualStyle,
+  PostProcessingViewMode,
 } from '../postprocessing/types'
 import type { ViewportState } from '../render/types'
 import type { TransformInput } from '../scene/types'
@@ -255,6 +257,11 @@ export class EngineKernel {
     this.modules.postProcessingManager.applyQualityProfile(profile)
   }
 
+  public applyPostProcessingViewMode(mode: PostProcessingViewMode): void {
+    this.assertRunning('applyPostProcessingViewMode')
+    this.modules.postProcessingManager.applyViewMode(mode)
+  }
+
   public setPostProcessingPassOrder(passOrder: PostProcessingPassOrder): void {
     this.assertRunning('setPostProcessingPassOrder')
     this.modules.postProcessingManager.setPassOrder(passOrder)
@@ -268,6 +275,16 @@ export class EngineKernel {
   public applyPostProcessingOutlineStyle(style: PostProcessingOutlineStyle): void {
     this.assertRunning('applyPostProcessingOutlineStyle')
     this.modules.postProcessingManager.applyOutlineStyle(style)
+  }
+
+  public setPostProcessingOutlineScope(scope: PostProcessingOutlineScope): void {
+    this.assertRunning('setPostProcessingOutlineScope')
+    this.modules.postProcessingManager.setOutlineScope(scope)
+  }
+
+  public restorePostProcessingBaseSemantic(): void {
+    this.assertRunning('restorePostProcessingBaseSemantic')
+    this.modules.postProcessingManager.restoreBaseSemantic()
   }
 
   public applyPostProcessingVisualStyle(style: PostProcessingVisualStyle): void {

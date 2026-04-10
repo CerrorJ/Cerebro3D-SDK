@@ -172,6 +172,7 @@ function createMockModules() {
       state: {
         enabled: false,
         preset: null,
+        viewMode: null,
         visualStyle: null,
         qualityProfile: null,
         passOrder: 'outline-before-bloom',
@@ -180,6 +181,7 @@ function createMockModules() {
         effectiveResolutionScale: 1,
         bloomStyle: null,
         outlineStyle: null,
+        outlineScope: 'all',
         outputStyle: null,
         antiAliasingStyle: null,
         toneMapping: 'none',
@@ -191,13 +193,21 @@ function createMockModules() {
         bloomStrength: 0.8,
         bloomRadius: 0.2,
         bloomThreshold: 0.85,
+        semanticBase: {
+          kind: 'manual',
+          label: null,
+        },
+        overrideKeys: [],
       },
       setEnabled: vi.fn(),
       applyPreset: vi.fn(),
       applyQualityProfile: vi.fn(),
+      applyViewMode: vi.fn(),
       setPassOrder: vi.fn(),
       applyBloomStyle: vi.fn(),
       applyOutlineStyle: vi.fn(),
+      setOutlineScope: vi.fn(),
+      restoreBaseSemantic: vi.fn(),
       applyVisualStyle: vi.fn(),
       applyAntiAliasingStyle: vi.fn(),
       applyOutputStyle: vi.fn(),
@@ -795,6 +805,7 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(kernel.getPostProcessingState()).toMatchObject({
       enabled: false,
       preset: null,
+      viewMode: null,
       visualStyle: null,
       qualityProfile: null,
       passOrder: 'outline-before-bloom',
@@ -803,6 +814,7 @@ describe('EngineKernel high-risk boundaries', () => {
       effectiveResolutionScale: 1,
       bloomStyle: null,
       outlineStyle: null,
+      outlineScope: 'all',
       outputStyle: null,
       antiAliasingStyle: null,
       toneMapping: 'none',
@@ -811,13 +823,21 @@ describe('EngineKernel high-risk boundaries', () => {
       outlineEnabled: false,
       bloomEnabled: false,
       fxaaEnabled: false,
+      semanticBase: {
+        kind: 'manual',
+        label: null,
+      },
+      overrideKeys: [],
     })
     kernel.setPostProcessingEnabled(true)
     kernel.applyPostProcessingPreset('clarity')
     kernel.applyPostProcessingQualityProfile('quality')
+    kernel.applyPostProcessingViewMode('inspect')
     kernel.setPostProcessingPassOrder('bloom-before-outline')
     kernel.applyPostProcessingBloomStyle('dramatic')
     kernel.applyPostProcessingOutlineStyle('bold')
+    kernel.setPostProcessingOutlineScope('selection-only')
+    kernel.restorePostProcessingBaseSemantic()
     kernel.applyPostProcessingVisualStyle('cinematic')
     kernel.applyPostProcessingAntiAliasingStyle('refined')
     kernel.applyPostProcessingOutputStyle('filmic')
@@ -836,11 +856,16 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.postProcessingManager.setEnabled).toHaveBeenCalledWith(true)
     expect(modules.postProcessingManager.applyPreset).toHaveBeenCalledWith('clarity')
     expect(modules.postProcessingManager.applyQualityProfile).toHaveBeenCalledWith('quality')
+    expect(modules.postProcessingManager.applyViewMode).toHaveBeenCalledWith('inspect')
     expect(modules.postProcessingManager.setPassOrder).toHaveBeenCalledWith(
       'bloom-before-outline'
     )
     expect(modules.postProcessingManager.applyBloomStyle).toHaveBeenCalledWith('dramatic')
     expect(modules.postProcessingManager.applyOutlineStyle).toHaveBeenCalledWith('bold')
+    expect(modules.postProcessingManager.setOutlineScope).toHaveBeenCalledWith(
+      'selection-only'
+    )
+    expect(modules.postProcessingManager.restoreBaseSemantic).toHaveBeenCalled()
     expect(modules.postProcessingManager.applyVisualStyle).toHaveBeenCalledWith('cinematic')
     expect(modules.postProcessingManager.applyAntiAliasingStyle).toHaveBeenCalledWith('refined')
     expect(modules.postProcessingManager.applyOutputStyle).toHaveBeenCalledWith('filmic')

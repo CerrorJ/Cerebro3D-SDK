@@ -100,9 +100,12 @@ interface EngineKernelStub {
   setPostProcessingEnabled: ReturnType<typeof vi.fn>
   applyPostProcessingPreset: ReturnType<typeof vi.fn>
   applyPostProcessingQualityProfile: ReturnType<typeof vi.fn>
+  applyPostProcessingViewMode: ReturnType<typeof vi.fn>
   setPostProcessingPassOrder: ReturnType<typeof vi.fn>
   applyPostProcessingBloomStyle: ReturnType<typeof vi.fn>
   applyPostProcessingOutlineStyle: ReturnType<typeof vi.fn>
+  setPostProcessingOutlineScope: ReturnType<typeof vi.fn>
+  restorePostProcessingBaseSemantic: ReturnType<typeof vi.fn>
   applyPostProcessingVisualStyle: ReturnType<typeof vi.fn>
   applyPostProcessingAntiAliasingStyle: ReturnType<typeof vi.fn>
   applyPostProcessingOutputStyle: ReturnType<typeof vi.fn>
@@ -374,6 +377,7 @@ function createKernelStub(): EngineKernelStub {
     getPostProcessingState: vi.fn(() => ({
       enabled: false,
       preset: null,
+      viewMode: null,
       visualStyle: null,
       qualityProfile: null,
       passOrder: 'outline-before-bloom',
@@ -382,6 +386,7 @@ function createKernelStub(): EngineKernelStub {
       effectiveResolutionScale: 1,
       bloomStyle: null,
       outlineStyle: null,
+      outlineScope: 'all',
       outputStyle: null,
       antiAliasingStyle: null,
       toneMapping: 'none',
@@ -393,13 +398,21 @@ function createKernelStub(): EngineKernelStub {
       bloomStrength: 0.8,
       bloomRadius: 0.2,
       bloomThreshold: 0.85,
+      semanticBase: {
+        kind: 'manual',
+        label: null,
+      },
+      overrideKeys: [],
     })),
     setPostProcessingEnabled: vi.fn(),
     applyPostProcessingPreset: vi.fn(),
     applyPostProcessingQualityProfile: vi.fn(),
+    applyPostProcessingViewMode: vi.fn(),
     setPostProcessingPassOrder: vi.fn(),
     applyPostProcessingBloomStyle: vi.fn(),
     applyPostProcessingOutlineStyle: vi.fn(),
+    setPostProcessingOutlineScope: vi.fn(),
+    restorePostProcessingBaseSemantic: vi.fn(),
     applyPostProcessingVisualStyle: vi.fn(),
     applyPostProcessingAntiAliasingStyle: vi.fn(),
     applyPostProcessingOutputStyle: vi.fn(),
@@ -639,9 +652,12 @@ describe('CerebroEngine facade', () => {
     engine.postprocessing.setEnabled(true)
     engine.postprocessing.applyPreset('cinematic')
     engine.postprocessing.applyQualityProfile('performance')
+    engine.postprocessing.applyViewMode('inspect')
     engine.postprocessing.setPassOrder('bloom-before-outline')
     engine.postprocessing.applyBloomStyle('subtle')
     engine.postprocessing.applyOutlineStyle('soft')
+    engine.postprocessing.setOutlineScope('selection-only')
+    engine.postprocessing.restoreBaseSemantic()
     engine.postprocessing.applyVisualStyle('balanced')
     engine.postprocessing.applyAntiAliasingStyle('balanced')
     engine.postprocessing.applyOutputStyle('vivid')
@@ -835,9 +851,12 @@ describe('CerebroEngine facade', () => {
     expect(kernel.setPostProcessingEnabled).toHaveBeenCalledWith(true)
     expect(kernel.applyPostProcessingPreset).toHaveBeenCalledWith('cinematic')
     expect(kernel.applyPostProcessingQualityProfile).toHaveBeenCalledWith('performance')
+    expect(kernel.applyPostProcessingViewMode).toHaveBeenCalledWith('inspect')
     expect(kernel.setPostProcessingPassOrder).toHaveBeenCalledWith('bloom-before-outline')
     expect(kernel.applyPostProcessingBloomStyle).toHaveBeenCalledWith('subtle')
     expect(kernel.applyPostProcessingOutlineStyle).toHaveBeenCalledWith('soft')
+    expect(kernel.setPostProcessingOutlineScope).toHaveBeenCalledWith('selection-only')
+    expect(kernel.restorePostProcessingBaseSemantic).toHaveBeenCalled()
     expect(kernel.applyPostProcessingVisualStyle).toHaveBeenCalledWith('balanced')
     expect(kernel.applyPostProcessingAntiAliasingStyle).toHaveBeenCalledWith('balanced')
     expect(kernel.applyPostProcessingOutputStyle).toHaveBeenCalledWith('vivid')

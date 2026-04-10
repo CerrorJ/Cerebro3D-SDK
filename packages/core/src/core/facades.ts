@@ -18,6 +18,7 @@ import type { MaterialState } from '../materials/types'
 import type {
   PostProcessingAntiAliasingStyle,
   PostProcessingBloomStyle,
+  PostProcessingOutlineScope,
   PostProcessingOutlineStyle,
   PostProcessingOutputColorSpace,
   PostProcessingOutputStyle,
@@ -28,6 +29,7 @@ import type {
   PostProcessingState,
   PostProcessingToneMapping,
   PostProcessingVisualStyle,
+  PostProcessingViewMode,
 } from '../postprocessing/types'
 import type { TextureChannel, TextureState } from '../textures/types'
 import type { ViewportState } from '../render/types'
@@ -569,6 +571,11 @@ export interface PostProcessingFacade {
   applyQualityProfile(profile: PostProcessingQualityProfile): void
 
   /**
+   * 应用面向业务状态切换的稳定视图模式。
+   */
+  applyViewMode(mode: PostProcessingViewMode): void
+
+  /**
    * 设置稳定的后处理 pass 排序语义。
    */
   setPassOrder(passOrder: PostProcessingPassOrder): void
@@ -582,6 +589,16 @@ export interface PostProcessingFacade {
    * 应用稳定的 Outline 风格语义。
    */
   applyOutlineStyle(style: PostProcessingOutlineStyle): void
+
+  /**
+   * 设置稳定的 Outline 作用域语义。
+   */
+  setOutlineScope(scope: PostProcessingOutlineScope): void
+
+  /**
+   * 恢复当前基础后处理语义并清空叠加覆盖。
+   */
+  restoreBaseSemantic(): void
 
   /**
    * 应用稳定的视觉组合风格语义。

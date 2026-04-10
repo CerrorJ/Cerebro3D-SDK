@@ -25,16 +25,20 @@ import type { ObjectManager } from '../scene/ObjectManager'
 import type {
   PostProcessingAntiAliasingStyle,
   PostProcessingBloomStyle,
+  PostProcessingOutlineScope,
   PostProcessingOutlineStyle,
+  PostProcessingOverrideKey,
   PostProcessingOutputColorSpace,
   PostProcessingOutputStyle,
   PostProcessingPassOrder,
   PostProcessingPreset,
   PostProcessingQualityProfile,
   PostProcessingResolutionStrategy,
+  PostProcessingSemanticBase,
   PostProcessingState,
   PostProcessingToneMapping,
   PostProcessingVisualStyle,
+  PostProcessingViewMode,
 } from './types'
 
 interface EffectComposerLike {
@@ -89,6 +93,8 @@ interface PostProcessingManagerOptions {
   ) => OutlinePassLike
 }
 
+type PostProcessingBaseSnapshot = Omit<PostProcessingState, 'semanticBase' | 'overrideKeys'>
+
 /**
  * 统一维护基础后处理管线。
  * 当前阶段先接入 composer、RenderPass、Bloom 与 FXAA。
@@ -97,6 +103,7 @@ export class PostProcessingManager implements LifecycleParticipant {
   private stateValue: PostProcessingState = {
     enabled: false,
     preset: null,
+    viewMode: null,
     visualStyle: null,
     qualityProfile: null,
     passOrder: 'outline-before-bloom',
@@ -105,6 +112,7 @@ export class PostProcessingManager implements LifecycleParticipant {
     effectiveResolutionScale: 1,
     bloomStyle: null,
     outlineStyle: null,
+    outlineScope: 'all',
     outputStyle: null,
     antiAliasingStyle: null,
     toneMapping: 'none',
@@ -116,7 +124,17 @@ export class PostProcessingManager implements LifecycleParticipant {
     bloomStrength: 0.8,
     bloomRadius: 0.2,
     bloomThreshold: 0.85,
+    semanticBase: {
+      kind: 'manual',
+      label: null,
+    },
+    overrideKeys: [],
   }
+  private semanticBaseSnapshot: PostProcessingBaseSnapshot | null = null
+  private preferredQualityProfile: PostProcessingQualityProfile | null = null
+  private preferredBloomStyle: PostProcessingBloomStyle | null = null
+  private preferredOutputStyle: PostProcessingOutputStyle | null = null
+  private preferredAntiAliasingStyle: PostProcessingAntiAliasingStyle | null = null
 
   private composer: EffectComposerLike | null = null
   private renderPass: RenderPassLike | null = null
@@ -160,7 +178,11 @@ export class PostProcessingManager implements LifecycleParticipant {
    * 当前后处理状态快照。
    */
   public get state(): Readonly<PostProcessingState> {
-    return { ...this.stateValue }
+    return {
+      ...this.stateValue,
+      semanticBase: { ...this.stateValue.semanticBase },
+      overrideKeys: [...this.stateValue.overrideKeys],
+    }
   }
 
   public init(): void {
@@ -229,159 +251,228 @@ export class PostProcessingManager implements LifecycleParticipant {
   public setEnabled(enabled: boolean): void {
     this.updateState({
       enabled,
-    })
+    }, ['enabled'])
   }
 
   public applyPreset(preset: PostProcessingPreset): void {
-    this.stateValue = {
-      ...getPostProcessingPresetState(preset),
-      effectiveResolutionScale: this.stateValue.effectiveResolutionScale,
-      preset,
-    }
-    this.syncResolvedResolutionScale()
-    this.syncPassSettings()
+    this.setSemanticBaseState(
+      {
+        kind: 'preset',
+        label: preset,
+      },
+      {
+        ...getPostProcessingPresetState(preset),
+        effectiveResolutionScale: this.stateValue.effectiveResolutionScale,
+        preset,
+      }
+    )
   }
 
   public applyQualityProfile(profile: PostProcessingQualityProfile): void {
+    this.preferredQualityProfile = profile
     this.updateState({
+      viewMode: null,
       qualityProfile: profile,
       resolutionStrategy: getResolutionStrategyForQualityProfile(profile),
       resolutionScale: getResolutionScaleForQualityProfile(profile),
-    })
+    }, ['quality-profile'])
+  }
+
+  public applyViewMode(mode: PostProcessingViewMode): void {
+    this.setSemanticBaseState(
+      {
+        kind: 'view-mode',
+        label: mode,
+      },
+      {
+        ...getViewModeState(mode),
+      }
+    )
   }
 
   public applyVisualStyle(style: PostProcessingVisualStyle): void {
-    this.updateState({
-      visualStyle: style,
-      ...getVisualStyleState(style),
-    })
+    this.setSemanticBaseState(
+      {
+        kind: 'visual-style',
+        label: style,
+      },
+      {
+        viewMode: null,
+        visualStyle: style,
+        ...getVisualStyleState(style),
+      }
+    )
   }
 
   public applyAntiAliasingStyle(style: PostProcessingAntiAliasingStyle): void {
+    this.preferredAntiAliasingStyle = style
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       antiAliasingStyle: style,
       ...getAntiAliasingStyleState(style),
-    })
+    }, ['anti-aliasing-style'])
   }
 
   public setPassOrder(passOrder: PostProcessingPassOrder): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       passOrder,
-    })
+    }, ['pass-order'])
   }
 
   public setBloomEnabled(enabled: boolean): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       bloomEnabled: enabled,
-    })
+    }, ['bloom-enabled'])
   }
 
   public setFxaaEnabled(enabled: boolean): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       antiAliasingStyle: null,
       fxaaEnabled: enabled,
-    })
+    }, ['fxaa-enabled'])
   }
 
   public setBloomStrength(strength: number): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       bloomStyle: null,
       bloomStrength: clampNumber(strength, 0, 3),
-    })
+    }, ['bloom-strength'])
   }
 
   public setBloomRadius(radius: number): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       bloomStyle: null,
       bloomRadius: clampNumber(radius, 0, 1),
-    })
+    }, ['bloom-radius'])
   }
 
   public setBloomThreshold(threshold: number): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       bloomStyle: null,
       bloomThreshold: clampNumber(threshold, 0, 1),
-    })
+    }, ['bloom-threshold'])
   }
 
   public applyBloomStyle(style: PostProcessingBloomStyle): void {
+    this.preferredBloomStyle = style
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       bloomStyle: style,
       bloomEnabled: true,
       ...getBloomStyleState(style),
-    })
+    }, ['bloom-style'])
   }
 
   public applyOutlineStyle(style: PostProcessingOutlineStyle): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       outlineStyle: style,
       outlineEnabled: true,
-    })
+    }, ['outline-style'])
+  }
+
+  public setOutlineScope(scope: PostProcessingOutlineScope): void {
+    this.updateState({
+      viewMode: null,
+      visualStyle: null,
+      outlineScope: scope,
+    }, ['outline-scope'])
   }
 
   public setResolutionStrategy(strategy: PostProcessingResolutionStrategy): void {
     this.updateState({
+      viewMode: null,
       resolutionStrategy: strategy,
       resolutionScale:
         strategy === 'manual'
           ? this.stateValue.resolutionScale
           : getResolutionScaleForStrategy(strategy),
-    })
+    }, ['resolution-strategy'])
   }
 
   public setResolutionScale(scale: number): void {
     this.updateState({
+      viewMode: null,
       resolutionStrategy: 'manual',
       resolutionScale: clampNumber(scale, 0.5, 1.5),
-    })
+    }, ['resolution-scale'])
   }
 
   public setToneMapping(toneMapping: PostProcessingToneMapping): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       outputStyle: null,
       toneMapping,
-    })
+    }, ['tone-mapping'])
   }
 
   public setToneMappingExposure(exposure: number): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       outputStyle: null,
       toneMappingExposure: clampNumber(exposure, 0, 5),
-    })
+    }, ['tone-mapping-exposure'])
   }
 
   public setOutputColorSpace(outputColorSpace: PostProcessingOutputColorSpace): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       outputStyle: null,
       outputColorSpace,
-    })
+    }, ['output-color-space'])
   }
 
   public applyOutputStyle(style: PostProcessingOutputStyle): void {
+    this.preferredOutputStyle = style
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       outputStyle: style,
       ...getOutputStyleState(style),
-    })
+    }, ['output-style'])
   }
 
   public setOutlineEnabled(enabled: boolean): void {
     this.updateState({
+      viewMode: null,
       visualStyle: null,
       outlineEnabled: enabled,
-    })
+    }, ['outline-enabled'])
+  }
+
+  public restoreBaseSemantic(): void {
+    switch (this.stateValue.semanticBase.kind) {
+      case 'preset':
+        this.applyPreset(this.stateValue.semanticBase.label)
+        return
+      case 'view-mode':
+        this.applyViewMode(this.stateValue.semanticBase.label)
+        return
+      case 'visual-style':
+        this.applyVisualStyle(this.stateValue.semanticBase.label)
+        return
+      case 'manual':
+      default:
+        return
+    }
   }
 
   private handleResize = (width: number, height: number): void => {
@@ -395,13 +486,17 @@ export class PostProcessingManager implements LifecycleParticipant {
 
     this.syncOutlinePass(
       this.hoverOutlinePass,
-      this.stateValue.outlineEnabled && highlightState.hoverEnabled,
+      isHoverOutlineScopeEnabled(this.stateValue.outlineScope) &&
+        this.stateValue.outlineEnabled &&
+        highlightState.hoverEnabled,
       highlightState.hoveredObjectId,
       highlightState.hoverColor
     )
     this.syncOutlinePass(
       this.selectionOutlinePass,
-      this.stateValue.outlineEnabled && highlightState.selectionEnabled,
+      isSelectionOutlineScopeEnabled(this.stateValue.outlineScope) &&
+        this.stateValue.outlineEnabled &&
+        highlightState.selectionEnabled,
       highlightState.selectedObjectId,
       highlightState.selectionColor
     )
@@ -427,8 +522,11 @@ export class PostProcessingManager implements LifecycleParticipant {
     outlinePass.hiddenEdgeColor.copy(visibleColor).multiplyScalar(outlineStyle.hiddenColorScalar)
   }
 
-  private updateState(patch: Partial<PostProcessingState>): void {
-    this.stateValue = {
+  private updateState(
+    patch: Partial<PostProcessingState>,
+    overrideKeys: PostProcessingOverrideKey[] = []
+  ): void {
+    const nextState = {
       ...this.stateValue,
       ...patch,
       preset: patch.preset ?? null,
@@ -439,8 +537,141 @@ export class PostProcessingManager implements LifecycleParticipant {
             ? null
             : this.stateValue.qualityProfile,
     }
+    this.stateValue = this.normalizeSemanticState(nextState, overrideKeys)
     this.syncResolvedResolutionScale()
     this.syncPassSettings()
+  }
+
+  private setSemanticBaseState(
+    semanticBase: PostProcessingSemanticBase,
+    patch: Partial<PostProcessingState>
+  ): void {
+    const nextState = {
+      ...this.stateValue,
+      ...patch,
+      semanticBase,
+      overrideKeys: [],
+    }
+    this.semanticBaseSnapshot =
+      semanticBase.kind === 'manual' ? null : toBaseSnapshot(nextState)
+    this.preferredQualityProfile = nextState.qualityProfile
+    this.preferredBloomStyle = nextState.bloomStyle
+    this.preferredOutputStyle = nextState.outputStyle
+    this.preferredAntiAliasingStyle = nextState.antiAliasingStyle
+    this.stateValue = this.normalizeSemanticState(nextState, [])
+    this.syncResolvedResolutionScale()
+    this.syncPassSettings()
+  }
+
+  private normalizeSemanticState(
+    state: PostProcessingState,
+    overrideKeys: PostProcessingOverrideKey[]
+  ): PostProcessingState {
+    const mergedOverrideKeys = this.mergeOverrideKeys(state.overrideKeys, overrideKeys)
+    const activeOverrideKeys = this.filterActiveOverrideKeys(state, mergedOverrideKeys)
+
+    return {
+      ...state,
+      ...this.getSemanticLabelPatch(state.semanticBase, activeOverrideKeys),
+      ...this.getStableSemanticLabelPatch(state),
+      overrideKeys: activeOverrideKeys,
+    }
+  }
+
+  private mergeOverrideKeys(
+    existingOverrideKeys: PostProcessingOverrideKey[],
+    overrideKeys: PostProcessingOverrideKey[]
+  ): PostProcessingOverrideKey[] {
+    if (overrideKeys.length === 0) {
+      return [...existingOverrideKeys]
+    }
+
+    const mergedOverrideKeys = [...existingOverrideKeys]
+    overrideKeys.forEach((overrideKey) => {
+      if (!mergedOverrideKeys.includes(overrideKey)) {
+        mergedOverrideKeys.push(overrideKey)
+      }
+    })
+    return mergedOverrideKeys
+  }
+
+  private filterActiveOverrideKeys(
+    state: PostProcessingState,
+    overrideKeys: PostProcessingOverrideKey[]
+  ): PostProcessingOverrideKey[] {
+    if (state.semanticBase.kind === 'manual' || !this.semanticBaseSnapshot) {
+      return []
+    }
+
+    const semanticBaseSnapshot = this.semanticBaseSnapshot
+    return overrideKeys.filter((overrideKey) =>
+      isOverrideKeyActive(overrideKey, toBaseSnapshot(state), semanticBaseSnapshot)
+    )
+  }
+
+  private getSemanticLabelPatch(
+    semanticBase: PostProcessingSemanticBase,
+    overrideKeys: PostProcessingOverrideKey[]
+  ): Pick<PostProcessingState, 'preset' | 'viewMode' | 'visualStyle'> {
+    if (overrideKeys.length > 0) {
+      return {
+        preset: null,
+        viewMode: null,
+        visualStyle: null,
+      }
+    }
+
+    switch (semanticBase.kind) {
+      case 'preset':
+        return {
+          preset: semanticBase.label,
+          viewMode: null,
+          visualStyle: getPostProcessingPresetState(semanticBase.label).visualStyle,
+        }
+      case 'view-mode':
+        return {
+          preset: null,
+          viewMode: semanticBase.label,
+          visualStyle: null,
+        }
+      case 'visual-style':
+        return {
+          preset: null,
+          viewMode: null,
+          visualStyle: semanticBase.label,
+        }
+      case 'manual':
+      default:
+        return {
+          preset: null,
+          viewMode: null,
+          visualStyle: null,
+        }
+    }
+  }
+
+  private getStableSemanticLabelPatch(
+    state: PostProcessingState
+  ): Pick<
+    PostProcessingState,
+    | 'viewMode'
+    | 'qualityProfile'
+    | 'bloomStyle'
+    | 'outputStyle'
+    | 'antiAliasingStyle'
+    | 'visualStyle'
+  > {
+    return {
+      viewMode: resolveDerivedViewMode(state),
+      qualityProfile: resolvePreferredQualityProfile(state, this.preferredQualityProfile),
+      bloomStyle: resolvePreferredBloomStyle(state, this.preferredBloomStyle),
+      outputStyle: resolvePreferredOutputStyle(state, this.preferredOutputStyle),
+      antiAliasingStyle: resolvePreferredAntiAliasingStyle(
+        state,
+        this.preferredAntiAliasingStyle
+      ),
+      visualStyle: resolveDerivedVisualStyle(state),
+    }
   }
 
   private syncPassSettings(): void {
@@ -559,11 +790,15 @@ export class PostProcessingManager implements LifecycleParticipant {
 
 function getPostProcessingPresetState(
   preset: PostProcessingPreset
-): Omit<PostProcessingState, 'preset' | 'effectiveResolutionScale'> {
+): Omit<
+  PostProcessingState,
+  'preset' | 'effectiveResolutionScale' | 'semanticBase' | 'overrideKeys'
+> {
   switch (preset) {
     case 'performance':
       return {
         enabled: true,
+        viewMode: null,
         visualStyle: 'technical',
         qualityProfile: 'performance',
         passOrder: 'outline-before-bloom',
@@ -571,6 +806,7 @@ function getPostProcessingPresetState(
         resolutionScale: 0.75,
         bloomStyle: null,
         outlineStyle: null,
+        outlineScope: 'all',
         outputStyle: 'neutral',
         antiAliasingStyle: 'balanced',
         toneMapping: 'none',
@@ -586,6 +822,7 @@ function getPostProcessingPresetState(
     case 'clarity':
       return {
         enabled: true,
+        viewMode: null,
         visualStyle: 'balanced',
         qualityProfile: 'balanced',
         passOrder: 'outline-before-bloom',
@@ -593,6 +830,7 @@ function getPostProcessingPresetState(
         resolutionScale: 1,
         bloomStyle: null,
         outlineStyle: 'balanced',
+        outlineScope: 'all',
         outputStyle: 'vivid',
         antiAliasingStyle: 'refined',
         toneMapping: 'linear',
@@ -609,6 +847,7 @@ function getPostProcessingPresetState(
     default:
       return {
         enabled: true,
+        viewMode: null,
         visualStyle: 'cinematic',
         qualityProfile: 'quality',
         passOrder: 'bloom-before-outline',
@@ -616,6 +855,7 @@ function getPostProcessingPresetState(
         resolutionScale: 1.25,
         bloomStyle: 'dramatic',
         outlineStyle: 'bold',
+        outlineScope: 'all',
         outputStyle: 'filmic',
         antiAliasingStyle: 'refined',
         toneMapping: 'aces',
@@ -629,6 +869,301 @@ function getPostProcessingPresetState(
         bloomThreshold: 0.72,
       }
   }
+}
+
+function toBaseSnapshot(state: PostProcessingState): PostProcessingBaseSnapshot {
+  const { semanticBase: _semanticBase, overrideKeys: _overrideKeys, ...baseSnapshot } = state
+  return baseSnapshot
+}
+
+function isOverrideKeyActive(
+  overrideKey: PostProcessingOverrideKey,
+  currentState: PostProcessingBaseSnapshot,
+  baseState: PostProcessingBaseSnapshot
+): boolean {
+  switch (overrideKey) {
+    case 'enabled':
+      return currentState.enabled !== baseState.enabled
+    case 'quality-profile':
+      return (
+        currentState.resolutionStrategy !== baseState.resolutionStrategy ||
+        currentState.resolutionScale !== baseState.resolutionScale
+      )
+    case 'pass-order':
+      return currentState.passOrder !== baseState.passOrder
+    case 'bloom-style':
+      return (
+        currentState.bloomEnabled !== baseState.bloomEnabled ||
+        currentState.bloomStrength !== baseState.bloomStrength ||
+        currentState.bloomRadius !== baseState.bloomRadius ||
+        currentState.bloomThreshold !== baseState.bloomThreshold
+      )
+    case 'outline-style':
+      return (
+        currentState.outlineStyle !== baseState.outlineStyle ||
+        currentState.outlineEnabled !== baseState.outlineEnabled
+      )
+    case 'outline-scope':
+      return currentState.outlineScope !== baseState.outlineScope
+    case 'output-style':
+      return (
+        currentState.toneMapping !== baseState.toneMapping ||
+        currentState.toneMappingExposure !== baseState.toneMappingExposure ||
+        currentState.outputColorSpace !== baseState.outputColorSpace
+      )
+    case 'anti-aliasing-style':
+      return (
+        currentState.fxaaEnabled !== baseState.fxaaEnabled
+      )
+    case 'resolution-strategy':
+    case 'resolution-scale':
+      return (
+        currentState.resolutionStrategy !== baseState.resolutionStrategy ||
+        currentState.resolutionScale !== baseState.resolutionScale
+      )
+    case 'tone-mapping':
+      return currentState.toneMapping !== baseState.toneMapping
+    case 'tone-mapping-exposure':
+      return currentState.toneMappingExposure !== baseState.toneMappingExposure
+    case 'output-color-space':
+      return currentState.outputColorSpace !== baseState.outputColorSpace
+    case 'outline-enabled':
+      return currentState.outlineEnabled !== baseState.outlineEnabled
+    case 'bloom-enabled':
+      return currentState.bloomEnabled !== baseState.bloomEnabled
+    case 'fxaa-enabled':
+      return currentState.fxaaEnabled !== baseState.fxaaEnabled
+    case 'bloom-strength':
+      return currentState.bloomStrength !== baseState.bloomStrength
+    case 'bloom-radius':
+      return currentState.bloomRadius !== baseState.bloomRadius
+    case 'bloom-threshold':
+      return currentState.bloomThreshold !== baseState.bloomThreshold
+    default:
+      return false
+  }
+}
+
+function resolvePreferredQualityProfile(
+  state: Pick<PostProcessingState, 'qualityProfile' | 'resolutionStrategy' | 'resolutionScale'>,
+  preferredQualityProfile: PostProcessingQualityProfile | null
+): PostProcessingQualityProfile | null {
+  if (state.qualityProfile) {
+    return state.qualityProfile
+  }
+
+  if (!preferredQualityProfile) {
+    return null
+  }
+
+  return state.resolutionStrategy === getResolutionStrategyForQualityProfile(preferredQualityProfile) &&
+    state.resolutionScale === getResolutionScaleForQualityProfile(preferredQualityProfile)
+    ? preferredQualityProfile
+    : null
+}
+
+function resolvePreferredBloomStyle(
+  state: Pick<
+    PostProcessingState,
+    'bloomStyle' | 'bloomEnabled' | 'bloomStrength' | 'bloomRadius' | 'bloomThreshold'
+  >,
+  preferredBloomStyle: PostProcessingBloomStyle | null
+): PostProcessingBloomStyle | null {
+  if (state.bloomStyle) {
+    return state.bloomStyle
+  }
+
+  if (!preferredBloomStyle || state.bloomEnabled !== true) {
+    return null
+  }
+
+  const preferredBloomState = getBloomStyleState(preferredBloomStyle)
+  return state.bloomStrength === preferredBloomState.bloomStrength &&
+    state.bloomRadius === preferredBloomState.bloomRadius &&
+    state.bloomThreshold === preferredBloomState.bloomThreshold
+    ? preferredBloomStyle
+    : null
+}
+
+function resolvePreferredOutputStyle(
+  state: Pick<
+    PostProcessingState,
+    'outputStyle' | 'toneMapping' | 'toneMappingExposure' | 'outputColorSpace'
+  >,
+  preferredOutputStyle: PostProcessingOutputStyle | null
+): PostProcessingOutputStyle | null {
+  if (state.outputStyle) {
+    return state.outputStyle
+  }
+
+  if (!preferredOutputStyle) {
+    return null
+  }
+
+  const preferredOutputState = getOutputStyleState(preferredOutputStyle)
+  return state.toneMapping === preferredOutputState.toneMapping &&
+    state.toneMappingExposure === preferredOutputState.toneMappingExposure &&
+    state.outputColorSpace === preferredOutputState.outputColorSpace
+    ? preferredOutputStyle
+    : null
+}
+
+function resolvePreferredAntiAliasingStyle(
+  state: Pick<PostProcessingState, 'antiAliasingStyle' | 'fxaaEnabled'>,
+  preferredAntiAliasingStyle: PostProcessingAntiAliasingStyle | null
+): PostProcessingAntiAliasingStyle | null {
+  if (state.antiAliasingStyle) {
+    return state.antiAliasingStyle
+  }
+
+  if (!preferredAntiAliasingStyle) {
+    return null
+  }
+
+  return state.fxaaEnabled === getAntiAliasingStyleState(preferredAntiAliasingStyle).fxaaEnabled
+    ? preferredAntiAliasingStyle
+    : null
+}
+
+function resolveDerivedViewMode(
+  state: Pick<
+    PostProcessingState,
+    | 'viewMode'
+    | 'enabled'
+    | 'passOrder'
+    | 'resolutionStrategy'
+    | 'resolutionScale'
+    | 'outlineStyle'
+    | 'outlineScope'
+    | 'toneMapping'
+    | 'toneMappingExposure'
+    | 'outputColorSpace'
+    | 'outlineEnabled'
+    | 'bloomEnabled'
+    | 'fxaaEnabled'
+    | 'bloomStrength'
+    | 'bloomRadius'
+    | 'bloomThreshold'
+  >
+): PostProcessingViewMode | null {
+  if (state.viewMode) {
+    return state.viewMode
+  }
+
+  const viewModes: PostProcessingViewMode[] = ['browse', 'inspect', 'present']
+  return viewModes.find((viewMode) => matchesViewModeState(state, getViewModeState(viewMode))) ?? null
+}
+
+function matchesViewModeState(
+  state: Pick<
+    PostProcessingState,
+    | 'enabled'
+    | 'passOrder'
+    | 'resolutionStrategy'
+    | 'resolutionScale'
+    | 'outlineStyle'
+    | 'outlineScope'
+    | 'toneMapping'
+    | 'toneMappingExposure'
+    | 'outputColorSpace'
+    | 'outlineEnabled'
+    | 'bloomEnabled'
+    | 'fxaaEnabled'
+    | 'bloomStrength'
+    | 'bloomRadius'
+    | 'bloomThreshold'
+  >,
+  viewModeState: ReturnType<typeof getViewModeState>
+): boolean {
+  return (
+    state.enabled === viewModeState.enabled &&
+    state.passOrder === viewModeState.passOrder &&
+    state.resolutionStrategy === viewModeState.resolutionStrategy &&
+    state.resolutionScale === viewModeState.resolutionScale &&
+    state.outlineStyle === viewModeState.outlineStyle &&
+    state.outlineScope === viewModeState.outlineScope &&
+    state.toneMapping === viewModeState.toneMapping &&
+    state.toneMappingExposure === viewModeState.toneMappingExposure &&
+    state.outputColorSpace === viewModeState.outputColorSpace &&
+    state.outlineEnabled === viewModeState.outlineEnabled &&
+    state.bloomEnabled === viewModeState.bloomEnabled &&
+    state.fxaaEnabled === viewModeState.fxaaEnabled &&
+    state.bloomStrength === viewModeState.bloomStrength &&
+    state.bloomRadius === viewModeState.bloomRadius &&
+    state.bloomThreshold === viewModeState.bloomThreshold
+  )
+}
+
+function resolveDerivedVisualStyle(
+  state: Pick<
+    PostProcessingState,
+    | 'visualStyle'
+    | 'passOrder'
+    | 'bloomStyle'
+    | 'outlineStyle'
+    | 'outlineScope'
+    | 'outputStyle'
+    | 'antiAliasingStyle'
+    | 'outlineEnabled'
+    | 'bloomEnabled'
+    | 'fxaaEnabled'
+    | 'bloomStrength'
+    | 'bloomRadius'
+    | 'bloomThreshold'
+    | 'toneMapping'
+    | 'toneMappingExposure'
+    | 'outputColorSpace'
+  >
+): PostProcessingVisualStyle | null {
+  if (state.visualStyle) {
+    return state.visualStyle
+  }
+
+  const visualStyles: PostProcessingVisualStyle[] = ['technical', 'balanced', 'cinematic']
+  return (
+    visualStyles.find((visualStyle) => matchesVisualStyleState(state, getVisualStyleState(visualStyle))) ??
+    null
+  )
+}
+
+function matchesVisualStyleState(
+  state: Pick<
+    PostProcessingState,
+    | 'passOrder'
+    | 'bloomStyle'
+    | 'outlineStyle'
+    | 'outlineScope'
+    | 'outputStyle'
+    | 'antiAliasingStyle'
+    | 'outlineEnabled'
+    | 'bloomEnabled'
+    | 'fxaaEnabled'
+    | 'bloomStrength'
+    | 'bloomRadius'
+    | 'bloomThreshold'
+    | 'toneMapping'
+    | 'toneMappingExposure'
+    | 'outputColorSpace'
+  >,
+  visualStyleState: ReturnType<typeof getVisualStyleState>
+): boolean {
+  return (
+    state.passOrder === visualStyleState.passOrder &&
+    state.bloomStyle === visualStyleState.bloomStyle &&
+    state.outlineStyle === visualStyleState.outlineStyle &&
+    state.outlineScope === visualStyleState.outlineScope &&
+    state.outputStyle === visualStyleState.outputStyle &&
+    state.antiAliasingStyle === visualStyleState.antiAliasingStyle &&
+    state.outlineEnabled === visualStyleState.outlineEnabled &&
+    state.bloomEnabled === visualStyleState.bloomEnabled &&
+    state.fxaaEnabled === visualStyleState.fxaaEnabled &&
+    state.bloomStrength === visualStyleState.bloomStrength &&
+    state.bloomRadius === visualStyleState.bloomRadius &&
+    state.bloomThreshold === visualStyleState.bloomThreshold &&
+    state.toneMapping === visualStyleState.toneMapping &&
+    state.toneMappingExposure === visualStyleState.toneMappingExposure &&
+    state.outputColorSpace === visualStyleState.outputColorSpace
+  )
 }
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -797,6 +1332,7 @@ function getVisualStyleState(
   | 'passOrder'
   | 'bloomStyle'
   | 'outlineStyle'
+  | 'outlineScope'
   | 'outputStyle'
   | 'antiAliasingStyle'
   | 'outlineEnabled'
@@ -815,6 +1351,7 @@ function getVisualStyleState(
         passOrder: 'outline-before-bloom',
         bloomStyle: null,
         outlineStyle: 'balanced',
+        outlineScope: 'all',
         outputStyle: 'neutral',
         antiAliasingStyle: 'balanced',
         outlineEnabled: true,
@@ -828,6 +1365,7 @@ function getVisualStyleState(
         passOrder: 'bloom-before-outline',
         bloomStyle: 'dramatic',
         outlineStyle: 'bold',
+        outlineScope: 'all',
         outputStyle: 'filmic',
         antiAliasingStyle: 'refined',
         outlineEnabled: true,
@@ -842,6 +1380,7 @@ function getVisualStyleState(
         passOrder: 'outline-before-bloom',
         bloomStyle: 'subtle',
         outlineStyle: 'balanced',
+        outlineScope: 'all',
         outputStyle: 'vivid',
         antiAliasingStyle: 'balanced',
         outlineEnabled: true,
@@ -849,6 +1388,113 @@ function getVisualStyleState(
         ...getAntiAliasingStyleState('balanced'),
         ...getBloomStyleState('subtle'),
         ...getOutputStyleState('vivid'),
+      }
+  }
+}
+
+function getViewModeState(
+  mode: PostProcessingViewMode
+): Pick<
+  PostProcessingState,
+  | 'enabled'
+  | 'preset'
+  | 'viewMode'
+  | 'visualStyle'
+  | 'qualityProfile'
+  | 'passOrder'
+  | 'resolutionStrategy'
+  | 'resolutionScale'
+  | 'bloomStyle'
+  | 'outlineStyle'
+  | 'outlineScope'
+  | 'outputStyle'
+  | 'antiAliasingStyle'
+  | 'toneMapping'
+  | 'toneMappingExposure'
+  | 'outputColorSpace'
+  | 'outlineEnabled'
+  | 'bloomEnabled'
+  | 'fxaaEnabled'
+  | 'bloomStrength'
+  | 'bloomRadius'
+  | 'bloomThreshold'
+> {
+  switch (mode) {
+    case 'browse':
+      return {
+        enabled: true,
+        preset: null,
+        viewMode: 'browse',
+        visualStyle: null,
+        qualityProfile: 'balanced',
+        passOrder: 'outline-before-bloom',
+        resolutionStrategy: 'auto-balanced',
+        resolutionScale: 1,
+        bloomStyle: null,
+        outlineStyle: 'soft',
+        outlineScope: 'hover-only',
+        outputStyle: 'neutral',
+        antiAliasingStyle: 'balanced',
+        toneMapping: 'none',
+        toneMappingExposure: 1,
+        outputColorSpace: 'srgb',
+        outlineEnabled: true,
+        bloomEnabled: false,
+        fxaaEnabled: true,
+        bloomStrength: 0.8,
+        bloomRadius: 0.2,
+        bloomThreshold: 0.85,
+      }
+    case 'inspect':
+      return {
+        enabled: true,
+        preset: null,
+        viewMode: 'inspect',
+        visualStyle: null,
+        qualityProfile: 'quality',
+        passOrder: 'outline-before-bloom',
+        resolutionStrategy: 'auto-quality',
+        resolutionScale: 1.25,
+        bloomStyle: null,
+        outlineStyle: 'bold',
+        outlineScope: 'selection-only',
+        outputStyle: 'vivid',
+        antiAliasingStyle: 'refined',
+        toneMapping: 'linear',
+        toneMappingExposure: 1.05,
+        outputColorSpace: 'srgb',
+        outlineEnabled: true,
+        bloomEnabled: false,
+        fxaaEnabled: true,
+        bloomStrength: 0.8,
+        bloomRadius: 0.2,
+        bloomThreshold: 0.85,
+      }
+    case 'present':
+    default:
+      return {
+        enabled: true,
+        preset: null,
+        viewMode: 'present',
+        visualStyle: null,
+        qualityProfile: 'quality',
+        passOrder: 'bloom-before-outline',
+        resolutionStrategy: 'auto-quality',
+        resolutionScale: 1.25,
+        bloomStyle: 'dramatic',
+        outlineStyle: 'balanced',
+        outlineScope: 'all',
+        outputStyle: 'filmic',
+        antiAliasingStyle: 'refined',
+        toneMapping: 'aces',
+        toneMappingExposure: 1.1,
+        outputColorSpace: 'srgb',
+        outlineEnabled: true,
+        bloomEnabled: true,
+        fxaaEnabled: true,
+        bloomStrength: 1.2,
+        bloomRadius: 0.3,
+        bloomThreshold: 0.68,
       }
   }
 }
@@ -898,4 +1544,12 @@ function resolveEffectiveResolutionScale(
   }
 
   return clampNumber(baseScale * loadFactor, 0.5, 1.5)
+}
+
+function isHoverOutlineScopeEnabled(scope: PostProcessingOutlineScope): boolean {
+  return scope === 'all' || scope === 'hover-only'
+}
+
+function isSelectionOutlineScopeEnabled(scope: PostProcessingOutlineScope): boolean {
+  return scope === 'all' || scope === 'selection-only'
 }

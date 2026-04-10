@@ -141,7 +141,18 @@ describe('PostProcessingManager', () => {
     expect(selectionOutlinePass.selectedObjects).toEqual([selectedObject])
     expect(selectionOutlinePass.visibleEdgeColor.getHexString()).toBe('ffaa22')
     expect(manager.state.preset).toBeNull()
+    expect(manager.state.viewMode).toBeNull()
     expect(manager.state.visualStyle).toBeNull()
+    expect(manager.state.semanticBase).toEqual({
+      kind: 'preset',
+      label: 'clarity',
+    })
+    expect(manager.state.overrideKeys).toEqual([
+      'bloom-enabled',
+      'bloom-strength',
+      'bloom-radius',
+      'bloom-threshold',
+    ])
     expect(manager.state.qualityProfile).toBe('balanced')
     expect(manager.state.passOrder).toBe('outline-before-bloom')
     expect(manager.state.resolutionStrategy).toBe('auto-balanced')
@@ -149,8 +160,9 @@ describe('PostProcessingManager', () => {
     expect(manager.state.effectiveResolutionScale).toBe(1)
     expect(manager.state.bloomStyle).toBeNull()
     expect(manager.state.outlineStyle).toBe('balanced')
+    expect(manager.state.outlineScope).toBe('all')
     expect(manager.state.outputStyle).toBe('vivid')
-    expect(manager.state.antiAliasingStyle).toBeNull()
+    expect(manager.state.antiAliasingStyle).toBe('refined')
     expect(bloomPass).toMatchObject({
       enabled: true,
       strength: 1.3,
@@ -254,7 +266,13 @@ describe('PostProcessingManager', () => {
     expect(manager.state).toMatchObject({
       enabled: true,
       preset: 'cinematic',
+      viewMode: null,
       visualStyle: 'cinematic',
+      semanticBase: {
+        kind: 'preset',
+        label: 'cinematic',
+      },
+      overrideKeys: [],
       qualityProfile: 'quality',
       passOrder: 'bloom-before-outline',
       resolutionStrategy: 'auto-quality',
@@ -262,6 +280,7 @@ describe('PostProcessingManager', () => {
       effectiveResolutionScale: 1.25,
       bloomStyle: 'dramatic',
       outlineStyle: 'bold',
+      outlineScope: 'all',
       outputStyle: 'filmic',
       antiAliasingStyle: 'refined',
       toneMapping: 'aces',
@@ -288,6 +307,11 @@ describe('PostProcessingManager', () => {
     manager.setBloomThreshold(0.6)
 
     expect(manager.state.preset).toBeNull()
+    expect(manager.state.semanticBase).toEqual({
+      kind: 'preset',
+      label: 'cinematic',
+    })
+    expect(manager.state.overrideKeys).toEqual(['bloom-threshold'])
     expect(manager.state.qualityProfile).toBe('quality')
     expect(manager.state.bloomThreshold).toBe(0.6)
   })
@@ -370,13 +394,20 @@ describe('PostProcessingManager', () => {
 
     expect(manager.state).toMatchObject({
       preset: null,
+      viewMode: null,
       visualStyle: null,
+      semanticBase: {
+        kind: 'manual',
+        label: null,
+      },
+      overrideKeys: [],
       qualityProfile: null,
       resolutionStrategy: 'manual',
       resolutionScale: 1.4,
       effectiveResolutionScale: 1.4,
       bloomStyle: null,
       outlineStyle: null,
+      outlineScope: 'all',
       outputStyle: null,
       antiAliasingStyle: null,
       toneMapping: 'none',
@@ -387,6 +418,10 @@ describe('PostProcessingManager', () => {
     expect(rendererInstance.toneMappingExposure).toBeCloseTo(2.4)
     expect(rendererInstance.outputColorSpace).toBe(LinearSRGBColorSpace)
     expect(composerSetPixelRatio).toHaveBeenLastCalledWith(1.4)
+
+    manager.setResolutionStrategy('auto-performance')
+
+    expect(manager.state.qualityProfile).toBe('performance')
   })
 
   it('adapts effective resolution scale for stable auto strategies on large viewports', () => {
@@ -542,6 +577,10 @@ describe('PostProcessingManager', () => {
 
     expect(manager.state.bloomStyle).toBeNull()
     expect(manager.state.bloomStrength).toBe(1.1)
+
+    manager.setBloomStrength(0.45)
+
+    expect(manager.state.bloomStyle).toBe('subtle')
   })
 
   it('applies stable output styles and falls back to custom after manual output tuning', () => {
@@ -620,6 +659,10 @@ describe('PostProcessingManager', () => {
 
     expect(manager.state.outputStyle).toBeNull()
     expect(manager.state.outputColorSpace).toBe('linear-srgb')
+
+    manager.setOutputColorSpace('srgb')
+
+    expect(manager.state.outputStyle).toBe('filmic')
   })
 
   it('applies stable visual styles and falls back to custom after manual look tuning', () => {
@@ -685,9 +728,16 @@ describe('PostProcessingManager', () => {
 
     expect(manager.state).toMatchObject({
       visualStyle: 'technical',
+      viewMode: null,
+      semanticBase: {
+        kind: 'visual-style',
+        label: 'technical',
+      },
+      overrideKeys: [],
       passOrder: 'outline-before-bloom',
       bloomStyle: null,
       outlineStyle: 'balanced',
+      outlineScope: 'all',
       outputStyle: 'neutral',
       antiAliasingStyle: 'balanced',
       outlineEnabled: true,
@@ -699,7 +749,448 @@ describe('PostProcessingManager', () => {
     manager.applyBloomStyle('dramatic')
 
     expect(manager.state.visualStyle).toBeNull()
+    expect(manager.state.semanticBase).toEqual({
+      kind: 'visual-style',
+      label: 'technical',
+    })
+    expect(manager.state.overrideKeys).toEqual(['bloom-style'])
     expect(manager.state.bloomStyle).toBe('dramatic')
+  })
+
+  it('derives visual style labels again when the current combination matches a stable style', () => {
+    const eventBus = new EventBus()
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        instance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        } as WebGLRenderer,
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.applyOutputStyle('neutral')
+    manager.applyAntiAliasingStyle('balanced')
+    manager.setPassOrder('outline-before-bloom')
+    manager.applyOutlineStyle('balanced')
+    manager.setOutlineScope('all')
+    manager.setBloomEnabled(false)
+
+    expect(manager.state.visualStyle).toBe('technical')
+  })
+
+  it('applies stable view modes for business-facing post-processing states', () => {
+    const eventBus = new EventBus()
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        instance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        } as WebGLRenderer,
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.applyViewMode('browse')
+
+    expect(manager.state).toMatchObject({
+      preset: null,
+      viewMode: 'browse',
+      visualStyle: null,
+      semanticBase: {
+        kind: 'view-mode',
+        label: 'browse',
+      },
+      overrideKeys: [],
+      qualityProfile: 'balanced',
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'auto-balanced',
+      outlineStyle: 'soft',
+      outlineScope: 'hover-only',
+      outputStyle: 'neutral',
+      antiAliasingStyle: 'balanced',
+      outlineEnabled: true,
+      bloomEnabled: false,
+      fxaaEnabled: true,
+    })
+
+    manager.applyViewMode('inspect')
+
+    expect(manager.state).toMatchObject({
+      viewMode: 'inspect',
+      semanticBase: {
+        kind: 'view-mode',
+        label: 'inspect',
+      },
+      overrideKeys: [],
+      qualityProfile: 'quality',
+      resolutionStrategy: 'auto-quality',
+      outlineStyle: 'bold',
+      outlineScope: 'selection-only',
+      outputStyle: 'vivid',
+      antiAliasingStyle: 'refined',
+      toneMapping: 'linear',
+      bloomEnabled: false,
+    })
+
+    manager.applyViewMode('present')
+
+    expect(manager.state).toMatchObject({
+      viewMode: 'present',
+      semanticBase: {
+        kind: 'view-mode',
+        label: 'present',
+      },
+      overrideKeys: [],
+      passOrder: 'bloom-before-outline',
+      bloomStyle: 'dramatic',
+      outlineStyle: 'balanced',
+      outlineScope: 'all',
+      outputStyle: 'filmic',
+      antiAliasingStyle: 'refined',
+      toneMapping: 'aces',
+      bloomEnabled: true,
+    })
+
+    manager.setPassOrder('outline-before-bloom')
+
+    expect(manager.state.viewMode).toBeNull()
+    expect(manager.state.semanticBase).toEqual({
+      kind: 'view-mode',
+      label: 'present',
+    })
+    expect(manager.state.overrideKeys).toEqual(['pass-order'])
+  })
+
+  it('derives view mode labels again when the current combination matches a stable business view', () => {
+    const eventBus = new EventBus()
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        instance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        } as WebGLRenderer,
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.setEnabled(true)
+    manager.applyQualityProfile('quality')
+    manager.setPassOrder('outline-before-bloom')
+    manager.applyOutlineStyle('bold')
+    manager.setOutlineScope('selection-only')
+    manager.setToneMapping('linear')
+    manager.setToneMappingExposure(1.05)
+    manager.setOutputColorSpace('srgb')
+    manager.setOutlineEnabled(true)
+    manager.setBloomEnabled(false)
+    manager.setFxaaEnabled(true)
+
+    expect(manager.state.viewMode).toBe('inspect')
+    expect(manager.state.semanticBase).toEqual({
+      kind: 'manual',
+      label: null,
+    })
+    expect(manager.state.overrideKeys).toEqual([])
+  })
+
+  it('tracks semantic overrides and can restore the active base semantic', () => {
+    const eventBus = new EventBus()
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        instance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        } as WebGLRenderer,
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.applyViewMode('inspect')
+    manager.applyOutputStyle('filmic')
+    manager.setResolutionScale(0.9)
+
+    expect(manager.state.viewMode).toBeNull()
+    expect(manager.state.semanticBase).toEqual({
+      kind: 'view-mode',
+      label: 'inspect',
+    })
+    expect(manager.state.overrideKeys).toEqual(['output-style', 'resolution-scale'])
+    expect(manager.state.outputStyle).toBe('filmic')
+    expect(manager.state.resolutionStrategy).toBe('manual')
+
+    manager.restoreBaseSemantic()
+
+    expect(manager.state).toMatchObject({
+      viewMode: 'inspect',
+      semanticBase: {
+        kind: 'view-mode',
+        label: 'inspect',
+      },
+      overrideKeys: [],
+      outputStyle: 'vivid',
+      resolutionStrategy: 'auto-quality',
+      resolutionScale: 1.25,
+    })
+  })
+
+  it('clears override keys when runtime state returns to the semantic base', () => {
+    const eventBus = new EventBus()
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        instance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        } as WebGLRenderer,
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.applyViewMode('inspect')
+    manager.setPassOrder('bloom-before-outline')
+
+    expect(manager.state.viewMode).toBeNull()
+    expect(manager.state.overrideKeys).toEqual(['pass-order'])
+
+    manager.setPassOrder('outline-before-bloom')
+
+    expect(manager.state.viewMode).toBe('inspect')
+    expect(manager.state.overrideKeys).toEqual([])
   })
 
   it('applies stable anti-aliasing styles and falls back to custom after manual FXAA toggles', () => {
@@ -778,6 +1269,11 @@ describe('PostProcessingManager', () => {
 
     expect(manager.state.antiAliasingStyle).toBeNull()
     expect(manager.state.fxaaEnabled).toBe(false)
+
+    manager.setFxaaEnabled(true)
+
+    expect(manager.state.antiAliasingStyle).toBe('refined')
+    expect(manager.state.fxaaEnabled).toBe(true)
   })
 
   it('applies stable outline styles and syncs outline pass strengths', () => {
@@ -857,6 +1353,7 @@ describe('PostProcessingManager', () => {
     manager.applyOutlineStyle('soft')
 
     expect(manager.state.outlineStyle).toBe('soft')
+    expect(manager.state.outlineScope).toBe('all')
     expect(manager.state.outlineEnabled).toBe(true)
     expect(hoverOutlinePass.edgeStrength).toBe(2.5)
     expect(selectionOutlinePass.edgeStrength).toBe(4)
@@ -970,5 +1467,110 @@ describe('PostProcessingManager', () => {
       bloomPass,
       fxaaPass,
     ])
+  })
+
+  it('supports stable outline scope semantics for hover and selection independently', () => {
+    const eventBus = new EventBus()
+    const hoveredObject = new Object3D()
+    const selectedObject = new Object3D()
+    const hoverOutlinePass = {
+      enabled: false,
+      selectedObjects: [] as Object3D[],
+      visibleEdgeColor: new Color('#000000'),
+      hiddenEdgeColor: new Color('#000000'),
+      edgeStrength: 0,
+    }
+    const selectionOutlinePass = {
+      enabled: false,
+      selectedObjects: [] as Object3D[],
+      visibleEdgeColor: new Color('#000000'),
+      hiddenEdgeColor: new Color('#000000'),
+      edgeStrength: 0,
+    }
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        instance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        } as WebGLRenderer,
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn((objectId: string) => {
+          if (objectId === hoveredObject.uuid) {
+            return hoveredObject
+          }
+
+          if (objectId === selectedObject.uuid) {
+            return selectedObject
+          }
+
+          return null
+        }),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: hoveredObject.uuid,
+        selectedObjectId: selectedObject.uuid,
+      }),
+      {
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: (() => {
+          let callCount = 0
+
+          return () => {
+            callCount += 1
+            return callCount === 1 ? hoverOutlinePass : selectionOutlinePass
+          }
+        })(),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.setEnabled(true)
+    manager.setOutlineEnabled(true)
+    manager.setOutlineScope('selection-only')
+    manager.render()
+
+    expect(manager.state.outlineScope).toBe('selection-only')
+    expect(hoverOutlinePass.enabled).toBe(false)
+    expect(selectionOutlinePass.enabled).toBe(true)
+    expect(selectionOutlinePass.selectedObjects).toEqual([selectedObject])
+
+    manager.setOutlineScope('hover-only')
+    manager.render()
+
+    expect(manager.state.outlineScope).toBe('hover-only')
+    expect(hoverOutlinePass.enabled).toBe(true)
+    expect(hoverOutlinePass.selectedObjects).toEqual([hoveredObject])
+    expect(selectionOutlinePass.enabled).toBe(false)
   })
 })

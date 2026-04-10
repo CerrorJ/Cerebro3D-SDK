@@ -64,16 +64,20 @@ export type { MaterialOverrideSnapshot, MaterialState } from './materials/types'
 export type {
   PostProcessingAntiAliasingStyle,
   PostProcessingBloomStyle,
+  PostProcessingOutlineScope,
   PostProcessingOutlineStyle,
+  PostProcessingOverrideKey,
   PostProcessingOutputColorSpace,
   PostProcessingOutputStyle,
   PostProcessingPassOrder,
   PostProcessingPreset,
   PostProcessingQualityProfile,
   PostProcessingResolutionStrategy,
+  PostProcessingSemanticBase,
   PostProcessingState,
   PostProcessingToneMapping,
   PostProcessingVisualStyle,
+  PostProcessingViewMode,
 } from './postprocessing/types'
 export type { ShadowObjectSnapshot, ShadowQualityPreset, ShadowState } from './shadow/types'
 export type { TransformInput } from './scene/types'

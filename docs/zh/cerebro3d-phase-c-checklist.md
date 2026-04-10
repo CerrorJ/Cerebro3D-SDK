@@ -34,7 +34,8 @@
 
 - `HighlightManager` 已经提前完成最小闭环
 - `TimeManager / AnimationManager / ShadowManager / PostProcessingManager / GizmoManager` 已完成首轮闭环，其中动画、阴影与后处理已进入增强版最小闭环
-- 阶段 C 已具备第一轮视觉与编辑增强能力基座，后续重点转向补强深度而不是从零起步
+- 按当前任务规划与验收口径，阶段 C 可视为已完成
+- 后续重点转向增强项补强深度，而不是回到从零起步阶段
 
 当前阶段 C 状态建议口径：
 
@@ -168,16 +169,33 @@
 - 已支持 `soft / balanced / bold` 稳定 Outline 风格语义
 - 已支持 `neutral / vivid / filmic` 稳定输出风格语义
 - 已支持 `technical / balanced / cinematic` 稳定视觉组合风格语义
+- 已支持 `browse / inspect / present` 面向业务状态切换的稳定视图模式语义
 - 已支持 `disabled / balanced / refined` 稳定抗锯齿风格语义
 - 已支持 `manual / auto-performance / auto-balanced / auto-quality` 稳定分辨率策略
 - 已支持 `resolution scale` 手动精调与 `effective resolution scale` 自动收敛
 - 已支持业务侧在“预设组合”与“手动调参”之间自然切换
 - 已支持 `tone mapping / exposure / output color space` 稳定输出控制
+- 已支持 `outlineScope` 稳定作用域语义：
+  - `all`
+  - `hover-only`
+  - `selection-only`
+- 已支持基础语义来源与覆盖键追踪，可稳定识别当前组合是基于：
+  - `preset`
+  - `view-mode`
+  - `visual-style`
+  - `manual`
+- 已支持 `restoreBaseSemantic()`，可在业务侧一键恢复当前基础后处理语义并清空叠加覆盖
+- 已支持覆盖键按“当前真实差异”自动收敛；当运行态重新回到基础语义时，覆盖键会自动清空并恢复对应基础标签
+- 已支持子语义标签自动恢复；当前 `qualityProfile / bloomStyle / outputStyle / antiAliasingStyle` 在重新命中其稳定语义时会自动恢复标签
+- 已支持 `visualStyle` 从当前组合自动推导恢复；当当前状态重新命中 `technical / balanced / cinematic` 稳定组合时会自动恢复视觉风格标签
+- 已支持 `viewMode` 从当前组合自动推导恢复；当当前状态重新命中 `browse / inspect / present` 稳定业务视图组合时会自动恢复视图模式标签
 
 后续待补：
 
 - 更丰富的后处理组合与排序控制
 - Tone mapping、输出控制与更复杂的性能治理组合
+- 更完整的业务态视觉编排与多视图语义组合能力
+- 更细粒度的基础语义优先级与自动组合策略
 
 ### 5.5 `HighlightManager`
 
@@ -228,7 +246,7 @@
 | 能力项 | 当前状态 | 当前结论 |
 | --- | --- | --- |
 | C1 ShadowManager | 已完成增强版最小闭环 | 已支持全局开关、质量预设、对象级 cast/receive 与高级阴影调参 |
-| C2 PostProcessingManager | 已完成增强版最小闭环 | 已支持 composer、RenderPass、Outline、Bloom、FXAA、稳定组合预设、性能档位、pass 排序、Bloom/Outline/输出风格、视觉组合风格、抗锯齿风格、分辨率策略与输出风格控制 |
+| C2 PostProcessingManager | 已完成增强版最小闭环 | 已支持 composer、RenderPass、Outline、Bloom、FXAA、稳定组合预设、性能档位、pass 排序、Bloom/Outline/输出风格、视觉组合风格、业务态视图模式、抗锯齿风格、分辨率策略、Outline 作用域、基础语义追踪与恢复入口 |
 | C3 AnimationManager | 已完成增强版最小闭环 | 已支持 clip 查询、播放、暂停、恢复、过渡、随机策略、序列编排、有限轮数控制与稳定序列事件 |
 | C3 TimeManager | 已完成最小闭环 | 已支持统一时间推进、暂停、恢复与 timeScale |
 | C4 HighlightManager | 已提前完成最小闭环 | 可视为阶段 C 的预落地能力 |
@@ -251,6 +269,7 @@
 - 更复杂的动画混合与编排回调能力
 - 更完整的阴影 / 后处理高级组合策略
 - 更细的后处理动画编排与多 pass 语义
+- 更完整的业务态视觉模式组合与编排能力
 
 ## 9. 开发约束
 
@@ -264,4 +283,4 @@
 
 阶段 C 当前已经完成第一轮最小闭环铺设，但仍不是最终形态。
 
-`HighlightManager`、`TimeManager`、`AnimationManager`、`ShadowManager`、`PostProcessingManager`、`GizmoManager` 现已形成首轮能力基座。接下来更值得优先推进的，是围绕动画编排、阴影策略深化、后处理组合能力继续补强。
+`HighlightManager`、`TimeManager`、`AnimationManager`、`ShadowManager`、`PostProcessingManager`、`GizmoManager` 现已形成首轮能力基座。接下来更值得优先推进的，是围绕动画编排、阴影策略深化，以及后处理业务态视觉编排和多 pass 组合能力继续补强。

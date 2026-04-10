@@ -1,6 +1,6 @@
 # Cerebro3D-SDK Standards Alignment Check
 
-更新时间：2026-04-08
+更新时间：2026-04-10
 
 ## 1. 文档目的
 
@@ -26,7 +26,7 @@
 - 阶段 A 基础架构收敛
 - 阶段 B 多项能力的最小闭环
 
-但从完整标准视角看，当前已经从“阶段 A 基础骨架已稳”推进到“阶段 B 核心能力已形成最小闭环、阶段 C 及之后尚未展开”的状态。以下领域仍属于部分对齐：
+但从完整标准视角看，当前已经从“阶段 A 基础骨架已稳”推进到“阶段 B / C 核心能力已形成最小闭环并完成本轮验收”这一状态。以下领域仍属于部分对齐：
 
 - feature / plugin 能力体系
 - 渲染后端抽象与 fallback
@@ -40,7 +40,7 @@
 
 - 阶段 A：可视为已完成
 - 阶段 B：已完成最小闭环，但仍未达到完整能力形态
-- 阶段 C：已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，但尚未进入完整能力形态
+- 阶段 C：按当前任务规划与验收口径可视为已完成，但增强项仍未进入完整能力形态
 - 阶段 D：未开始
 - 阶段 E：未开始
 
@@ -94,7 +94,14 @@
 - `animation` 已继续增强到有限轮数编排语义，当前已支持通过 `iterationCount` 控制序列总轮数，并在活动序列状态中暴露当前轮次。
 - `animation` 已继续增强到稳定序列事件语义，当前已支持通过 `engine.events` 消费 `animationSequenceStarted / animationSequenceStepChanged / animationSequenceCompleted`。
 - `shadow` 已进入增强版最小闭环阶段，当前已具备全局开关、质量预设、对象级 cast/receive 控制，以及 `bias / normalBias / coverage / maxDistance` 调参语义。
-- `postprocessing` 已进入增强版最小闭环阶段，当前已具备 composer、RenderPass、Outline、Bloom、FXAA、稳定组合预设、性能质量档位、pass 排序、Bloom/Outline/输出风格、视觉组合风格、抗锯齿风格、稳定分辨率策略，以及 `tone mapping / exposure / output color space` 语义。
+- `postprocessing` 已进入增强版最小闭环阶段，当前已具备 composer、RenderPass、Outline、Bloom、FXAA、稳定组合预设、性能质量档位、pass 排序、Bloom/Outline/输出风格、视觉组合风格、业务态视图模式、抗锯齿风格、稳定分辨率策略，以及 `tone mapping / exposure / output color space` 语义。
+- `postprocessing` 已继续增强到稳定 Outline 作用域语义，当前已支持通过 `outlineScope` 控制 `all / hover-only / selection-only`。
+- `postprocessing` 已继续增强到业务态视图模式语义，当前已支持通过 `viewMode` 控制 `browse / inspect / present`。
+- `postprocessing` 已继续增强到基础语义追踪与覆盖恢复语义，当前可通过 `semanticBase / overrideKeys` 读取当前基础来源与叠加覆盖，并通过 `restoreBaseSemantic()` 恢复基础组合。
+- `postprocessing` 已进一步增强到差异自动收敛语义，当前 `overrideKeys` 反映的是“当前仍偏离基础语义的维度”，而不是历史操作记录；当状态回到基础组合时可自动恢复基础标签。
+- `postprocessing` 已进一步增强到子语义自动恢复语义，当前 `qualityProfile / bloomStyle / outputStyle / antiAliasingStyle` 在重新命中其稳定组合时会自动恢复标签。
+- `postprocessing` 已进一步增强到视觉组合自动推导恢复语义，当前 `visualStyle` 可在当前状态重新命中稳定组合时自动恢复标签。
+- `postprocessing` 已进一步增强到业务视图自动推导恢复语义，当前 `viewMode` 可在当前状态重新命中稳定业务视图组合时自动恢复标签。
 - `gizmo` 已进入最小闭环阶段，当前已具备 selection 驱动 attach、mode/space 切换与拖拽态控制。
 
 #### 部分对齐
@@ -205,7 +212,7 @@
 2. feature / plugin 能力模型未落地。
 3. 性能治理与性能摘要未落地。
 4. 阶段 B 多个能力已进入核心实现，但仍停留在最小闭环，不是完整业务层。
-5. 阶段 C 当前已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，其中 `animation / shadow / postprocessing` 已进入增强版最小闭环；动画已补到稳定序列编排、有限轮数与序列事件语义，后处理已补到稳定抗锯齿风格语义，但整体仍缺少更完整的高级语义、编排能力和组合能力。
+5. 阶段 C 当前已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，其中 `animation / shadow / postprocessing` 已进入增强版最小闭环；动画已补到稳定序列编排、有限轮数与序列事件语义，后处理已补到稳定抗锯齿、分辨率策略、Outline 作用域、业务态视图模式，以及基础语义追踪与恢复语义，但整体仍缺少更完整的高级语义、编排能力和组合能力。
 6. 自动化测试覆盖面已经显著扩大，但仍缺少更系统的集成测试和回归测试策略。
 
 ## 5. 下一轮建议优先级
@@ -233,7 +240,7 @@
 
 ## 6. 结论
 
-截至 2026-04-08，`Cerebro3D-SDK` 当前实现已经可以视为完成阶段 A，并且在阶段 B 上已经形成交互、选择、环境、材质、高亮、纹理、缓存、变换等多条最小闭环链路；阶段 C 也已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，其中动画、阴影与后处理都已补到增强版最小闭环，动画当前已具备稳定序列编排、有限轮数与序列事件语义，后处理当前已具备稳定抗锯齿风格语义。
+截至 2026-04-10，`Cerebro3D-SDK` 当前实现已经可以视为完成阶段 A，并且在阶段 B 上已经形成交互、选择、环境、材质、高亮、纹理、缓存、变换等多条最小闭环链路；阶段 C 也已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，其中动画、阴影与后处理都已补到增强版最小闭环，动画当前已具备稳定序列编排、有限轮数与序列事件语义，后处理当前已具备稳定抗锯齿、分辨率策略、Outline 作用域、业务态视图模式，以及基础语义追踪与恢复语义。
 
 下一阶段工作的重点，不再是继续大规模修正当前基础骨架，而是围绕标准中尚未实现的能力层继续推进：
 

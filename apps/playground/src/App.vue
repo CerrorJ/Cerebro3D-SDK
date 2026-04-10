@@ -17,12 +17,14 @@ import {
   type PostProcessingPreset,
   type PostProcessingAntiAliasingStyle,
   type PostProcessingBloomStyle,
+  type PostProcessingOutlineScope,
   type PostProcessingOutlineStyle,
   type PostProcessingQualityProfile,
   type PostProcessingResolutionStrategy,
   type PostProcessingOutputStyle,
   type PostProcessingToneMapping,
   type PostProcessingVisualStyle,
+  type PostProcessingViewMode,
   type TextureChannel,
 } from '@cerebro3d/core'
 
@@ -73,9 +75,11 @@ const gizmoSpace = ref<'world' | 'local'>('world')
 const postprocessingEnabled = ref(false)
 const postprocessingPreset = ref<PostProcessingPreset | 'custom'>('custom')
 const postprocessingQualityProfile = ref<PostProcessingQualityProfile | 'custom'>('custom')
+const postprocessingViewMode = ref<PostProcessingViewMode | 'custom'>('custom')
 const postprocessingPassOrder = ref<PostProcessingPassOrder>('outline-before-bloom')
 const postprocessingBloomStyle = ref<PostProcessingBloomStyle | 'custom'>('custom')
 const postprocessingOutlineStyle = ref<PostProcessingOutlineStyle | 'custom'>('custom')
+const postprocessingOutlineScope = ref<PostProcessingOutlineScope>('all')
 const postprocessingOutputStyle = ref<PostProcessingOutputStyle | 'custom'>('custom')
 const postprocessingVisualStyle = ref<PostProcessingVisualStyle | 'custom'>('custom')
 const postprocessingAntiAliasingStyle = ref<PostProcessingAntiAliasingStyle | 'custom'>('custom')
@@ -905,6 +909,24 @@ const applyPostProcessingQualityProfile = () => {
   syncRuntimeSnapshot(engine)
 }
 
+const applyPostProcessingViewMode = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (postprocessingViewMode.value === 'custom') {
+    statusMessage.value = 'Custom view mode reflects current manual post-processing settings'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  engine.postprocessing.applyViewMode(postprocessingViewMode.value)
+  statusMessage.value = `Applied post-processing view mode: ${postprocessingViewMode.value}`
+  syncRuntimeSnapshot(engine)
+}
+
 const applyPostProcessingResolutionScale = () => {
   const engine = engineRef.value
 
@@ -974,6 +996,30 @@ const applyPostProcessingOutlineStyle = () => {
 
   engine.postprocessing.applyOutlineStyle(postprocessingOutlineStyle.value)
   statusMessage.value = `Applied outline style: ${postprocessingOutlineStyle.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPostProcessingOutlineScope = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.setOutlineScope(postprocessingOutlineScope.value)
+  statusMessage.value = `Applied outline scope: ${postprocessingOutlineScope.value}`
+  syncRuntimeSnapshot(engine)
+}
+
+const restorePostProcessingBaseSemantic = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  engine.postprocessing.restoreBaseSemantic()
+  statusMessage.value = 'Restored post-processing base semantic'
   syncRuntimeSnapshot(engine)
 }
 
@@ -1379,9 +1425,11 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   postprocessingEnabled.value = postProcessingState.enabled
   postprocessingPreset.value = postProcessingState.preset ?? 'custom'
   postprocessingQualityProfile.value = postProcessingState.qualityProfile ?? 'custom'
+  postprocessingViewMode.value = postProcessingState.viewMode ?? 'custom'
   postprocessingPassOrder.value = postProcessingState.passOrder
   postprocessingBloomStyle.value = postProcessingState.bloomStyle ?? 'custom'
   postprocessingOutlineStyle.value = postProcessingState.outlineStyle ?? 'custom'
+  postprocessingOutlineScope.value = postProcessingState.outlineScope
   postprocessingOutputStyle.value = postProcessingState.outputStyle ?? 'custom'
   postprocessingVisualStyle.value = postProcessingState.visualStyle ?? 'custom'
   postprocessingAntiAliasingStyle.value = postProcessingState.antiAliasingStyle ?? 'custom'
@@ -1399,10 +1447,14 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   postprocessingLabel.value = [
     postProcessingState.enabled ? 'enabled' : 'disabled',
     `preset:${postProcessingState.preset ?? 'custom'}`,
+    `view:${postProcessingState.viewMode ?? 'custom'}`,
+    `base:${postProcessingState.semanticBase.kind}:${postProcessingState.semanticBase.label ?? 'manual'}`,
+    `overrides:${postProcessingState.overrideKeys.length > 0 ? postProcessingState.overrideKeys.join('+') : 'none'}`,
     `quality:${postProcessingState.qualityProfile ?? 'custom'}`,
     `order:${postProcessingState.passOrder}`,
     `bloom-style:${postProcessingState.bloomStyle ?? 'custom'}`,
     `outline-style:${postProcessingState.outlineStyle ?? 'custom'}`,
+    `outline-scope:${postProcessingState.outlineScope}`,
     `output-style:${postProcessingState.outputStyle ?? 'custom'}`,
     `visual-style:${postProcessingState.visualStyle ?? 'custom'}`,
     `aa-style:${postProcessingState.antiAliasingStyle ?? 'custom'}`,
@@ -1609,6 +1661,16 @@ const resolveErrorMessage = (error: unknown): string => {
         </label>
         <button class="secondary-button" type="button" @click="applyPostProcessingQualityProfile">应用质量档位</button>
         <label class="field-item">
+          <span>后处理视图模式</span>
+          <select v-model="postprocessingViewMode">
+            <option value="browse">browse</option>
+            <option value="inspect">inspect</option>
+            <option value="present">present</option>
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingViewMode">应用视图模式</button>
+        <label class="field-item">
           <span>Pass 排序</span>
           <select v-model="postprocessingPassOrder">
             <option value="outline-before-bloom">outline-before-bloom</option>
@@ -1636,6 +1698,16 @@ const resolveErrorMessage = (error: unknown): string => {
           </select>
         </label>
         <button class="secondary-button" type="button" @click="applyPostProcessingOutlineStyle">应用 Outline 风格</button>
+        <label class="field-item">
+          <span>Outline 作用域</span>
+          <select v-model="postprocessingOutlineScope">
+            <option value="all">all</option>
+            <option value="hover-only">hover-only</option>
+            <option value="selection-only">selection-only</option>
+          </select>
+        </label>
+        <button class="secondary-button" type="button" @click="applyPostProcessingOutlineScope">应用 Outline 作用域</button>
+        <button class="secondary-button" type="button" @click="restorePostProcessingBaseSemantic">恢复基础后处理语义</button>
         <label class="field-item">
           <span>输出风格</span>
           <select v-model="postprocessingOutputStyle">

@@ -1,6 +1,6 @@
 # Codex 下次续接记录
 
-更新时间：2026-04-08
+更新时间：2026-04-10
 
 ## 今天完成的内容
 
@@ -119,6 +119,7 @@
   - `setEnabled(enabled)`
   - `applyPreset(preset)`
   - `applyQualityProfile(profile)`
+  - `applyViewMode(mode)`
   - `setPassOrder(passOrder)`
   - `applyBloomStyle(style)`
   - `applyOutlineStyle(style)`
@@ -130,6 +131,8 @@
   - `setToneMapping(toneMapping)`
   - `setToneMappingExposure(exposure)`
   - `setOutputColorSpace(outputColorSpace)`
+  - `setOutlineScope(scope)`
+  - `restoreBaseSemantic()`
   - `setOutlineEnabled(enabled)`
   - `setBloomEnabled(enabled)`
   - `setFxaaEnabled(enabled)`
@@ -598,9 +601,12 @@
   - `engine.postprocessing.setEnabled(enabled)`
   - `engine.postprocessing.applyPreset(preset)`
   - `engine.postprocessing.applyQualityProfile(profile)`
+  - `engine.postprocessing.applyViewMode(mode)`
   - `engine.postprocessing.setPassOrder(passOrder)`
   - `engine.postprocessing.applyBloomStyle(style)`
   - `engine.postprocessing.applyOutlineStyle(style)`
+  - `engine.postprocessing.setOutlineScope(scope)`
+  - `engine.postprocessing.restoreBaseSemantic()`
   - `engine.postprocessing.applyVisualStyle(style)`
   - `engine.postprocessing.applyAntiAliasingStyle(style)`
   - `engine.postprocessing.applyOutputStyle(style)`
@@ -630,11 +636,18 @@
   - `soft / balanced / bold` 稳定 Outline 风格语义
   - `neutral / vivid / filmic` 稳定输出风格语义
   - `technical / balanced / cinematic` 稳定视觉组合风格语义
+  - `browse / inspect / present` 面向业务状态切换的稳定视图模式语义
   - `disabled / balanced / refined` 稳定抗锯齿风格语义
   - `manual / auto-performance / auto-balanced / auto-quality` 稳定分辨率策略
   - `resolution scale` 手动精调与 `effective resolution scale` 自动收敛
   - 手动开关与 Bloom 参数调整后自动回落为 `custom` 语义
   - `tone mapping / exposure / output color space` 稳定输出控制
+  - `outlineScope` 稳定作用域语义：
+    - `all`
+    - `hover-only`
+    - `selection-only`
+  - `semanticBase / overrideKeys` 基础语义追踪，可稳定识别基础来源与叠加覆盖
+  - `restoreBaseSemantic()` 恢复基础语义并清空叠加覆盖
 - `apps/playground` 已开始用 `postprocessing` facade 做 dogfood，可启用后处理、应用预设、切换质量档位、pass 排序、Bloom/Outline/输出/视觉/抗锯齿风格与分辨率策略，并调整 Bloom、resolution scale、tone mapping、输出色彩空间与曝光参数。
 - 已补测试：
   - `tests/post-processing-manager.test.ts`
@@ -686,12 +699,12 @@
 - `asset cache` 已进一步具备失败记录与基础重试语义
 - `transform` 已进入最小闭环阶段，并通过 facade 对外承接对象变换语义
 - `shadow` 已进入增强版最小闭环阶段，并通过 facade 对外承接阴影语义与高级调参能力
-- `postprocessing` 已进入增强版最小闭环阶段，并通过 facade 对外承接基础后处理语义、稳定组合预设、性能档位、pass 排序、Bloom/Outline/输出/视觉/抗锯齿风格、分辨率策略与输出风格控制
+- `postprocessing` 已进入增强版最小闭环阶段，并通过 facade 对外承接基础后处理语义、稳定组合预设、性能档位、业务态视图模式、pass 排序、Bloom/Outline/输出/视觉/抗锯齿风格、分辨率策略、Outline 作用域、基础语义追踪与输出风格控制
 - `time` 已进入最小闭环阶段，并通过 facade 对外承接统一时间推进语义
 - `animation` 已进入最小闭环阶段，并通过 facade 对外承接模型 clip 播放语义
 - `animation` 已进入增强版最小闭环阶段，并通过 facade 对外承接过渡、随机过渡、序列编排、有限轮数控制与稳定序列事件语义
 - `gizmo` 已进入最小闭环阶段，并通过 facade 对外承接编辑型对象操控语义
-- 后续应继续按任务规划和标准文档推进，而不是回退兼容层设计
+- 按当前任务规划与验收口径，阶段 C 可视为已完成；后续应继续按任务规划和标准文档推进增强项，而不是回退兼容层设计
 
 从阶段 A 口径看，`ConfigManager`、类型化事件、相机/控制拆分、渲染拆分、`Object/Transform/Bounds` 基础层现在已经都具备真实落地形态，阶段 A 可以视为实质完成。
 
@@ -702,7 +715,7 @@
 当前这一轮 facade 收口目标已基本完成，下次优先做这几件事：
 
 1. 在 [packages/core/src/core/CerebroEngine.ts](../../packages/core/src/core/CerebroEngine.ts) 继续保持 facade-only 入口，不新增任何顶层平铺快捷方法。
-2. 阶段 A 已实质收口，阶段 B 已进一步补到多纹理通道语义，阶段 C 现已完成 `time / animation / shadow / postprocessing / gizmo` 五条闭环，其中动画、阴影与后处理都已补到增强版最小闭环；动画当前已具备稳定序列编排、有限轮数与稳定序列事件语义，后处理已具备稳定抗锯齿与分辨率策略语义。
+2. 阶段 A 已实质收口，阶段 B 已进一步补到多纹理通道语义，阶段 C 现已按验收口径完成 `time / animation / shadow / postprocessing / gizmo` 五条闭环；其中动画、阴影与后处理都已补到增强版最小闭环。动画当前已具备稳定序列编排、有限轮数与稳定序列事件语义，后处理已具备稳定抗锯齿、分辨率策略、Outline 作用域、业务态视图模式、基础语义追踪/恢复，以及 `viewMode / visualStyle` 自动推导恢复语义。
    - 下次若继续沿动画线推进，优先补更高阶的编排能力：
      - 按标签或过滤条件生成序列
      - 多 clip 混合 / 叠加语义
@@ -710,7 +723,9 @@
    - 下次若切到后处理线，优先补更完整的组合控制：
      - 更丰富的 pass 组合语义
      - 更细粒度的输出治理与性能策略
-     - 面向业务状态切换的视觉编排入口
+     - 在现有 `applyViewMode` 之上继续补更完整的业务态视觉编排入口
+     - 在现有 `outlineScope` 之上继续补更稳定的视觉层级控制
+     - 在现有 `semanticBase / overrideKeys / restoreBaseSemantic()` 之上继续推进多语义组合下的冲突收敛与状态优先级约束
 3. 同步 README / 示例 / 文档中的使用方式，统一只写稳定子门面和事件接入方式。
 4. 若以上完成，再按 [cerebro3d-task-plan.md](./cerebro3d-task-plan.md) 继续推进阴影、后处理或更丰富的材质 / 纹理 / 动画语义。
 
@@ -753,6 +768,13 @@
 - `PostProcessingManager` 已继续补上稳定视觉组合风格语义，当前支持 `technical / balanced / cinematic`，并统一收敛 `passOrder / bloom / outline / output` 等视觉组合，同时在手动调整这些子语义后自动回落到 `custom`；core 测试、typecheck 与 playground 构建均已通过。
 - `PostProcessingManager` 已继续补上稳定抗锯齿风格语义，当前支持 `disabled / balanced / refined`，并在手动切换 `FXAA` 开关后自动回落到 `custom`；core 测试、typecheck 与 playground 构建均已通过。
 - `PostProcessingManager` 已继续补上稳定分辨率策略，当前支持 `manual / auto-performance / auto-balanced / auto-quality`，并在状态快照中暴露 `effectiveResolutionScale`；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上稳定 Outline 作用域语义，当前支持 `all / hover-only / selection-only`，可独立控制 hover / selection outline 是否进入后处理链路；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上业务态视图模式语义，当前支持 `browse / inspect / present`，并通过 `engine.postprocessing.applyViewMode(mode)` 统一收敛业务视图切换；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上基础语义追踪与恢复语义，当前通过 `semanticBase / overrideKeys` 暴露基础来源与叠加覆盖，并通过 `engine.postprocessing.restoreBaseSemantic()` 一键恢复基础组合；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上差异自动收敛语义，当前 `overrideKeys` 反映的是“当前仍偏离基础语义的维度”而不是历史操作记录；当运行态重新回到基础组合时，会自动清空对应覆盖键并恢复基础标签；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上子语义标签自动恢复能力，当前 `qualityProfile / bloomStyle / outputStyle / antiAliasingStyle` 在重新命中其稳定组合时会自动恢复标签；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上 `visualStyle` 自动推导恢复能力，当前当后处理组合重新命中 `technical / balanced / cinematic` 稳定组合时会自动恢复视觉风格标签；core 测试、typecheck 与 playground 构建均已通过。
+- `PostProcessingManager` 已继续补上 `viewMode` 自动推导恢复能力，当前当后处理组合重新命中 `browse / inspect / present` 稳定业务视图组合时会自动恢复视图模式标签；core 测试、typecheck 与 playground 构建均已通过。
 - `GizmoManager` 第一条阶段 C 编辑增强闭环已完成，gizmo 层 dogfood 与测试已通过。
 - `packages/core` 单测已统一收口到 `tests/` 目录，测试与源码职责边界更清晰。
 - `apps/playground/src/App.vue` 已修复上一轮遗留的乱码文本，并保持阴影控制面板可正常构建。
