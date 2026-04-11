@@ -7,6 +7,7 @@ import type { EngineConfig } from './types'
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   dracoPath: '/draco/gltf/',
   renderer: {
+    backend: 'auto',
     antialias: true,
     pixelRatio: 'auto',
     clearColor: 0x1a1a1a,

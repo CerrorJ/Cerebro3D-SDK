@@ -28,9 +28,15 @@ describe('DiagnosticsManager', () => {
     manager.setRendererState({
       backend: 'webgl',
       capabilities: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgl',
+        webgl: true,
+        webgpu: false,
         webgl2: true,
         antialias: true,
         precision: 'highp',
+        fallbackApplied: false,
+        fallbackReason: null,
       },
       features: ['baseline-webgl'],
       initialized: true,

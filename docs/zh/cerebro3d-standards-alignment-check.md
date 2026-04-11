@@ -1,6 +1,6 @@
-# Cerebro3D-SDK Standards Alignment Check
+﻿# Cerebro3D-SDK Standards Alignment Check
 
-更新时间：2026-04-10
+更新时间：2026-04-11
 
 ## 1. 文档目的
 
@@ -26,10 +26,10 @@
 - 阶段 A 基础架构收敛
 - 阶段 B 多项能力的最小闭环
 
-但从完整标准视角看，当前已经从“阶段 A 基础骨架已稳”推进到“阶段 B / C 核心能力已形成最小闭环并完成本轮验收”这一状态。以下领域仍属于部分对齐：
+但从完整标准视角看，当前已经从“阶段 A 基础骨架已稳”推进到“阶段 B / C 核心能力已形成最小闭环并完成本轮验收，阶段 D 已进入最小实施闭环”这一状态。以下领域仍属于部分对齐：
 
 - feature / plugin 能力体系
-- 渲染后端抽象与 fallback
+- 渲染后端抽象、能力探测与最小 fallback 语义
 - 性能治理与性能摘要
 - 测试体系
 - 更丰富的业务语义 API
@@ -41,7 +41,7 @@
 - 阶段 A：可视为已完成
 - 阶段 B：已完成最小闭环，但仍未达到完整能力形态
 - 阶段 C：按当前任务规划与验收口径可视为已完成，但增强项仍未进入完整能力形态
-- 阶段 D：未开始
+- 阶段 D：进行中，已完成最小闭环但未完成完整能力对齐
 - 阶段 E：未开始
 
 阶段 B 当前矩阵如下：
@@ -65,6 +65,28 @@
   - 已有 URL 缓存、引用计数雏形、加载结果复用
   - 已接入纹理路径和远程模型 URL 路径
   - 但还未形成更完整的资源缓存策略
+
+阶段 D 当前矩阵如下：
+
+- `D1 CapabilityManager`：已完成最小闭环
+  - 已支持 WebGL / WebGPU 基础能力探测
+  - 已支持能力摘要、feature 集合与后端解析结果写入 diagnostics
+  - 已修复 dispose 后 runtime feature 残留问题
+- `D2 RenderBackendManager`：已完成最小闭环
+  - 已建立 `IRenderBackend` 抽象
+  - 已支持 `auto | webgl | webgpu` 策略选择
+  - 已支持统一 `init / render / resize / dispose`
+- `D3 WebGLBackend`：已完成
+  - 已从旧渲染链路中抽离为独立后端实现
+  - 已纳入统一 runtime info / diagnostics 语义
+- `D4 WebGPUBackend`：已完成最小闭环
+  - 已接入 `three/webgpu` 与异步初始化
+  - 已支持最小场景渲染
+  - 已对 `environment / postprocessing / shadow` 中仍依赖 WebGL 的能力做显式能力分支与保守降级
+  - 但尚未补齐 WebGPU 下这些能力的正式实现与更完整语义
+- `D5 引擎启动异步化`：已完成
+  - 已通过 `CerebroEngine.create(...)` / `EngineKernel.create(...)` 统一承接异步启动
+  - 已与 WebGPU backend 的异步初始化对齐
 
 ## 3. 对齐结果
 
@@ -113,9 +135,9 @@
 
 #### 未对齐 / 延后到后续阶段
 
-- `capabilities/`、`plugins/` 等目录尚未建成正式模块。
+- `capabilities/` 已建立最小模块并开始承接后端能力探测、后端选择与 diagnostics 写入；`plugins/` 仍未建立。
 - `interaction/`、`selection/`、`environment/`、`materials/`、`textures/`、`highlight/` 已建立最小骨架或最小闭环，但距离完整业务层能力仍有差距。
-- WebGPU / WebGL 双后端抽象与 fallback 尚未实现。
+- WebGL backend、后端选择管理器、能力探测与最小 WebGPU backend 已落地，但 WebGPU 配套能力矩阵与更完整 fallback 语义仍未完成。
 - 插件注册、插件生命周期、插件诊断链路尚未实现。
 
 ### 3.2 编码规范对齐
@@ -165,7 +187,7 @@
 
 - 推荐目录中的 `materials/`、`textures/`、`environment/`、`interaction/` 已创建。
 - `highlight/` 也已落地，虽然原始模板未单列，但当前属于合理扩展。
-- `capabilities/`、`plugins/` 仍未创建。
+- `capabilities/` 已创建并承接最小能力探测骨架；`plugins/` 仍未创建。
 - `shared/` 目录尚未建立；当前暂时没有强需求，但后续跨领域工具增多时应集中收口。
 
 ### 3.4 错误码与诊断规范对齐
@@ -201,14 +223,14 @@
 
 #### 未对齐 / 延后到后续阶段
 
-- WebGPU 初始化失败 -> WebGL fallback 的诊断链路尚未存在，因为双后端机制尚未实现。
+- WebGPU 初始化失败 -> WebGL fallback 的完整诊断链路与事件语义尚未建立；当前仍以保守显式策略为主。
 - 插件失败、交互失败、性能降级等错误域和事件流尚未建立。
 
 ## 4. 当前实现与标准的主要差距
 
 当前最需要关注的不是“代码质量退化”，而是“标准已经定义，但能力还没进入实现阶段”的差距：
 
-1. 渲染后端能力探测与 fallback 体系未落地。
+1. 渲染后端能力探测、最小后端选择和最小 WebGPU backend 已落地，但 WebGPU 配套能力矩阵与更丰富 fallback 策略仍未完成。
 2. feature / plugin 能力模型未落地。
 3. 性能治理与性能摘要未落地。
 4. 阶段 B 多个能力已进入核心实现，但仍停留在最小闭环，不是完整业务层。
@@ -219,8 +241,8 @@
 
 ### P0
 
-- 增补 `capabilities/` 最小骨架，承接后端能力探测结果。
-- 为 renderer 补一层后端选择结果模型，先把“当前只有 WebGL”也显式建模。
+- 继续扩展 `capabilities/` 与 render backend 配套能力矩阵，补齐 WebGPU 下 `environment / postprocessing / shadow` 的正式实现或正式禁用语义。
+- 为 diagnostics 与 facade 继续补齐后端选择结果文档、事件和更完整的降级记录模型。
 - 建立最小 `feature` 配置结构，为后续能力灰度预留入口。
 
 ### P1
@@ -240,12 +262,19 @@
 
 ## 6. 结论
 
-截至 2026-04-10，`Cerebro3D-SDK` 当前实现已经可以视为完成阶段 A，并且在阶段 B 上已经形成交互、选择、环境、材质、高亮、纹理、缓存、变换等多条最小闭环链路；阶段 C 也已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，其中动画、阴影与后处理都已补到增强版最小闭环，动画当前已具备稳定序列编排、有限轮数与序列事件语义，后处理当前已具备稳定抗锯齿、分辨率策略、Outline 作用域、业务态视图模式，以及基础语义追踪与恢复语义。
+截至 2026-04-11，`Cerebro3D-SDK` 当前实现已经可以视为完成阶段 A，并且在阶段 B 上已经形成交互、选择、环境、材质、高亮、纹理、缓存、变换等多条最小闭环链路；阶段 C 也已完成 `time / animation / shadow / postprocessing / gizmo` 五条最小闭环，其中动画、阴影与后处理都已补到增强版最小闭环；阶段 D 现已进入进行中状态，并已完成能力探测、后端抽象、WebGL backend 抽离、最小 WebGPU backend 与异步引擎启动。
 
 下一阶段工作的重点，不再是继续大规模修正当前基础骨架，而是围绕标准中尚未实现的能力层继续推进：
 
-- 能力探测
+- WebGPU 配套能力矩阵
 - feature / plugin
 - fallback
 - 性能治理
 - 更完整的业务语义 API
+
+建议下次开始节点：
+
+- 从阶段 D 的后续配套节点开始，优先收敛 WebGPU 下 environment / postprocessing / shadow 的正式能力边界
+- 然后补 `fallback` 事件、降级记录摘要与 `feature` 配置骨架
+
+

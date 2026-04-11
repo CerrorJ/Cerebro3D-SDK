@@ -1,4 +1,4 @@
-import {
+﻿import {
   ACESFilmicToneMapping,
   Camera,
   Color,
@@ -11,6 +11,7 @@ import {
   type ToneMapping,
   Vector2,
   type Object3D,
+  type WebGLRenderer,
 } from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
@@ -77,7 +78,7 @@ interface OutlinePassLike extends ComposerPassLike {
 }
 
 interface PostProcessingManagerOptions {
-  createComposer?: (renderer: RendererManager['instance']) => EffectComposerLike
+  createComposer?: (renderer: WebGLRenderer) => EffectComposerLike
   createRenderPass?: (scene: Scene, camera: PerspectiveCamera) => RenderPassLike
   createBloomPass?: (
     resolution: Vector2,
@@ -186,7 +187,18 @@ export class PostProcessingManager implements LifecycleParticipant {
   }
 
   public init(): void {
-    const renderer = this.rendererManager.instance
+    const renderer = this.resolveWebGLRenderer()
+
+    if (!renderer) {
+      this.composer = null
+      this.renderPass = null
+      this.hoverOutlinePass = null
+      this.selectionOutlinePass = null
+      this.bloomPass = null
+      this.fxaaPass = null
+      return
+    }
+
     this.composer = this.createComposer(renderer)
     this.renderPass = this.createRenderPass(this.scene, this.camera)
     this.hoverOutlinePass = this.createOutlinePass(new Vector2(1, 1), this.scene, this.camera)
@@ -537,7 +549,9 @@ export class PostProcessingManager implements LifecycleParticipant {
             ? null
             : this.stateValue.qualityProfile,
     }
-    this.stateValue = this.normalizeSemanticState(nextState, overrideKeys)
+    this.stateValue = this.enforceRuntimeSupport(
+      this.normalizeSemanticState(nextState, overrideKeys)
+    )
     this.syncResolvedResolutionScale()
     this.syncPassSettings()
   }
@@ -558,9 +572,26 @@ export class PostProcessingManager implements LifecycleParticipant {
     this.preferredBloomStyle = nextState.bloomStyle
     this.preferredOutputStyle = nextState.outputStyle
     this.preferredAntiAliasingStyle = nextState.antiAliasingStyle
-    this.stateValue = this.normalizeSemanticState(nextState, [])
+    this.stateValue = this.enforceRuntimeSupport(
+      this.normalizeSemanticState(nextState, [])
+    )
     this.syncResolvedResolutionScale()
     this.syncPassSettings()
+  }
+
+  private enforceRuntimeSupport(state: PostProcessingState): PostProcessingState {
+    const backendKind = (this.rendererManager as RendererManager & {
+      backendKind?: string
+    }).backendKind
+
+    if (!backendKind || backendKind === 'webgl') {
+      return state
+    }
+
+    return {
+      ...state,
+      enabled: false,
+    }
   }
 
   private normalizeSemanticState(
@@ -700,8 +731,23 @@ export class PostProcessingManager implements LifecycleParticipant {
     }
   }
 
+  private resolveWebGLRenderer(): WebGLRenderer | null {
+    if (typeof this.rendererManager.getWebGLRenderer === 'function') {
+      return this.rendererManager.getWebGLRenderer()
+    }
+
+    return (this.rendererManager as RendererManager & {
+      instance?: WebGLRenderer
+    }).instance ?? null
+  }
+
   private syncRendererSettings(): void {
-    const renderer = this.rendererManager.instance
+    const renderer = this.resolveWebGLRenderer()
+
+    if (!renderer) {
+      return
+    }
+
     renderer.toneMapping = resolveToneMapping(this.stateValue.toneMapping)
     renderer.toneMappingExposure = this.stateValue.toneMappingExposure
     renderer.outputColorSpace = resolveOutputColorSpace(this.stateValue.outputColorSpace)
@@ -714,7 +760,13 @@ export class PostProcessingManager implements LifecycleParticipant {
       return
     }
 
-    const pixelRatio = this.rendererManager.instance.getPixelRatio()
+    const renderer = this.resolveWebGLRenderer()
+
+    if (!renderer) {
+      return
+    }
+
+    const pixelRatio = renderer.getPixelRatio()
     const scaledPixelRatio = pixelRatio * this.stateValue.effectiveResolutionScale
     this.composer.setPixelRatio(scaledPixelRatio)
     this.composer.setSize(this.viewportWidth, this.viewportHeight)
@@ -772,7 +824,7 @@ export class PostProcessingManager implements LifecycleParticipant {
     const effectiveResolutionScale = resolveEffectiveResolutionScale(
       this.stateValue.resolutionStrategy,
       this.stateValue.resolutionScale,
-      this.rendererManager.instance.getPixelRatio(),
+      this.resolveWebGLRenderer()?.getPixelRatio() ?? 1,
       this.viewportWidth,
       this.viewportHeight
     )
@@ -1547,3 +1599,9 @@ function isHoverOutlineScopeEnabled(scope: PostProcessingOutlineScope): boolean 
 function isSelectionOutlineScopeEnabled(scope: PostProcessingOutlineScope): boolean {
   return scope === 'all' || scope === 'selection-only'
 }
+
+
+
+
+
+

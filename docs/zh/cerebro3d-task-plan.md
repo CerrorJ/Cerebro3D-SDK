@@ -1,4 +1,4 @@
-# Cerebro3D-SDK 任务规划
+﻿# Cerebro3D-SDK 任务规划
 
 ## 1. 规划目标
 
@@ -426,6 +426,27 @@
 - 新增 `CerebroEngine.create`
 - 保留过渡 API 或在文档中声明破坏性升级
 
+#### D 阶段当前推进记录（2026-04-11）
+
+当前代码已完成以下最小闭环：
+
+- `D1 CapabilityManager`：已落地 WebGL / WebGPU 基础能力探测、feature 集合、diagnostics 写入
+- `D2 RenderBackendManager`：已落地 `IRenderBackend`、`auto | webgl | webgpu` 选择、统一生命周期
+- `D3 WebGLBackend`：已从原渲染链路中抽离并纳入统一后端抽象
+- `D4 WebGPUBackend`：已接入最小 `three/webgpu` backend，支持异步初始化与最小场景渲染
+- `D5 引擎启动异步化`：已通过 `CerebroEngine.create(...)` 与 `EngineKernel.create(...)` 落地
+
+当前仍未完成的 D 阶段差距：
+
+- WebGPU 下 `environment / postprocessing / shadow` 的正式能力实现仍未完成，当前以显式能力分支和保守降级为主
+- `auto` 策略下的更完整 fallback 语义、降级事件和降级摘要仍未形成完整模型
+- 双后端场景下的 `feature` 配置骨架尚未建立
+
+下次开始节点建议：
+
+- 从 `D4` 后续配套节点继续，优先补齐 WebGPU 下 `environment / postprocessing / shadow` 的正式能力边界
+- 收口 `fallback` 策略与 diagnostics 降级记录
+
 ### 5.5 阶段 E：高级能力
 
 #### E1. TSLManager
@@ -586,3 +607,6 @@
 - [threejs-capability-roadmap.md](./threejs-capability-roadmap.md)
 - [threejs-full-capability-checklist.md](./threejs-full-capability-checklist.md)
 - [cerebro3d-architecture-v2.md](./cerebro3d-architecture-v2.md)
+
+
+

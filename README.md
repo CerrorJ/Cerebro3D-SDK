@@ -1,4 +1,4 @@
-# Cerebro3D-SDK
+﻿# Cerebro3D-SDK
 
 语言 / Language: 简体中文 | [English](./README.en.md)
 
@@ -18,17 +18,24 @@
 
 ## 当前状态
 
-当前仓库已经具备基础模型浏览链路，核心流程包括：
+当前仓库已经从“基础模型浏览链路”推进到“阶段 A / B / C 最小闭环已完成，阶段 D 已进入实施”的状态，核心流程包括：
 
 - 初始化场景
-- 初始化渲染器
+- 按策略初始化渲染后端
 - 初始化相机与轨道控制
 - 初始化灯光
 - 加载模型
 - 模型加入场景后自动调光和自动聚焦
 - 启动渲染循环
 
-当前 `packages/core` 仍处于架构演进早期，主要实现集中在单一入口与基础 manager 中，后续会逐步向模块化、类型化、可诊断的工业级 SDK 架构收敛。
+当前 `packages/core` 已具备以下阶段性成果：
+
+- 阶段 A：基础架构收敛已完成
+- 阶段 B：交互、选择、材质、纹理、环境、资源缓存已形成最小闭环
+- 阶段 C：时间、动画、阴影、后处理、高亮、Gizmo 已形成最小闭环
+- 阶段 D：已完成 `CapabilityManager`、`RenderBackendManager`、`WebGL` 后端抽离、最小 `WebGPU` 后端与异步引擎启动
+
+当前仍处于持续演进阶段，后续会继续围绕双后端 fallback、能力矩阵、feature/plugin 和更完整业务语义 API 收敛。
 
 ## 仓库结构
 
@@ -130,20 +137,22 @@ pnpm build:all
 
 ## 近期重点
 
-当前近期重点是推进阶段 A 的基础架构收敛，包括：
+当前近期重点已经从阶段 A 基础收敛推进到阶段 D 双后端能力完善，包括：
 
-- `ConfigManager`
-- 类型化事件系统
-- 生命周期管理
-- `CameraManager` 与 `ControlsManager` 解耦
-- 渲染循环与视口管理拆分
-- `ObjectManager` / `TransformManager` / `BoundsManager`
-- 诊断与错误码基础设施
+- WebGPU 配套能力矩阵继续对齐
+- `fallback` 策略与降级记录模型补齐
+- `feature` 配置骨架建立
+- 双后端场景下的诊断、测试与 playground 验证继续完善
 
-具体文件级落地清单见：
+当前下次开始节点建议固定为：
 
-- [docs/zh/cerebro3d-phase-a-scaffold-checklist.md](./docs/zh/cerebro3d-phase-a-scaffold-checklist.md)
+- `D4` 后续配套节点：补齐 WebGPU 下 `environment / postprocessing / shadow` 的能力矩阵和正式降级语义
+- 紧接着进入 `D` 阶段 fallback 策略收敛：明确 `auto` 策略、降级事件与诊断摘要
 
+完整规划见：
+
+- [docs/zh/cerebro3d-task-plan.md](./docs/zh/cerebro3d-task-plan.md)
+- [docs/zh/cerebro3d-standards-alignment-check.md](./docs/zh/cerebro3d-standards-alignment-check.md)
 ## 开发建议
 
 在开始改代码前，建议先确认：
@@ -157,3 +166,5 @@ pnpm build:all
 ## 说明
 
 当前仓库仍处于从“可跑 demo”走向“工业级 SDK” 的演进过程中，因此部分目录结构、构建链路和代码边界仍会持续调整。规范文档已经优先建立，后续代码会按规划逐步收敛。
+
+

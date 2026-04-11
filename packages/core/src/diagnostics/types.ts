@@ -1,5 +1,6 @@
-import type { LifecyclePhase } from '../lifecycle/types'
 import type { EngineRuntimeState } from '../core/types'
+import type { LifecyclePhase } from '../lifecycle/types'
+import type { RenderBackendState, RenderBackendStrategy } from '../render/types'
 
 /**
  * 诊断日志级别。
@@ -56,11 +57,45 @@ export interface ViewportDiagnosticsState {
 
 /**
  * 渲染能力摘要。
+ * 同时描述业务侧请求的后端策略、实际解析结果与探测到的环境能力。
  */
 export interface CapabilitySummary {
+  /**
+   * 业务侧请求的后端策略。
+   */
+  requestedBackend: RenderBackendStrategy
+  /**
+   * 当前实际使用中的后端；未初始化或已释放时为 `unknown`。
+   */
+  resolvedBackend: RenderBackendState
+  /**
+   * 当前环境是否具备基础 WebGL 能力。
+   */
+  webgl: boolean | null
+  /**
+   * 当前环境是否具备 WebGPU 能力探测结果。
+   */
+  webgpu: boolean | null
+  /**
+   * 当前环境或运行中渲染器是否支持 WebGL2。
+   */
   webgl2: boolean | null
+  /**
+   * 当前是否启用了抗锯齿请求。
+   */
   antialias: boolean | null
+  /**
+   * 当前后端实际使用的精度等级。
+   */
   precision: string | null
+  /**
+   * 当前后端选择是否发生了自动降级。
+   */
+  fallbackApplied: boolean
+  /**
+   * 自动降级或不可用时记录原因；未发生时为 `null`。
+   */
+  fallbackReason: string | null
 }
 
 /**
@@ -107,7 +142,7 @@ export interface DiagnosticsRuntimeState {
  * 渲染器状态写入诊断系统时使用的输入结构。
  */
 export interface RendererDiagnosticsStateInput {
-  backend: 'webgl' | 'unknown'
+  backend: RenderBackendState
   capabilities: CapabilitySummary
   features: string[]
   initialized: boolean
@@ -119,7 +154,7 @@ export interface RendererDiagnosticsStateInput {
  */
 export interface DiagnosticsSnapshot {
   sdkVersion: string
-  backend: 'webgl' | 'unknown'
+  backend: RenderBackendState
   features: string[]
   capabilities: CapabilitySummary
   resources: ResourceLoadSummary

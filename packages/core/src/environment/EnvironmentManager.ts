@@ -1,4 +1,4 @@
-import {
+﻿import {
   Color,
   EquirectangularReflectionMapping,
   HalfFloatType,
@@ -8,6 +8,7 @@ import {
   type ColorRepresentation,
   type Texture,
   type WebGLRenderTarget,
+  type WebGLRenderer,
 } from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import type { AssetCacheManager } from '../assets/AssetCacheManager'
@@ -60,8 +61,26 @@ export class EnvironmentManager {
 
   public init(): void {
     this.disposed = false
-    this.pmremGenerator = this.createPmremGenerator(this.rendererManager.instance)
-    this.pmremGenerator.compileEquirectangularShader()
+
+    const webglRenderer = this.resolveWebGLRenderer()
+    if (webglRenderer) {
+      this.pmremGenerator = this.createPmremGenerator(webglRenderer)
+      this.pmremGenerator.compileEquirectangularShader()
+    } else {
+      this.pmremGenerator = null
+      this.context.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'EnvironmentManager',
+        event: 'pmremDisabledForBackend',
+        message:
+          'PMREM generation is disabled because the active renderer backend does not expose WebGLRenderer.',
+        phase: 'init',
+        context: {
+          backend: this.rendererManager.backendKind,
+        },
+      })
+    }
+
     this.syncSceneEnvironmentTuning()
     this.setBackgroundColor(this.context.configManager.renderer.clearColor)
   }
@@ -314,6 +333,16 @@ export class EnvironmentManager {
     this.environmentMapUrl = null
   }
 
+  private resolveWebGLRenderer(): WebGLRenderer | null {
+    if (typeof this.rendererManager.getWebGLRenderer === 'function') {
+      return this.rendererManager.getWebGLRenderer()
+    }
+
+    return (this.rendererManager as RendererManager & {
+      instance?: WebGLRenderer
+    }).instance ?? null
+  }
+
   private syncSceneBackgroundTuning(): void {
     const sceneGraph = this.sceneManager.sceneGraph as SceneEnvironmentControls
 
@@ -340,7 +369,7 @@ interface PMREMGeneratorLike {
   dispose(): void
 }
 
-type PMREMFactory = (renderer: RendererManager['instance']) => PMREMGeneratorLike
+type PMREMFactory = (renderer: WebGLRenderer) => PMREMGeneratorLike
 
 interface EnvironmentManagerOptions {
   textureLoader?: EnvironmentTextureLoader
@@ -389,3 +418,4 @@ function sanitizeDegrees(value: number): number {
 function degreesToRadians(value: number): number {
   return (value * Math.PI) / 180
 }
+

@@ -1,6 +1,7 @@
 import { AnimationManager } from '../animation/AnimationManager'
 import { AssetCacheManager } from '../assets/AssetCacheManager'
 import { ModelLoaderManager } from '../assets/ModelLoaderManager'
+import { CapabilityManager } from '../capabilities/CapabilityManager'
 import { CameraFitManager } from '../camera/CameraFitManager'
 import { CameraManager } from '../camera/CameraManager'
 import { ControlsManager } from '../controls/ControlsManager'
@@ -14,6 +15,7 @@ import { LifecycleManager } from '../lifecycle/LifecycleManager'
 import { LightingManager } from '../lighting/LightingManager'
 import { MaterialManager } from '../materials/MaterialManager'
 import { PostProcessingManager } from '../postprocessing/PostProcessingManager'
+import { RenderBackendManager } from '../render/RenderBackendManager'
 import { RenderLoopManager } from '../render/RenderLoopManager'
 import { RendererManager } from '../render/RendererManager'
 import { ViewportManager } from '../render/ViewportManager'
@@ -33,6 +35,7 @@ export interface EngineModules {
   animationManager: AnimationManager
   assetCacheManager: AssetCacheManager
   boundsManager: BoundsManager
+  capabilityManager: CapabilityManager
   cameraFitManager: CameraFitManager
   cameraManager: CameraManager
   controlsManager: ControlsManager
@@ -46,13 +49,14 @@ export interface EngineModules {
   modelLoaderManager: ModelLoaderManager
   objectManager: ObjectManager
   postProcessingManager: PostProcessingManager
+  renderBackendManager: RenderBackendManager
+  renderLoopManager: RenderLoopManager
+  rendererManager: RendererManager
+  sceneManager: SceneManager
   selectionManager: SelectionManager
   shadowManager: ShadowManager
   textureManager: TextureManager
   timeManager: TimeManager
-  renderLoopManager: RenderLoopManager
-  rendererManager: RendererManager
-  sceneManager: SceneManager
   transformManager: TransformManager
   viewportManager: ViewportManager
 }
@@ -63,14 +67,12 @@ export interface EngineModules {
 export function createEngineModules(context: EngineContext): EngineModules {
   const timeManager = new TimeManager()
   const assetCacheManager = new AssetCacheManager()
+  const capabilityManager = new CapabilityManager(context)
   const sceneManager = new SceneManager()
-  const rendererManager = new RendererManager(context)
+  const renderBackendManager = new RenderBackendManager(context, capabilityManager)
+  const rendererManager = new RendererManager(renderBackendManager)
   const cameraManager = new CameraManager(context)
-  const controlsManager = new ControlsManager(
-    context,
-    cameraManager,
-    rendererManager
-  )
+  const controlsManager = new ControlsManager(context, cameraManager, rendererManager)
   const objectManager = new ObjectManager(sceneManager, context.eventBus)
   const lightingManager = new LightingManager(sceneManager.sceneGraph)
   const materialManager = new MaterialManager(objectManager)
@@ -95,6 +97,7 @@ export function createEngineModules(context: EngineContext): EngineModules {
     animationManager: new AnimationManager(context.eventBus),
     assetCacheManager,
     boundsManager: new BoundsManager(),
+    capabilityManager,
     cameraFitManager: new CameraFitManager(
       cameraManager,
       controlsManager,
@@ -130,14 +133,7 @@ export function createEngineModules(context: EngineContext): EngineModules {
     modelLoaderManager: new ModelLoaderManager(context, assetCacheManager),
     objectManager,
     postProcessingManager,
-    selectionManager,
-    shadowManager: new ShadowManager(
-      rendererManager,
-      lightingManager,
-      objectManager
-    ),
-    textureManager,
-    timeManager,
+    renderBackendManager,
     renderLoopManager: new RenderLoopManager(
       postProcessingManager,
       timeManager,
@@ -146,6 +142,10 @@ export function createEngineModules(context: EngineContext): EngineModules {
     ),
     rendererManager,
     sceneManager,
+    selectionManager,
+    shadowManager: new ShadowManager(rendererManager, lightingManager, objectManager),
+    textureManager,
+    timeManager,
     transformManager: new TransformManager(),
     viewportManager: new ViewportManager(context, rendererManager),
   }
@@ -160,9 +160,10 @@ export function registerEngineLifecycle(
 ): void {
   lifecycleManager.register('time', modules.timeManager)
   lifecycleManager.register('assetCache', modules.assetCacheManager)
+  lifecycleManager.register('capability', modules.capabilityManager)
   lifecycleManager.register('scene', modules.sceneManager)
   lifecycleManager.register('transform', modules.transformManager)
-  lifecycleManager.register('renderer', modules.rendererManager)
+  lifecycleManager.register('renderer', modules.renderBackendManager)
   lifecycleManager.register('postProcessing', modules.postProcessingManager)
   lifecycleManager.register('viewport', modules.viewportManager)
   lifecycleManager.register('camera', modules.cameraManager)

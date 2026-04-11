@@ -1,0 +1,244 @@
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CapabilityManager } from '../src/capabilities/CapabilityManager'
+import { ConfigManager } from '../src/config/ConfigManager'
+import { EngineContext } from '../src/core/EngineContext'
+import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
+import { CerebroError } from '../src/diagnostics/CerebroError'
+import { RENDER_ERROR_CODES } from '../src/diagnostics/error-codes'
+import { Logger } from '../src/diagnostics/Logger'
+import { EventBus } from '../src/events/EventBus'
+import { RenderBackendManager } from '../src/render/RenderBackendManager'
+
+const backendSpies = vi.hoisted(() => ({
+  webgl: {
+    init: vi.fn(),
+    dispose: vi.fn(),
+    render: vi.fn(),
+    resize: vi.fn(),
+    getRuntimeInfo: vi.fn(),
+    getRendererInstance: vi.fn(),
+    getWebGLRenderer: vi.fn(),
+  },
+  webgpu: {
+    init: vi.fn(),
+    dispose: vi.fn(),
+    render: vi.fn(),
+    resize: vi.fn(),
+    getRuntimeInfo: vi.fn(),
+    getRendererInstance: vi.fn(),
+  },
+}))
+
+vi.mock('../src/render/WebGLRenderBackend', () => ({
+  WebGLRenderBackend: class {
+    public readonly kind = 'webgl'
+    public init = backendSpies.webgl.init
+    public dispose = backendSpies.webgl.dispose
+    public render = backendSpies.webgl.render
+    public resize = backendSpies.webgl.resize
+    public getRuntimeInfo = backendSpies.webgl.getRuntimeInfo
+    public getRendererInstance = backendSpies.webgl.getRendererInstance
+    public getWebGLRenderer = backendSpies.webgl.getWebGLRenderer
+
+    public get domElement(): HTMLCanvasElement {
+      return { tagName: 'CANVAS' } as HTMLCanvasElement
+    }
+  },
+}))
+
+vi.mock('../src/render/WebGPURenderBackend', () => ({
+  WebGPURenderBackend: class {
+    public readonly kind = 'webgpu'
+    public init = backendSpies.webgpu.init
+    public dispose = backendSpies.webgpu.dispose
+    public render = backendSpies.webgpu.render
+    public resize = backendSpies.webgpu.resize
+    public getRuntimeInfo = backendSpies.webgpu.getRuntimeInfo
+    public getRendererInstance = backendSpies.webgpu.getRendererInstance
+
+    public get domElement(): HTMLCanvasElement {
+      return { tagName: 'CANVAS' } as HTMLCanvasElement
+    }
+  },
+}))
+
+function stubBrowserCapabilities(options: {
+  webgpu?: boolean
+  webgl?: boolean
+  webgl2?: boolean
+} = {}) {
+  vi.stubGlobal('navigator', options.webgpu === false ? {} : { gpu: {} })
+  vi.stubGlobal('document', {
+    createElement: vi.fn(() => ({
+      getContext: vi.fn((type: string) => {
+        if (type === 'webgl2') {
+          return options.webgl2 === false ? null : {}
+        }
+
+        if (type === 'webgl' || type === 'experimental-webgl') {
+          return options.webgl === false ? null : {}
+        }
+
+        return null
+      }),
+    })),
+  })
+}
+
+function createContext(rendererOptions: Partial<ConfigManager['renderer']> = {}) {
+  const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+    enabled: true,
+    maxStoredErrors: 10,
+    maxStoredEvents: 10,
+    sdkVersion: 'test-sdk',
+  })
+  const eventBus = new EventBus(diagnosticsManager)
+
+  return new EngineContext(
+    {
+      appendChild: vi.fn(),
+      innerHTML: '',
+    } as unknown as HTMLElement,
+    new ConfigManager({
+      renderer: rendererOptions,
+    }),
+    eventBus,
+    diagnosticsManager
+  )
+}
+
+describe('RenderBackendManager', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.clearAllMocks()
+    stubBrowserCapabilities()
+
+    backendSpies.webgl.init.mockImplementation(() => undefined)
+    backendSpies.webgl.getRuntimeInfo.mockReturnValue({
+      backend: 'webgl',
+      features: ['backend:webgl', 'webgl2', 'precision:highp'],
+      capabilities: {
+        webgl2: true,
+        antialias: true,
+        precision: 'highp',
+      },
+    })
+    backendSpies.webgl.getRendererInstance.mockReturnValue({} as never)
+    backendSpies.webgl.getWebGLRenderer.mockReturnValue({} as never)
+
+    backendSpies.webgpu.init.mockResolvedValue(undefined)
+    backendSpies.webgpu.getRuntimeInfo.mockReturnValue({
+      backend: 'webgpu',
+      features: ['backend:webgpu', 'webgpu-async-init'],
+      capabilities: {
+        webgl2: null,
+        antialias: true,
+        precision: null,
+      },
+    })
+    backendSpies.webgpu.getRendererInstance.mockReturnValue({} as never)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('selects the real webgpu backend when webgpu is explicitly requested and available', async () => {
+    const context = createContext({
+      backend: 'webgpu',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+
+    expect(snapshot.backend).toBe('webgpu')
+    expect(snapshot.features).toContain('backend:webgpu')
+    expect(snapshot.features).toContain('webgpu-async-init')
+    expect(snapshot.capabilities.resolvedBackend).toBe('webgpu')
+    expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(1)
+    expect(backendSpies.webgl.init).not.toHaveBeenCalled()
+  })
+
+  it('keeps auto strategy on webgl while both backends are available to preserve the current stable default', async () => {
+    const context = createContext({
+      backend: 'auto',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+
+    expect(snapshot.backend).toBe('webgl')
+    expect(snapshot.features).toContain('backend:webgl')
+    expect(snapshot.features).not.toContain('backend:webgpu')
+    expect(backendSpies.webgl.init).toHaveBeenCalledTimes(1)
+    expect(backendSpies.webgpu.init).not.toHaveBeenCalled()
+  })
+
+  it('fails fast when webgpu is explicitly requested but the current environment does not support it', async () => {
+    stubBrowserCapabilities({
+      webgpu: false,
+    })
+
+    const context = createContext({
+      backend: 'webgpu',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    let capturedError: unknown
+
+    try {
+      await manager.init()
+    } catch (error) {
+      capturedError = error
+    }
+
+    expect(capturedError).toBeInstanceOf(CerebroError)
+    expect((capturedError as CerebroError).payload).toMatchObject({
+      code: RENDER_ERROR_CODES.BACKEND_NOT_AVAILABLE,
+      level: 'fatal',
+      action: 'selectBackend',
+      context: {
+        requestedBackend: 'webgpu',
+      },
+    })
+    expect(backendSpies.webgpu.init).not.toHaveBeenCalled()
+  })
+
+  it('clears runtime backend features after dispose while preserving probe features', async () => {
+    const context = createContext({
+      backend: 'auto',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+    manager.dispose()
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+
+    expect(snapshot.backend).toBe('unknown')
+    expect(snapshot.features).toContain('webgl-available')
+    expect(snapshot.features).toContain('webgl2-available')
+    expect(snapshot.features).toContain('webgpu-available')
+    expect(snapshot.features).toContain('requested-backend:auto')
+    expect(snapshot.features).not.toContain('backend:webgl')
+    expect(snapshot.features).not.toContain('webgl2')
+    expect(snapshot.features).not.toContain('precision:highp')
+    expect(capabilityManager.state.features).toEqual(snapshot.features)
+    expect(backendSpies.webgl.dispose).toHaveBeenCalledTimes(1)
+  })
+})

@@ -28,9 +28,15 @@ export class DiagnosticsManager {
   private backend: DiagnosticsSnapshot['backend'] = 'unknown'
   private features: string[] = []
   private capabilities: CapabilitySummary = {
+    requestedBackend: 'auto',
+    resolvedBackend: 'unknown',
+    webgl: null,
+    webgpu: null,
     webgl2: null,
     antialias: null,
     precision: null,
+    fallbackApplied: false,
+    fallbackReason: null,
   }
   private resources: ResourceLoadSummary = {
     started: 0,
@@ -84,7 +90,6 @@ export class DiagnosticsManager {
 
     this.errors.push(nextError)
     this.trimBuffer(this.errors, this.options.maxStoredErrors)
-
     this.logger.log({
       timestamp: nextError.timestamp,
       level: nextError.level,

@@ -1,9 +1,15 @@
 import type { LogLevel } from '../diagnostics/types'
+import type { RenderBackendStrategy } from '../render/types'
 
 /**
  * 渲染器相关配置。
  */
 export interface RendererConfig {
+  /**
+   * 渲染后端选择策略。
+   * `auto` 会按当前环境能力选择可用后端；显式请求 `webgpu` 时若后端尚未实现会直接报错。
+   */
+  backend: RenderBackendStrategy
   /**
    * 是否启用抗锯齿。
    */

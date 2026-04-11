@@ -1,4 +1,4 @@
-import {
+﻿import {
   BasicShadowMap,
   Object3D,
   PCFShadowMap,
@@ -27,6 +27,13 @@ interface ShadowFlagSnapshot {
   objectId: string
   castShadow: boolean
   receiveShadow: boolean
+}
+
+interface ShadowCapableRenderer {
+  shadowMap: {
+    enabled: boolean
+    type: number
+  }
 }
 
 /**
@@ -297,8 +304,22 @@ export class ShadowManager implements LifecycleParticipant {
     return originalFlags
   }
 
+  private getShadowRenderer(): ShadowCapableRenderer {
+    const rendererManager = this.rendererManager as RendererManager & {
+      nativeInstance?: ShadowCapableRenderer
+      instance?: ShadowCapableRenderer
+    }
+
+    return rendererManager.nativeInstance ?? rendererManager.instance ?? {
+      shadowMap: {
+        enabled: false,
+        type: 0,
+      },
+    }
+  }
+
   private applyRendererShadowState(): void {
-    const renderer = this.rendererManager.instance
+    const renderer = this.getShadowRenderer()
     const mainLight = this.lightingManager.mainDirectionalLight
 
     renderer.shadowMap.enabled = this.enabled
@@ -306,7 +327,7 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   private applyQuality(): void {
-    const renderer = this.rendererManager.instance
+    const renderer = this.getShadowRenderer()
     const mainLight = this.lightingManager.mainDirectionalLight
 
     switch (this.quality) {
@@ -357,3 +378,4 @@ function clampNumber(value: number, min: number, max: number, fallback: number):
 
   return Math.min(max, Math.max(min, value))
 }
+

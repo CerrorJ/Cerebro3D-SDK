@@ -1,6 +1,6 @@
-# Codex 下次续接记录
+﻿# Codex 下次续接记录
 
-更新时间：2026-04-10
+更新时间：2026-04-11
 
 ## 今天完成的内容
 
@@ -681,54 +681,79 @@
 
 ## 当前状态判断
 
-当前 `packages/core` 已经从“单一平铺门面”收敛到“稳定子门面主入口”阶段。
+当前 `packages/core` 已经从“阶段 A 基础架构收敛 + 阶段 B / C 最小闭环”推进到“阶段 D 双后端最小闭环已进入进行中状态”。
 
 这意味着：
 
-- 外部接入必须统一走稳定 facade
-- 内部 manager 仍未直接暴露给业务侧
-- `scene / capabilities / diagnostics` 第一轮 facade 建模已经具备最小可用闭环
-- `interaction` 已进入最小骨架阶段，并先通过事件系统对外承接交互结果
-- `selection` 已进入最小闭环阶段，并通过 facade + event 双通道对外暴露
-- `environment` 已进入增强版最小闭环阶段，并通过 facade 对外承接背景与环境层入口
-- `environment` 已进一步具备背景 / 环境强度与水平旋转语义
-- `materials` 已进入最小闭环阶段，并通过 facade 对外承接颜色/线框覆盖语义
-- `highlight` 已进入最小闭环阶段，并通过 facade 对外承接 hover / selection 高亮语义
-- `textures` 已进入增强版最小闭环阶段，并通过 facade 对外承接多纹理通道语义
-- `asset cache` 已进入最小内部骨架阶段，并开始统一承接 URL 资源缓存语义
-- `asset cache` 已进一步具备失败记录与基础重试语义
-- `transform` 已进入最小闭环阶段，并通过 facade 对外承接对象变换语义
-- `shadow` 已进入增强版最小闭环阶段，并通过 facade 对外承接阴影语义与高级调参能力
-- `postprocessing` 已进入增强版最小闭环阶段，并通过 facade 对外承接基础后处理语义、稳定组合预设、性能档位、业务态视图模式、pass 排序、Bloom/Outline/输出/视觉/抗锯齿风格、分辨率策略、Outline 作用域、基础语义追踪与输出风格控制
-- `time` 已进入最小闭环阶段，并通过 facade 对外承接统一时间推进语义
-- `animation` 已进入最小闭环阶段，并通过 facade 对外承接模型 clip 播放语义
-- `animation` 已进入增强版最小闭环阶段，并通过 facade 对外承接过渡、随机过渡、序列编排、有限轮数控制与稳定序列事件语义
-- `gizmo` 已进入最小闭环阶段，并通过 facade 对外承接编辑型对象操控语义
-- 按当前任务规划与验收口径，阶段 C 可视为已完成；后续应继续按任务规划和标准文档推进增强项，而不是回退兼容层设计
+- 外部接入继续统一走稳定 facade，不回退到旧的顶层平铺方法
+- 阶段 A 可视为已完成，阶段 B / C 已形成稳定最小闭环
+- 阶段 D 当前已完成：
+  - `CapabilityManager`
+  - `RenderBackendManager`
+  - `WebGL` 后端抽离
+  - 最小 `WebGPUBackend`
+  - `CerebroEngine.create(...)` / `EngineKernel.create(...)` 异步启动链路
+- 当前 `renderer.backend` 已支持：
+  - `auto`
+  - `webgl`
+  - `webgpu`
+- 当前已修复两个关键评审问题：
+  - 显式 `webgpu` 请求不再静默降级到 `webgl`
+  - `dispose()` 后 capability runtime features 会正确清空，不再残留 `backend:webgl` / `webgl2`
+- 当前 `environment / postprocessing / shadow` 中残留的 WebGL 假设，已经改为显式能力分支与保守降级，不再在 WebGPU 路径中隐式说谎或直接炸掉
+- 当前整包状态已验证通过：
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
 
-从阶段 A 口径看，`ConfigManager`、类型化事件、相机/控制拆分、渲染拆分、`Object/Transform/Bounds` 基础层现在已经都具备真实落地形态，阶段 A 可以视为实质完成。
+当前最重要的判断是：阶段 D 已不再是“未开始”，而是“后端骨架已打通、配套能力矩阵待继续补齐”的状态。
 
 ## 下次建议从这里开始
 
-### 推荐起点：按任务规划继续进入标准开发节奏
+### 推荐起点：继续推进阶段 D，而不是回到阶段 C 能力增强线
 
-当前这一轮 facade 收口目标已基本完成，下次优先做这几件事：
+下次优先做这几件事：
 
-1. 在 [packages/core/src/core/CerebroEngine.ts](../../packages/core/src/core/CerebroEngine.ts) 继续保持 facade-only 入口，不新增任何顶层平铺快捷方法。
-2. 阶段 A 已实质收口，阶段 B 已进一步补到多纹理通道语义，阶段 C 现已按验收口径完成 `time / animation / shadow / postprocessing / gizmo` 五条闭环；其中动画、阴影与后处理都已补到增强版最小闭环。动画当前已具备稳定序列编排、有限轮数与稳定序列事件语义，后处理已具备稳定抗锯齿、分辨率策略、Outline 作用域、业务态视图模式、基础语义追踪/恢复，以及 `viewMode / visualStyle` 自动推导恢复语义。
-   - 下次若继续沿动画线推进，优先补更高阶的编排能力：
-     - 按标签或过滤条件生成序列
-     - 多 clip 混合 / 叠加语义
-     - 更稳定的业务态编排入口
-   - 下次若切到后处理线，优先补更完整的组合控制：
-     - 更丰富的 pass 组合语义
-     - 更细粒度的输出治理与性能策略
-     - 在现有 `applyViewMode` 之上继续补更完整的业务态视觉编排入口
-     - 在现有 `outlineScope` 之上继续补更稳定的视觉层级控制
-     - 在现有 `semanticBase / overrideKeys / restoreBaseSemantic()` 之上继续推进多语义组合下的冲突收敛与状态优先级约束
-3. 同步 README / 示例 / 文档中的使用方式，统一只写稳定子门面和事件接入方式。
-4. 若以上完成，再按 [cerebro3d-task-plan.md](./cerebro3d-task-plan.md) 继续推进阴影、后处理或更丰富的材质 / 纹理 / 动画语义。
+1. 从阶段 D 的后续配套节点继续，优先补齐 WebGPU 下 `environment / postprocessing / shadow` 的正式能力边界。
+   - 能正式支持的能力，就补实现与测试
+   - 不能正式支持的能力，就补明确禁用语义、诊断事件和状态表达
+2. 收口 `fallback` 策略。
+   - 明确 `auto` 当前为什么仍优先 `webgl`
+   - 补齐自动降级事件、降级原因和 diagnostics 摘要
+   - 保持“显式请求不说谎、自动策略可保守回退”的原则
+3. 建立最小 `feature` 配置骨架。
+   - 为后续双后端灰度、能力开关和 plugin/高级能力预留入口
+4. 文档继续和代码同步，但只同步中文文档即可，英文文档暂不需要跟进。
 
+建议直接参考这几个文件开工：
+
+- [docs/zh/cerebro3d-task-plan.md](./cerebro3d-task-plan.md)
+- [docs/zh/cerebro3d-standards-alignment-check.md](./cerebro3d-standards-alignment-check.md)
+- [packages/core/src/capabilities/CapabilityManager.ts](../../packages/core/src/capabilities/CapabilityManager.ts)
+- [packages/core/src/render/RenderBackendManager.ts](../../packages/core/src/render/RenderBackendManager.ts)
+- [packages/core/src/render/WebGPURenderBackend.ts](../../packages/core/src/render/WebGPURenderBackend.ts)
+## 2026-04-11 增量更新
+
+### 本轮新增完成
+
+- 阶段 D 已继续推进并形成最小双后端闭环：
+  - 新增 `CapabilityManager`
+  - 新增 `RenderBackendManager`
+  - 新增 `WebGLRenderBackend`
+  - 新增 `WebGPURenderBackend`
+- `RendererManager` 已改为基于后端抽象协作，而不是默认写死 WebGL。
+- `CapabilityManager` 已修复 runtime feature 清理问题；`dispose()` 后不会再残留旧的 `backend:webgl` / `webgl2`。
+- 显式 `renderer.backend = 'webgpu'` 已改为真实走 WebGPU backend；不支持时明确失败，不再静默降级。
+- `EnvironmentManager`、`PostProcessingManager`、`ShadowManager` 已补 WebGL 假设收敛，改为显式能力分支与保守降级。
+- 中文文档已同步：
+  - `README.md`
+  - `docs/zh/cerebro3d-standards-alignment-check.md`
+  - `docs/zh/cerebro3d-task-plan.md`
+
+### 当前代码验证结论
+
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `20` 个测试文件、`96` 个测试全部通过
 ## 本轮验证情况
 
 - 已完成代码层收口、`scene` / `diagnostics` 扩展与 playground 接入调整。
@@ -779,3 +804,5 @@
 - `packages/core` 单测已统一收口到 `tests/` 目录，测试与源码职责边界更清晰。
 - `apps/playground/src/App.vue` 已修复上一轮遗留的乱码文本，并保持阴影控制面板可正常构建。
 - 本地类型检查、单测和 playground 构建均已通过。
+
+

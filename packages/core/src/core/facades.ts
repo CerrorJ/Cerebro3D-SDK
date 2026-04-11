@@ -32,7 +32,7 @@ import type {
   PostProcessingViewMode,
 } from '../postprocessing/types'
 import type { TextureChannel, TextureState } from '../textures/types'
-import type { ViewportState } from '../render/types'
+import type { RenderBackendState, ViewportState } from '../render/types'
 import type { TransformInput } from '../scene/types'
 import type { ShadowQualityPreset, ShadowState } from '../shadow/types'
 import type { TimeState } from '../time/types'
@@ -79,7 +79,7 @@ export interface HelperFacade {
  * 当前渲染后端与能力摘要。
  */
 export interface CapabilityState {
-  backend: 'webgl' | 'unknown'
+  backend: RenderBackendState
   features: string[]
   summary: CapabilitySummary
 }

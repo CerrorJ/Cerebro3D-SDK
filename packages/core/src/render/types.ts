@@ -6,3 +6,9 @@ export interface ViewportState {
   height: number
   pixelRatio: number
 }
+
+export type RenderBackendKind = 'webgl' | 'webgpu'
+
+export type RenderBackendStrategy = 'auto' | RenderBackendKind
+
+export type RenderBackendState = RenderBackendKind | 'unknown'

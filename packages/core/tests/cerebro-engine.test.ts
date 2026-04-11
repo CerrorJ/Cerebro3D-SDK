@@ -163,9 +163,15 @@ function createKernelStub(): EngineKernelStub {
     backend: 'webgl',
     features: ['baseline-webgl'],
     capabilities: {
+      requestedBackend: 'auto',
+      resolvedBackend: 'webgl',
+      webgl: true,
+      webgpu: false,
       webgl2: true,
       antialias: true,
       precision: 'highp',
+      fallbackApplied: false,
+      fallbackReason: null,
     },
     resources: {
       started: 0,
