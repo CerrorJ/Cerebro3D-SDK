@@ -1,3 +1,5 @@
+﻿import type { RenderFeatureSupportState } from '../render/types'
+
 /**
  * 后处理组合预设。
  */
@@ -105,6 +107,7 @@ export type PostProcessingOverrideKey =
  */
 export interface PostProcessingState {
   enabled: boolean
+  support: RenderFeatureSupportState
   preset: PostProcessingPreset | null
   viewMode: PostProcessingViewMode | null
   visualStyle: PostProcessingVisualStyle | null
@@ -130,3 +133,5 @@ export interface PostProcessingState {
   semanticBase: PostProcessingSemanticBase
   overrideKeys: PostProcessingOverrideKey[]
 }
+
+

@@ -22,6 +22,7 @@ import type { EventBus } from '../events/EventBus'
 import type { HighlightState } from '../highlight/types'
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { RendererManager } from '../render/RendererManager'
+import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
 import type { ObjectManager } from '../scene/ObjectManager'
 import type {
   PostProcessingAntiAliasingStyle,
@@ -94,7 +95,7 @@ interface PostProcessingManagerOptions {
   ) => OutlinePassLike
 }
 
-type PostProcessingBaseSnapshot = Omit<PostProcessingState, 'semanticBase' | 'overrideKeys'>
+type PostProcessingBaseSnapshot = Omit<PostProcessingState, 'semanticBase' | 'overrideKeys' | 'support'>
 
 /**
  * 统一维护基础后处理管线。
@@ -103,6 +104,7 @@ type PostProcessingBaseSnapshot = Omit<PostProcessingState, 'semanticBase' | 'ov
 export class PostProcessingManager implements LifecycleParticipant {
   private stateValue: PostProcessingState = {
     enabled: false,
+    support: createPostProcessingSupportState('unknown'),
     preset: null,
     viewMode: null,
     visualStyle: null,
@@ -181,6 +183,7 @@ export class PostProcessingManager implements LifecycleParticipant {
   public get state(): Readonly<PostProcessingState> {
     return {
       ...this.stateValue,
+      support: { ...this.stateValue.support },
       semanticBase: { ...this.stateValue.semanticBase },
       overrideKeys: [...this.stateValue.overrideKeys],
     }
@@ -196,6 +199,7 @@ export class PostProcessingManager implements LifecycleParticipant {
       this.selectionOutlinePass = null
       this.bloomPass = null
       this.fxaaPass = null
+      this.stateValue = this.enforceRuntimeSupport(this.stateValue)
       return
     }
 
@@ -580,17 +584,19 @@ export class PostProcessingManager implements LifecycleParticipant {
   }
 
   private enforceRuntimeSupport(state: PostProcessingState): PostProcessingState {
-    const backendKind = (this.rendererManager as RendererManager & {
-      backendKind?: string
-    }).backendKind
+    const support = createPostProcessingSupportState(this.getActiveBackendState())
 
-    if (!backendKind || backendKind === 'webgl') {
-      return state
+    if (support.mode === 'native') {
+      return {
+        ...state,
+        support,
+      }
     }
 
     return {
       ...state,
       enabled: false,
+      support,
     }
   }
 
@@ -731,7 +737,31 @@ export class PostProcessingManager implements LifecycleParticipant {
     }
   }
 
+  private getActiveBackendState(): RenderBackendState {
+    try {
+      const backendKind = (this.rendererManager as RendererManager & {
+        backendKind?: RenderBackendState
+      }).backendKind
+
+      if (backendKind) {
+        return backendKind
+      }
+    } catch {
+      // Ignore unresolved backend getters in tests and fall back to instance-based inference.
+    }
+
+    return (this.rendererManager as RendererManager & {
+      instance?: WebGLRenderer
+    }).instance
+      ? 'webgl'
+      : 'unknown'
+  }
+
   private resolveWebGLRenderer(): WebGLRenderer | null {
+    if (this.getActiveBackendState() !== 'webgl') {
+      return null
+    }
+
     if (typeof this.rendererManager.getWebGLRenderer === 'function') {
       return this.rendererManager.getWebGLRenderer()
     }
@@ -840,11 +870,32 @@ export class PostProcessingManager implements LifecycleParticipant {
   }
 }
 
+function createPostProcessingSupportState(
+  activeBackend: RenderBackendState
+): RenderFeatureSupportState {
+  if (activeBackend === 'webgl') {
+    return {
+      activeBackend,
+      mode: 'native',
+      reason: null,
+    }
+  }
+
+  return {
+    activeBackend,
+    mode: 'unsupported',
+    reason:
+      activeBackend === 'webgpu'
+        ? 'PostProcessingManager requires the WebGL backend in the current phase, so it falls back to the raw renderer on the WebGPU backend.'
+        : 'PostProcessingManager is running before a WebGL-capable renderer is resolved, so it falls back to the raw renderer.',
+  }
+}
+
 function getPostProcessingPresetState(
   preset: PostProcessingPreset
 ): Omit<
   PostProcessingState,
-  'preset' | 'effectiveResolutionScale' | 'semanticBase' | 'overrideKeys'
+  'preset' | 'effectiveResolutionScale' | 'semanticBase' | 'overrideKeys' | 'support'
 > {
   switch (preset) {
     case 'performance':
@@ -1599,6 +1650,7 @@ function isHoverOutlineScopeEnabled(scope: PostProcessingOutlineScope): boolean 
 function isSelectionOutlineScopeEnabled(scope: PostProcessingOutlineScope): boolean {
   return scope === 'all' || scope === 'selection-only'
 }
+
 
 
 

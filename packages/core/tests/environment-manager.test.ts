@@ -69,6 +69,12 @@ describe('EnvironmentManager', () => {
       environmentIntensity: 1,
       backgroundRotationDegrees: 0,
       environmentRotationDegrees: 0,
+      support: {
+        activeBackend: 'webgl',
+        mode: 'native',
+        reason: null,
+      },
+      pmremSupported: true,
       usesPmrem: false,
       cachedEnvironmentCount: 0,
     })
@@ -133,6 +139,12 @@ describe('EnvironmentManager', () => {
       environmentIntensity: 1,
       backgroundRotationDegrees: 0,
       environmentRotationDegrees: 0,
+      support: {
+        activeBackend: 'webgl',
+        mode: 'native',
+        reason: null,
+      },
+      pmremSupported: true,
       usesPmrem: true,
       cachedEnvironmentCount: 1,
     })
@@ -301,5 +313,63 @@ describe('EnvironmentManager', () => {
     expect(scene.environment).toBeNull()
     expect(manager.state.environmentMapUrl).toBeNull()
     expect(assetCacheManager.getState().environmentEntryCount).toBe(0)
+  })
+
+  it('exposes degraded support state and disables pmrem on the webgpu backend', async () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager(),
+      eventBus,
+      diagnosticsManager
+    )
+    const scene = new Scene()
+    const sourceTexture = new Texture()
+    const createPmremGenerator = vi.fn(() => ({
+      compileEquirectangularShader: () => undefined,
+      fromEquirectangular: () => ({
+        texture: new Texture(),
+        dispose: () => undefined,
+      }) as never,
+      dispose: () => undefined,
+    }))
+    const manager = new EnvironmentManager(
+      context,
+      {
+        sceneGraph: scene,
+      } as never,
+      new AssetCacheManager(),
+      {
+        backendKind: 'webgpu',
+        instance: {} as never,
+      } as never,
+      {
+        hdrLoader: {
+          loadAsync: vi.fn(async () => sourceTexture),
+        },
+        createPmremGenerator,
+      }
+    )
+
+    manager.init()
+    await manager.setEnvironmentMapFromURL('/env/studio.hdr')
+
+    expect(createPmremGenerator).not.toHaveBeenCalled()
+    expect(manager.state).toMatchObject({
+      support: {
+        activeBackend: 'webgpu',
+        mode: 'degraded',
+      },
+      pmremSupported: false,
+      usesPmrem: false,
+      environmentMapUrl: '/env/studio.hdr',
+    })
+    expect(scene.environment).toBe(sourceTexture)
   })
 })

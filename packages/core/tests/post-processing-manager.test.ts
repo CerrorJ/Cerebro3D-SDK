@@ -1649,4 +1649,74 @@ describe('PostProcessingManager', () => {
     expect(hoverOutlinePass.selectedObjects).toEqual([hoveredObject])
     expect(selectionOutlinePass.enabled).toBe(false)
   })
+
+  it('falls back to the raw renderer on the webgpu backend', () => {
+    const eventBus = new EventBus()
+    const rawRender = vi.fn()
+    const createComposer = vi.fn(() => ({
+      addPass: vi.fn(),
+      render: vi.fn(),
+      setSize: vi.fn(),
+      setPixelRatio: vi.fn(),
+      dispose: vi.fn(),
+    }))
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        backendKind: 'webgpu',
+        instance: {} as never,
+        render: rawRender,
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        createComposer,
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.setEnabled(true)
+    manager.applyPreset('cinematic')
+    manager.render()
+
+    expect(createComposer).not.toHaveBeenCalled()
+    expect(manager.state.support).toMatchObject({
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+    })
+    expect(manager.state.enabled).toBe(false)
+    expect(rawRender).toHaveBeenCalledTimes(1)
+  })
 })

@@ -8,6 +8,7 @@
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { LightingManager } from '../lighting/LightingManager'
 import type { RendererManager } from '../render/RendererManager'
+import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
 import type { ObjectManager } from '../scene/ObjectManager'
 import type {
   ShadowObjectSnapshot,
@@ -55,6 +56,7 @@ export class ShadowManager implements LifecycleParticipant {
   ) {}
 
   public init(): void {
+    this.enabled = this.supportsRuntimeShadow() ? this.enabled : false
     this.applyRendererShadowState()
     this.applyQuality()
   }
@@ -78,6 +80,7 @@ export class ShadowManager implements LifecycleParticipant {
 
     return {
       enabled: this.enabled,
+      support: this.getSupportState(),
       quality: this.quality,
       bias: this.bias,
       normalBias: this.normalBias,
@@ -90,7 +93,7 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   public setEnabled(enabled: boolean): void {
-    this.enabled = enabled
+    this.enabled = this.supportsRuntimeShadow() ? enabled : false
     this.applyRendererShadowState()
   }
 
@@ -197,6 +200,10 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   private setCastShadow(object: Object3D, enabled: boolean): boolean {
+    if (!this.supportsRuntimeShadow()) {
+      return false
+    }
+
     const record = this.ensureRecord(object)
     this.applyShadowFlags(object, enabled, record.receiveShadow)
     record.castShadow = enabled
@@ -205,6 +212,10 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   private setReceiveShadow(object: Object3D, enabled: boolean): boolean {
+    if (!this.supportsRuntimeShadow()) {
+      return false
+    }
+
     const record = this.ensureRecord(object)
     this.applyShadowFlags(object, record.castShadow, enabled)
     record.receiveShadow = enabled
@@ -304,23 +315,79 @@ export class ShadowManager implements LifecycleParticipant {
     return originalFlags
   }
 
-  private getShadowRenderer(): ShadowCapableRenderer {
-    const rendererManager = this.rendererManager as RendererManager & {
-      nativeInstance?: ShadowCapableRenderer
-      instance?: ShadowCapableRenderer
+  private getSupportState(): RenderFeatureSupportState {
+    const activeBackend = this.getActiveBackendState()
+
+    if (activeBackend === 'webgl') {
+      return {
+        activeBackend,
+        mode: 'native',
+        reason: null,
+      }
     }
 
-    return rendererManager.nativeInstance ?? rendererManager.instance ?? {
-      shadowMap: {
-        enabled: false,
-        type: 0,
-      },
+    return {
+      activeBackend,
+      mode: 'unsupported',
+      reason:
+        activeBackend === 'webgpu'
+          ? 'ShadowManager requires the WebGL backend in the current phase, so shadow rendering stays disabled on the WebGPU backend.'
+          : 'ShadowManager is running before a WebGL-capable renderer is resolved, so shadow rendering stays disabled.',
     }
+  }
+
+  private supportsRuntimeShadow(): boolean {
+    return this.getSupportState().mode === 'native'
+  }
+
+  private getActiveBackendState(): RenderBackendState {
+    try {
+      const backendKind = (this.rendererManager as RendererManager & {
+        backendKind?: RenderBackendState
+      }).backendKind
+
+      if (backendKind) {
+        return backendKind
+      }
+    } catch {
+      // Ignore unresolved backend getters in tests and fall back to instance-based inference.
+    }
+
+    const rendererManager = this.rendererManager as RendererManager & {
+      nativeInstance?: unknown
+      instance?: unknown
+    }
+
+    return rendererManager.nativeInstance ?? rendererManager.instance ? 'webgl' : 'unknown'
+  }
+
+  private getShadowRenderer(): ShadowCapableRenderer | null {
+    if (!this.supportsRuntimeShadow()) {
+      return null
+    }
+
+    const rendererManager = this.rendererManager as RendererManager & {
+      nativeInstance?: unknown
+      instance?: unknown
+    }
+    const renderer = rendererManager.nativeInstance ?? rendererManager.instance
+
+    if (!renderer || typeof renderer !== 'object' || !('shadowMap' in renderer)) {
+      return null
+    }
+
+    return renderer as ShadowCapableRenderer
   }
 
   private applyRendererShadowState(): void {
     const renderer = this.getShadowRenderer()
     const mainLight = this.lightingManager.mainDirectionalLight
+
+    if (!renderer) {
+      this.enabled = false
+      mainLight.castShadow = false
+      return
+    }
 
     renderer.shadowMap.enabled = this.enabled
     mainLight.castShadow = this.enabled
@@ -332,20 +399,26 @@ export class ShadowManager implements LifecycleParticipant {
 
     switch (this.quality) {
       case 'low':
-        renderer.shadowMap.type = BasicShadowMap
+        if (renderer) {
+          renderer.shadowMap.type = BasicShadowMap
+        }
         mainLight.shadow.mapSize.set(512, 512)
         this.bias = -0.0012
         this.normalBias = 0
         break
       case 'high':
-        renderer.shadowMap.type = PCFSoftShadowMap
+        if (renderer) {
+          renderer.shadowMap.type = PCFSoftShadowMap
+        }
         mainLight.shadow.mapSize.set(2048, 2048)
         this.bias = -0.0002
         this.normalBias = 0.02
         break
       case 'medium':
       default:
-        renderer.shadowMap.type = PCFShadowMap
+        if (renderer) {
+          renderer.shadowMap.type = PCFShadowMap
+        }
         mainLight.shadow.mapSize.set(1024, 1024)
         this.bias = -0.0006
         this.normalBias = 0.01
@@ -378,4 +451,3 @@ function clampNumber(value: number, min: number, max: number, fallback: number):
 
   return Math.min(max, Math.max(min, value))
 }
-

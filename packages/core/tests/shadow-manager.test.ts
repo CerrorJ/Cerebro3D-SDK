@@ -208,4 +208,39 @@ describe('ShadowManager', () => {
     expect(mesh.receiveShadow).toBe(true)
     expect(manager.state.objects).toEqual([])
   })
+
+  it('keeps shadows disabled on the webgpu backend', () => {
+    const light = new DirectionalLight()
+    const object = new Object3D()
+    const mesh = new Mesh(undefined, new MeshStandardMaterial())
+
+    object.name = 'robot'
+    object.add(mesh)
+
+    const manager = new ShadowManager(
+      {
+        backendKind: 'webgpu',
+        nativeInstance: {},
+      } as never,
+      {
+        mainDirectionalLight: light,
+      } as never,
+      {
+        findByName: vi.fn((name: string) => (name === 'robot' ? object : null)),
+        findById: vi.fn((objectId: string) => (objectId === object.uuid ? object : null)),
+      } as never
+    )
+
+    manager.init()
+    manager.setEnabled(true)
+
+    expect(manager.state.support).toMatchObject({
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+    })
+    expect(manager.state.enabled).toBe(false)
+    expect(light.castShadow).toBe(false)
+    expect(manager.setCastShadowByName('robot', true)).toBe(false)
+    expect(mesh.castShadow).toBe(false)
+  })
 })

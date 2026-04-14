@@ -1,3 +1,5 @@
+﻿import type { RenderFeatureSupportState } from '../render/types'
+
 /**
  * 阴影质量预设。
  */
@@ -18,6 +20,7 @@ export interface ShadowObjectSnapshot {
  */
 export interface ShadowState {
   enabled: boolean
+  support: RenderFeatureSupportState
   quality: ShadowQualityPreset
   bias: number
   normalBias: number

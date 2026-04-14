@@ -19,6 +19,7 @@ import {
 } from '../diagnostics/CerebroError'
 import { ENVIRONMENT_ERROR_CODES } from '../diagnostics/error-codes'
 import type { RendererManager } from '../render/RendererManager'
+import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
 import { SceneManager } from '../scene/SceneManager'
 import type { EnvironmentState } from './types'
 
@@ -61,26 +62,27 @@ export class EnvironmentManager {
 
   public init(): void {
     this.disposed = false
-
     const webglRenderer = this.resolveWebGLRenderer()
     if (webglRenderer) {
       this.pmremGenerator = this.createPmremGenerator(webglRenderer)
       this.pmremGenerator.compileEquirectangularShader()
     } else {
       this.pmremGenerator = null
+    }
+    const support = this.getSupportState()
+    if (support.mode === 'degraded' && support.reason) {
       this.context.diagnosticsManager.recordEvent({
         level: 'info',
         module: 'EnvironmentManager',
-        event: 'pmremDisabledForBackend',
-        message:
-          'PMREM generation is disabled because the active renderer backend does not expose WebGLRenderer.',
+        event: 'environmentCapabilityDegraded',
+        message: support.reason,
         phase: 'init',
         context: {
-          backend: this.rendererManager.backendKind,
+          backend: support.activeBackend,
+          supportMode: support.mode,
         },
       })
     }
-
     this.syncSceneEnvironmentTuning()
     this.setBackgroundColor(this.context.configManager.renderer.clearColor)
   }
@@ -205,6 +207,8 @@ export class EnvironmentManager {
       environmentIntensity: this.environmentIntensity,
       backgroundRotationDegrees: this.backgroundRotationDegrees,
       environmentRotationDegrees: this.environmentRotationDegrees,
+      support: this.getSupportState(),
+      pmremSupported: this.pmremGenerator !== null,
       usesPmrem: this.usesPmrem,
       cachedEnvironmentCount: this.assetCacheManager.getState().environmentEntryCount,
     }
@@ -333,11 +337,55 @@ export class EnvironmentManager {
     this.environmentMapUrl = null
   }
 
+  private getSupportState(): RenderFeatureSupportState {
+    const activeBackend = this.getActiveBackendState()
+    if (activeBackend === 'webgl') {
+      return {
+        activeBackend,
+        mode: 'native',
+        reason: null,
+      }
+    }
+    return {
+      activeBackend,
+      mode: 'degraded',
+      reason:
+        activeBackend === 'webgpu'
+          ? 'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.'
+          : 'EnvironmentManager is running without a resolved WebGL backend, so PMREM preprocessing is unavailable and environment textures stay on the direct texture path.',
+    }
+  }
+  private getActiveBackendState(): RenderBackendState {
+    try {
+      const backendKind = (this.rendererManager as RendererManager & {
+        backendKind?: RenderBackendState
+      }).backendKind
+      if (backendKind) {
+        return backendKind
+      }
+    } catch {
+      // Ignore unresolved backend getters in tests and fall back to instance-based inference.
+    }
+    try {
+      if (typeof this.rendererManager.getWebGLRenderer === 'function') {
+        return this.rendererManager.getWebGLRenderer() ? 'webgl' : 'unknown'
+      }
+    } catch {
+      // Ignore and continue to the instance-based inference path.
+    }
+    return (this.rendererManager as RendererManager & {
+      instance?: WebGLRenderer
+    }).instance
+      ? 'webgl'
+      : 'unknown'
+  }
   private resolveWebGLRenderer(): WebGLRenderer | null {
+    if (this.getActiveBackendState() !== 'webgl') {
+      return null
+    }
     if (typeof this.rendererManager.getWebGLRenderer === 'function') {
       return this.rendererManager.getWebGLRenderer()
     }
-
     return (this.rendererManager as RendererManager & {
       instance?: WebGLRenderer
     }).instance ?? null
@@ -418,4 +466,5 @@ function sanitizeDegrees(value: number): number {
 function degreesToRadians(value: number): number {
   return (value * Math.PI) / 180
 }
+
 
