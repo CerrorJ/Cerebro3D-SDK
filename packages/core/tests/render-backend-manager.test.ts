@@ -161,12 +161,18 @@ describe('RenderBackendManager', () => {
     expect(snapshot.backend).toBe('webgpu')
     expect(snapshot.features).toContain('backend:webgpu')
     expect(snapshot.features).toContain('webgpu-async-init')
-    expect(snapshot.capabilities.resolvedBackend).toBe('webgpu')
+    expect(snapshot.capabilities).toMatchObject({
+      resolvedBackend: 'webgpu',
+      selectionMode: 'explicit',
+      selectionReason: 'explicit-webgpu',
+      fallbackApplied: false,
+      fallbackReason: null,
+    })
     expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(1)
     expect(backendSpies.webgl.init).not.toHaveBeenCalled()
   })
 
-  it('keeps auto strategy on webgl while both backends are available to preserve the current stable default', async () => {
+  it('records auto-default selection when webgl stays the stable backend under auto strategy', async () => {
     const context = createContext({
       backend: 'auto',
     })
@@ -177,12 +183,75 @@ describe('RenderBackendManager', () => {
     await manager.init()
 
     const snapshot = context.diagnosticsManager.getSnapshot()
+    const autoDefaultEvent = snapshot.recentEvents.find(
+      (event) => event.event === 'rendererAutoDefaultSelected'
+    )
 
     expect(snapshot.backend).toBe('webgl')
     expect(snapshot.features).toContain('backend:webgl')
     expect(snapshot.features).not.toContain('backend:webgpu')
+    expect(snapshot.capabilities).toMatchObject({
+      resolvedBackend: 'webgl',
+      selectionMode: 'auto-default',
+      selectionReason: 'auto-prefer-webgl-stable-default',
+      fallbackApplied: false,
+      fallbackReason: null,
+    })
+    expect(autoDefaultEvent).toMatchObject({
+      level: 'info',
+      event: 'rendererAutoDefaultSelected',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgl',
+        selectionMode: 'auto-default',
+      },
+    })
     expect(backendSpies.webgl.init).toHaveBeenCalledTimes(1)
     expect(backendSpies.webgpu.init).not.toHaveBeenCalled()
+  })
+
+  it('records auto fallback when webgl is unavailable and auto strategy resolves to webgpu', async () => {
+    stubBrowserCapabilities({
+      webgl: false,
+      webgl2: false,
+    })
+
+    const context = createContext({
+      backend: 'auto',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+    const fallbackEvent = snapshot.recentEvents.find(
+      (event) => event.event === 'rendererFallbackApplied'
+    )
+
+    expect(snapshot.backend).toBe('webgpu')
+    expect(snapshot.features).toContain('backend:webgpu')
+    expect(snapshot.capabilities).toMatchObject({
+      resolvedBackend: 'webgpu',
+      selectionMode: 'auto-fallback',
+      selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+      fallbackApplied: true,
+      fallbackReason:
+        'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+    })
+    expect(fallbackEvent).toMatchObject({
+      level: 'warn',
+      event: 'rendererFallbackApplied',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        fallbackApplied: true,
+      },
+    })
+    expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(1)
+    expect(backendSpies.webgl.init).not.toHaveBeenCalled()
   })
 
   it('fails fast when webgpu is explicitly requested but the current environment does not support it', async () => {
@@ -238,6 +307,8 @@ describe('RenderBackendManager', () => {
     expect(snapshot.features).not.toContain('backend:webgl')
     expect(snapshot.features).not.toContain('webgl2')
     expect(snapshot.features).not.toContain('precision:highp')
+    expect(snapshot.capabilities.selectionMode).toBeNull()
+    expect(snapshot.capabilities.selectionReason).toBeNull()
     expect(capabilityManager.state.features).toEqual(snapshot.features)
     expect(backendSpies.webgl.dispose).toHaveBeenCalledTimes(1)
   })

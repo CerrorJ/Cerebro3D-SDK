@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
 import { Logger } from '../src/diagnostics/Logger'
 
@@ -22,7 +22,7 @@ describe('DiagnosticsManager', () => {
     vi.restoreAllMocks()
   })
 
-  it('returns diagnostics snapshots with scene summary and defensive copies', () => {
+  it('returns diagnostics snapshots with scene summary, feature config, and defensive copies', () => {
     const manager = createDiagnosticsManager()
 
     manager.setRendererState({
@@ -30,6 +30,8 @@ describe('DiagnosticsManager', () => {
       capabilities: {
         requestedBackend: 'auto',
         resolvedBackend: 'webgl',
+        selectionMode: 'auto-default',
+        selectionReason: 'auto-prefer-webgl-stable-default',
         webgl: true,
         webgpu: false,
         webgl2: true,
@@ -40,6 +42,17 @@ describe('DiagnosticsManager', () => {
       },
       features: ['baseline-webgl'],
       initialized: true,
+    })
+    manager.setFeatureConfigSummary({
+      environment: {
+        enabled: true,
+      },
+      postprocessing: {
+        enabled: false,
+      },
+      shadow: {
+        enabled: true,
+      },
     })
     manager.setViewportState({
       width: 1280,
@@ -75,6 +88,17 @@ describe('DiagnosticsManager', () => {
     expect(snapshot.sdkVersion).toBe('test-sdk')
     expect(snapshot.backend).toBe('webgl')
     expect(snapshot.features).toEqual(['baseline-webgl'])
+    expect(snapshot.featureConfig).toEqual({
+      environment: {
+        enabled: true,
+      },
+      postprocessing: {
+        enabled: false,
+      },
+      shadow: {
+        enabled: true,
+      },
+    })
     expect(snapshot.scene).toEqual({
       rootChildren: 3,
       totalObjects: 14,
@@ -95,12 +119,14 @@ describe('DiagnosticsManager', () => {
     })
 
     snapshot.features.push('mutated-feature')
+    snapshot.featureConfig.postprocessing.enabled = true
     snapshot.scene.loadedModelNames.push('mutated-model')
     snapshot.recentEvents.length = 0
 
     const nextSnapshot = manager.getSnapshot()
 
     expect(nextSnapshot.features).toEqual(['baseline-webgl'])
+    expect(nextSnapshot.featureConfig.postprocessing.enabled).toBe(false)
     expect(nextSnapshot.scene.loadedModelNames).toEqual(['robot', 'car'])
     expect(nextSnapshot.recentEvents).toHaveLength(1)
   })

@@ -1,6 +1,12 @@
+﻿import type { FeatureConfig } from '../config/feature-types'
 import type { EngineRuntimeState } from '../core/types'
 import type { LifecyclePhase } from '../lifecycle/types'
-import type { RenderBackendState, RenderBackendStrategy } from '../render/types'
+import type {
+  RenderBackendSelectionMode,
+  RenderBackendSelectionReason,
+  RenderBackendState,
+  RenderBackendStrategy,
+} from '../render/types'
 
 /**
  * 诊断日志级别。
@@ -69,6 +75,14 @@ export interface CapabilitySummary {
    */
   resolvedBackend: RenderBackendState
   /**
+   * 当前后端解析模式。
+   */
+  selectionMode: RenderBackendSelectionMode | null
+  /**
+   * 当前后端解析原因。
+   */
+  selectionReason: RenderBackendSelectionReason | null
+  /**
    * 当前环境是否具备基础 WebGL 能力。
    */
   webgl: boolean | null
@@ -97,6 +111,12 @@ export interface CapabilitySummary {
    */
   fallbackReason: string | null
 }
+
+/**
+ * 当前 feature 配置摘要。
+ * 用于诊断视角观察已启用的最小 feature 门控骨架。
+ */
+export type FeatureConfigSummary = FeatureConfig
 
 /**
  * 资源加载统计摘要。
@@ -157,6 +177,7 @@ export interface DiagnosticsSnapshot {
   backend: RenderBackendState
   features: string[]
   capabilities: CapabilitySummary
+  featureConfig: FeatureConfigSummary
   resources: ResourceLoadSummary
   environment: EnvironmentSummary
   scene: SceneDiagnosticsSummary

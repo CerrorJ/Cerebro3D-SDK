@@ -4,12 +4,20 @@ import { CerebroError } from '../diagnostics/CerebroError'
 import { RENDER_ERROR_CODES } from '../diagnostics/error-codes'
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { IRenderBackend, NativeRendererInstance } from './interfaces'
-import type { RenderBackendKind, RenderBackendStrategy } from './types'
+import type {
+  RenderBackendKind,
+  RenderBackendSelectionMode,
+  RenderBackendSelectionReason,
+  RenderBackendState,
+  RenderBackendStrategy,
+} from './types'
 import { WebGLRenderBackend } from './WebGLRenderBackend'
 import { WebGPURenderBackend } from './WebGPURenderBackend'
 
 interface BackendSelectionResult {
   backend: RenderBackendKind
+  selectionMode: RenderBackendSelectionMode
+  selectionReason: RenderBackendSelectionReason
   fallbackApplied: boolean
   fallbackReason: string | null
 }
@@ -43,6 +51,8 @@ export class RenderBackendManager implements LifecycleParticipant {
       backend: runtimeInfo.backend,
       features: runtimeInfo.features,
       capabilities: runtimeInfo.capabilities,
+      selectionMode: selection.selectionMode,
+      selectionReason: selection.selectionReason,
       fallbackApplied: selection.fallbackApplied,
       fallbackReason: selection.fallbackReason,
     })
@@ -51,10 +61,13 @@ export class RenderBackendManager implements LifecycleParticipant {
         backend: runtimeInfo.backend,
         features: runtimeInfo.features,
         capabilities: runtimeInfo.capabilities,
+        selectionMode: selection.selectionMode,
+        selectionReason: selection.selectionReason,
         fallbackApplied: selection.fallbackApplied,
         fallbackReason: selection.fallbackReason,
       })
     )
+    this.recordSelectionEvent(selection, runtimeInfo.backend)
     this.context.diagnosticsManager.recordEvent({
       level: 'info',
       module: 'RenderBackendManager',
@@ -64,6 +77,8 @@ export class RenderBackendManager implements LifecycleParticipant {
       context: {
         requestedBackend: this.context.configManager.renderer.backend,
         resolvedBackend: runtimeInfo.backend,
+        selectionMode: selection.selectionMode,
+        selectionReason: selection.selectionReason,
         fallbackApplied: selection.fallbackApplied,
         fallbackReason: selection.fallbackReason,
         features: runtimeInfo.features,
@@ -149,6 +164,8 @@ export class RenderBackendManager implements LifecycleParticipant {
 
       return {
         backend: 'webgl',
+        selectionMode: 'explicit',
+        selectionReason: 'explicit-webgl',
         fallbackApplied: false,
         fallbackReason: null,
       }
@@ -164,6 +181,8 @@ export class RenderBackendManager implements LifecycleParticipant {
 
       return {
         backend: 'webgpu',
+        selectionMode: 'explicit',
+        selectionReason: 'explicit-webgpu',
         fallbackApplied: false,
         fallbackReason: null,
       }
@@ -172,6 +191,8 @@ export class RenderBackendManager implements LifecycleParticipant {
     if (supportsWebGL) {
       return {
         backend: 'webgl',
+        selectionMode: 'auto-default',
+        selectionReason: 'auto-prefer-webgl-stable-default',
         fallbackApplied: false,
         fallbackReason: null,
       }
@@ -180,8 +201,11 @@ export class RenderBackendManager implements LifecycleParticipant {
     if (supportsWebGPU) {
       return {
         backend: 'webgpu',
-        fallbackApplied: false,
-        fallbackReason: null,
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
       }
     }
 
@@ -201,6 +225,47 @@ export class RenderBackendManager implements LifecycleParticipant {
           this.webglBackend = new WebGLRenderBackend(this.context)
         }
         return this.webglBackend
+    }
+  }
+
+  private recordSelectionEvent(
+    selection: BackendSelectionResult,
+    resolvedBackend: RenderBackendState
+  ): void {
+    if (selection.selectionMode === 'auto-default') {
+      this.context.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'RenderBackendManager',
+        event: 'rendererAutoDefaultSelected',
+        message:
+          'Auto strategy selected WebGL as the current stable default backend.',
+        phase: 'init',
+        context: {
+          requestedBackend: this.context.configManager.renderer.backend,
+          resolvedBackend,
+          selectionMode: selection.selectionMode,
+          selectionReason: selection.selectionReason,
+        },
+      })
+      return
+    }
+
+    if (selection.fallbackApplied) {
+      this.context.diagnosticsManager.recordEvent({
+        level: 'warn',
+        module: 'RenderBackendManager',
+        event: 'rendererFallbackApplied',
+        message: selection.fallbackReason ?? 'Renderer fallback applied.',
+        phase: 'init',
+        context: {
+          requestedBackend: this.context.configManager.renderer.backend,
+          resolvedBackend,
+          selectionMode: selection.selectionMode,
+          selectionReason: selection.selectionReason,
+          fallbackApplied: selection.fallbackApplied,
+          fallbackReason: selection.fallbackReason,
+        },
+      })
     }
   }
 

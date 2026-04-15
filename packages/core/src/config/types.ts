@@ -1,3 +1,4 @@
+﻿import type { FeatureConfig } from './feature-types'
 import type { LogLevel } from '../diagnostics/types'
 import type { RenderBackendStrategy } from '../render/types'
 
@@ -104,6 +105,10 @@ export interface EngineConfig {
   camera: CameraConfig
   controls: ControlsConfig
   diagnostics: DiagnosticsConfig
+  /**
+   * 当前启用的最小 feature 配置骨架。
+   */
+  features: FeatureConfig
 }
 
 /**
@@ -116,4 +121,5 @@ export interface EngineOptions {
   camera?: Partial<CameraConfig>
   controls?: Partial<ControlsConfig>
   diagnostics?: Partial<DiagnosticsConfig>
+  features?: Partial<FeatureConfig>
 }

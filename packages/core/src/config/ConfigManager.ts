@@ -1,3 +1,4 @@
+﻿import type { FeatureConfig } from './feature-types'
 import { DEFAULT_ENGINE_CONFIG } from './defaults'
 import type {
   CameraConfig,
@@ -24,6 +25,7 @@ export class ConfigManager {
         DEFAULT_ENGINE_CONFIG.diagnostics,
         options.diagnostics
       ),
+      features: this.mergeSection(DEFAULT_ENGINE_CONFIG.features, options.features),
     })
   }
 
@@ -52,6 +54,10 @@ export class ConfigManager {
 
   public get diagnostics(): Readonly<DiagnosticsConfig> {
     return this.resolvedConfig.diagnostics
+  }
+
+  public get features(): Readonly<FeatureConfig> {
+    return this.resolvedConfig.features
   }
 
   private mergeSection<T extends object>(

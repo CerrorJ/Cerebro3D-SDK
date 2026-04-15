@@ -1,4 +1,4 @@
-import { Logger } from './Logger'
+﻿import { Logger } from './Logger'
 import type {
   CapabilitySummary,
   CerebroErrorPayload,
@@ -6,6 +6,7 @@ import type {
   DiagnosticsRuntimeState,
   DiagnosticsSnapshot,
   EnvironmentSummary,
+  FeatureConfigSummary,
   RendererDiagnosticsStateInput,
   ResourceLoadSummary,
   SceneDiagnosticsSummary,
@@ -30,6 +31,8 @@ export class DiagnosticsManager {
   private capabilities: CapabilitySummary = {
     requestedBackend: 'auto',
     resolvedBackend: 'unknown',
+    selectionMode: null,
+    selectionReason: null,
     webgl: null,
     webgpu: null,
     webgl2: null,
@@ -37,6 +40,17 @@ export class DiagnosticsManager {
     precision: null,
     fallbackApplied: false,
     fallbackReason: null,
+  }
+  private featureConfig: FeatureConfigSummary = {
+    environment: {
+      enabled: true,
+    },
+    postprocessing: {
+      enabled: true,
+    },
+    shadow: {
+      enabled: true,
+    },
   }
   private resources: ResourceLoadSummary = {
     started: 0,
@@ -119,6 +133,10 @@ export class DiagnosticsManager {
     }
   }
 
+  public setFeatureConfigSummary(summary: FeatureConfigSummary): void {
+    this.featureConfig = cloneFeatureConfigSummary(summary)
+  }
+
   public setViewportState(state: ViewportDiagnosticsState | null): void {
     this.runtimeState = {
       ...this.runtimeState,
@@ -169,6 +187,7 @@ export class DiagnosticsManager {
       backend: this.backend,
       features: [...this.features],
       capabilities: { ...this.capabilities },
+      featureConfig: cloneFeatureConfigSummary(this.featureConfig),
       resources: { ...this.resources },
       environment: { ...this.environment },
       scene: {
@@ -209,5 +228,19 @@ export class DiagnosticsManager {
 
     // 固定长度缓冲区优先保留最近记录，避免诊断数据在长时间运行后无界增长。
     collection.splice(0, collection.length - maxSize)
+  }
+}
+
+function cloneFeatureConfigSummary(summary: FeatureConfigSummary): FeatureConfigSummary {
+  return {
+    environment: {
+      ...summary.environment,
+    },
+    postprocessing: {
+      ...summary.postprocessing,
+    },
+    shadow: {
+      ...summary.shadow,
+    },
   }
 }

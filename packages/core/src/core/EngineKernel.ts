@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   AnimationClipSnapshot,
   AnimationPlaybackOptions,
   AnimationRandomTransitionMode,
@@ -87,6 +87,7 @@ export class EngineKernel {
       }
     )
     diagnosticsManager.setEngineState(this.runtimeState)
+    diagnosticsManager.setFeatureConfigSummary(configManager.features)
     const eventBus = new EventBus(diagnosticsManager)
     this.context = new EngineContext(
       this.container,
@@ -1510,3 +1511,4 @@ function resolveContainer(container: EngineContainer): HTMLElement {
 
   return element
 }
+

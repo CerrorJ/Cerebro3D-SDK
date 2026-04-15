@@ -1,4 +1,4 @@
-import type { EngineConfig } from './types'
+﻿import type { EngineConfig } from './types'
 
 /**
  * SDK 默认配置。
@@ -29,5 +29,16 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
     logLevel: 'info',
     maxStoredEvents: 100,
     maxStoredErrors: 50,
+  },
+  features: {
+    environment: {
+      enabled: true,
+    },
+    postprocessing: {
+      enabled: true,
+    },
+    shadow: {
+      enabled: true,
+    },
   },
 }

@@ -278,3 +278,31 @@
 - 然后补 `fallback` 事件、降级记录摘要与 `feature` 配置骨架
 
 
+
+## 2026-04-15 增量补充
+
+本轮对齐新增完成：
+
+- render backend 的最小 fallback 语义已从“保守描述”升级为“正式摘要模型”：
+  - `CapabilitySummary` 新增 `selectionMode / selectionReason`
+  - 已能区分显式请求、`auto` 稳定默认值与 `auto` 回退路径
+- diagnostics 已补正式事件：
+  - `rendererAutoDefaultSelected`
+  - `rendererFallbackApplied`
+- diagnostics snapshot 已补 `featureConfig` 摘要。
+- 最小 `feature` 配置结构已进入 `ConfigManager`，当前至少覆盖：
+  - `environment`
+  - `postprocessing`
+  - `shadow`
+
+这意味着以下差距已收敛：
+
+- “当前实现支持错误记录与基础事件记录，但还没有正式的降级记录模型”这一判断已不再完全成立；
+  当前已经具备正式的后端选择摘要与自动回退事件，但“最近降级记录缓冲区”仍未独立建模。
+- “建立最小 `feature` 配置结构”这一 P0 项已完成最小骨架，后续重点转为让该骨架承接真实能力门控。
+
+下一轮建议优先级继续保持：
+
+- 继续扩展 `capabilities/` 与 render backend 配套能力矩阵，补齐 WebGPU 下 `environment / postprocessing / shadow` 的正式实现或正式禁用语义。
+- 让最小 `feature` 配置骨架逐步承接真实灰度与能力门控，而不是停留在 diagnostics 摘要层。
+- 若继续补 diagnostics，优先增加“最近降级记录摘要”而不是重复扩展松散事件。

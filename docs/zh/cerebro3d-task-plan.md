@@ -610,3 +610,29 @@
 
 
 
+
+#### D 阶段增量推进记录（2026-04-15）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `fallback` 摘要已从“只有 `fallbackApplied / fallbackReason`”升级为更正式模型：
+  - 新增 `selectionMode`
+  - 新增 `selectionReason`
+  - 已正式区分：
+    - 显式请求
+    - `auto` 选择 `webgl` 稳定默认值
+    - `auto` 在 `webgl` 不可用时回退到 `webgpu`
+- `RenderBackendManager` 已补自动选择与自动回退事件：
+  - `rendererAutoDefaultSelected`
+  - `rendererFallbackApplied`
+- 双后端场景下的最小 `feature` 配置骨架已建立：
+  - `features.environment.enabled`
+  - `features.postprocessing.enabled`
+  - `features.shadow.enabled`
+- diagnostics snapshot 已新增 `featureConfig` 摘要。
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- WebGPU 下 `environment / postprocessing / shadow` 的正式能力实现仍未完成，当前仍以显式能力边界和保守降级为主
+- 最小 `feature` 配置骨架虽然已经建立，但尚未全面承接真实能力门控与灰度语义
+- “最近降级记录摘要”仍未形成独立缓冲区模型，当前主要通过结构化 capability summary 与事件记录承接

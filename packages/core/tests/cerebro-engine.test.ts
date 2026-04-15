@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+﻿import { describe, expect, it, vi } from 'vitest'
 import type {
   AnimationPlaybackOptions,
   AnimationRandomTransitionOptions,
@@ -165,6 +165,8 @@ function createKernelStub(): EngineKernelStub {
     capabilities: {
       requestedBackend: 'auto',
       resolvedBackend: 'webgl',
+      selectionMode: 'auto-default',
+      selectionReason: 'auto-prefer-webgl-stable-default',
       webgl: true,
       webgpu: false,
       webgl2: true,
@@ -172,6 +174,17 @@ function createKernelStub(): EngineKernelStub {
       precision: 'highp',
       fallbackApplied: false,
       fallbackReason: null,
+    },
+    featureConfig: {
+      environment: {
+        enabled: true,
+      },
+      postprocessing: {
+        enabled: true,
+      },
+      shadow: {
+        enabled: true,
+      },
     },
     resources: {
       started: 0,
@@ -956,3 +969,4 @@ describe('CerebroEngine facade', () => {
     expect(cleanup).toHaveBeenCalled()
   })
 })
+

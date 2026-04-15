@@ -1,4 +1,4 @@
-import type { EngineContext } from '../core/EngineContext'
+﻿import type { EngineContext } from '../core/EngineContext'
 import type { CapabilityState } from '../core/facades'
 import type {
   CapabilitySummary,
@@ -8,13 +8,14 @@ import type { LifecycleParticipant } from '../lifecycle/types'
 import type {
   RenderBackendKind,
   RenderBackendState,
-  RenderBackendStrategy,
 } from '../render/types'
 
 interface CapabilityResolutionInput {
   backend: RenderBackendState
   features: string[]
   capabilities: Pick<CapabilitySummary, 'webgl2' | 'antialias' | 'precision'>
+  selectionMode?: CapabilitySummary['selectionMode']
+  selectionReason?: CapabilitySummary['selectionReason']
   fallbackApplied?: boolean
   fallbackReason?: string | null
 }
@@ -63,15 +64,7 @@ export class CapabilityManager implements LifecycleParticipant {
   }
 
   public resolveBackend(input: CapabilityResolutionInput): void {
-    const summary: CapabilitySummary = {
-      ...this.stateValue.summary,
-      resolvedBackend: input.backend,
-      webgl2: input.capabilities.webgl2,
-      antialias: input.capabilities.antialias,
-      precision: input.capabilities.precision,
-      fallbackApplied: input.fallbackApplied ?? false,
-      fallbackReason: input.fallbackReason ?? null,
-    }
+    const summary = this.composeResolvedSummary(input)
 
     this.stateValue = {
       backend: input.backend,
@@ -83,15 +76,7 @@ export class CapabilityManager implements LifecycleParticipant {
   public toRendererDiagnosticsState(
     input: CapabilityResolutionInput
   ): RendererDiagnosticsStateInput {
-    const capabilities: CapabilitySummary = {
-      ...this.stateValue.summary,
-      resolvedBackend: input.backend,
-      webgl2: input.capabilities.webgl2,
-      antialias: input.capabilities.antialias,
-      precision: input.capabilities.precision,
-      fallbackApplied: input.fallbackApplied ?? false,
-      fallbackReason: input.fallbackReason ?? null,
-    }
+    const capabilities = this.composeResolvedSummary(input)
 
     return {
       backend: input.backend,
@@ -105,6 +90,8 @@ export class CapabilityManager implements LifecycleParticipant {
     return {
       requestedBackend: this.context.configManager.renderer.backend,
       resolvedBackend: 'unknown',
+      selectionMode: null,
+      selectionReason: null,
       webgl: null,
       webgpu: null,
       webgl2: null,
@@ -122,6 +109,8 @@ export class CapabilityManager implements LifecycleParticipant {
     return {
       requestedBackend: this.context.configManager.renderer.backend,
       resolvedBackend: 'unknown',
+      selectionMode: null,
+      selectionReason: null,
       webgl: webGlSupport.webgl,
       webgpu: webGpuSupported,
       webgl2: webGlSupport.webgl2,
@@ -168,6 +157,20 @@ export class CapabilityManager implements LifecycleParticipant {
     }
 
     return [...new Set([...probeFeatures, ...features])]
+  }
+
+  private composeResolvedSummary(input: CapabilityResolutionInput): CapabilitySummary {
+    return {
+      ...this.stateValue.summary,
+      resolvedBackend: input.backend,
+      selectionMode: input.selectionMode ?? null,
+      selectionReason: input.selectionReason ?? null,
+      webgl2: input.capabilities.webgl2,
+      antialias: input.capabilities.antialias,
+      precision: input.capabilities.precision,
+      fallbackApplied: input.fallbackApplied ?? false,
+      fallbackReason: input.fallbackReason ?? null,
+    }
   }
 
   private probeWebGpuSupport(): boolean | null {

@@ -806,3 +806,37 @@
 - 本地类型检查、单测和 playground 构建均已通过。
 
 
+
+## 2026-04-15 增量更新
+
+### 本轮新增完成
+
+- 阶段 D 已继续补齐后端选择与诊断摘要：
+  - `CapabilitySummary` 新增 `selectionMode / selectionReason`
+  - 已正式区分：
+    - 显式请求
+    - `auto` 选择 `webgl` 稳定默认值
+    - `auto` 在 `webgl` 不可用时回退到 `webgpu`
+- `RenderBackendManager` 已补正式事件语义：
+  - `rendererAutoDefaultSelected`
+  - `rendererFallbackApplied`
+- 最小 `feature` 配置骨架已落地：
+  - `config.features.environment.enabled`
+  - `config.features.postprocessing.enabled`
+  - `config.features.shadow.enabled`
+- diagnostics snapshot 已新增 `featureConfig` 摘要，便于后续灰度、降级与能力排查。
+- `EngineKernel` 已在启动期把已解析 feature 配置写入 diagnostics。
+
+### 当前验证结论
+
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `20` 个测试文件、`100` 个测试全部通过
+
+### 下次建议从这里继续
+
+1. 继续推进阶段 D 的正式能力实现，而不是回到阶段 C。
+   - 优先把 `environment / postprocessing / shadow` 的 WebGPU 正式能力边界继续补齐。
+2. 开始让最小 `feature` 配置骨架承接真实门控语义。
+   - 先从双后端差异最明显的视觉能力做配置化启停和 diagnostics 对齐。
+3. 若继续补 diagnostics，优先补“最近降级记录摘要”而不是再扩散事件种类。
