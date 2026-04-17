@@ -1,4 +1,4 @@
-﻿import { WebGLRenderer, type PerspectiveCamera, type Scene } from 'three'
+import { WebGLRenderer, type PerspectiveCamera, type Scene } from 'three'
 import type { EngineContext } from '../core/EngineContext'
 import { RENDER_ERROR_CODES } from '../diagnostics/error-codes'
 import type { IRenderBackend, RenderBackendRuntimeInfo } from './interfaces'

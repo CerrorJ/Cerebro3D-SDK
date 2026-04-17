@@ -1,4 +1,4 @@
-﻿import type { CapabilityManager } from '../capabilities/CapabilityManager'
+import type { CapabilityManager } from '../capabilities/CapabilityManager'
 import type { EngineContext } from '../core/EngineContext'
 import { CerebroError } from '../diagnostics/CerebroError'
 import { RENDER_ERROR_CODES } from '../diagnostics/error-codes'
@@ -264,6 +264,20 @@ export class RenderBackendManager implements LifecycleParticipant {
           selectionReason: selection.selectionReason,
           fallbackApplied: selection.fallbackApplied,
           fallbackReason: selection.fallbackReason,
+        },
+      })
+      this.context.diagnosticsManager.recordDegradation({
+        module: 'RenderBackendManager',
+        target: 'renderer',
+        kind: 'fallback',
+        backend: resolvedBackend,
+        reason: selection.fallbackReason ?? 'Renderer fallback applied.',
+        phase: 'init',
+        context: {
+          requestedBackend: this.context.configManager.renderer.backend,
+          resolvedBackend,
+          selectionMode: selection.selectionMode,
+          selectionReason: selection.selectionReason,
         },
       })
     }

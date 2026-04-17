@@ -53,6 +53,21 @@ export interface DiagnosticRecord {
 }
 
 /**
+ * 结构化降级/回退摘要记录。
+ * 用于在 diagnostics 中集中观察最近发生的 feature-disabled、unsupported、degraded 与 fallback。
+ */
+export interface DiagnosticDegradationRecord {
+  timestamp: number
+  module: string
+  target: string
+  kind: 'feature-disabled' | 'unsupported' | 'degraded' | 'fallback'
+  backend: RenderBackendState
+  reason: string
+  phase?: LifecyclePhase | 'runtime'
+  context?: DiagnosticContext
+}
+
+/**
  * 当前视口诊断状态。
  */
 export interface ViewportDiagnosticsState {
@@ -182,6 +197,7 @@ export interface DiagnosticsSnapshot {
   environment: EnvironmentSummary
   scene: SceneDiagnosticsSummary
   runtime: DiagnosticsRuntimeState
+  recentDegradations: DiagnosticDegradationRecord[]
   recentEvents: DiagnosticRecord[]
   recentErrors: CerebroErrorPayload[]
 }

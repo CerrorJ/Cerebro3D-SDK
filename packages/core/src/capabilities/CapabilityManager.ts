@@ -1,5 +1,6 @@
 import type { EngineContext } from '../core/EngineContext'
 import type { CapabilityState } from '../core/facades'
+import type { FeatureName } from '../config/feature-types'
 import type {
   CapabilitySummary,
   RendererDiagnosticsStateInput,
@@ -8,6 +9,8 @@ import type { LifecycleParticipant } from '../lifecycle/types'
 import type {
   RenderBackendKind,
   RenderBackendState,
+  RenderFeatureSupportMode,
+  RenderFeatureSupportState,
 } from '../render/types'
 
 interface CapabilityResolutionInput {
@@ -25,6 +28,10 @@ interface CapabilityResolutionInput {
  */
 export class CapabilityManager implements LifecycleParticipant {
   private stateValue: CapabilityState
+  private runtimeFeatures: string[] = []
+  private managedFeatureSupportStates: Partial<
+    Record<FeatureName, RenderFeatureSupportState>
+  > = {}
 
   constructor(private readonly context: EngineContext) {
     this.stateValue = {
@@ -36,9 +43,11 @@ export class CapabilityManager implements LifecycleParticipant {
 
   public init(): void {
     const summary = this.probeEnvironmentCapabilities()
+    this.runtimeFeatures = []
+    this.managedFeatureSupportStates = {}
     this.stateValue = {
       backend: 'unknown',
-      features: this.buildProbeFeatures(summary),
+      features: this.composeFeatures(summary, 'unknown', this.runtimeFeatures),
       summary,
     }
   }
@@ -46,13 +55,74 @@ export class CapabilityManager implements LifecycleParticipant {
   public get state(): Readonly<CapabilityState> {
     return {
       backend: this.stateValue.backend,
-      features: [...this.stateValue.features],
+      features: this.composeFeatures(
+        this.stateValue.summary,
+        this.stateValue.backend,
+        this.runtimeFeatures
+      ),
       summary: { ...this.stateValue.summary },
     }
   }
 
   public hasFeature(feature: string): boolean {
-    return this.stateValue.features.includes(feature)
+    const managedFeatureQuery = parseManagedFeatureQuery(feature)
+
+    if (managedFeatureQuery) {
+      if (managedFeatureQuery.kind === 'config') {
+        const featureEnabled = this.context.configManager.isFeatureEnabled(managedFeatureQuery.name)
+
+        return managedFeatureQuery.expectedEnabled === null
+          ? featureEnabled
+          : featureEnabled === managedFeatureQuery.expectedEnabled
+      }
+
+      const supportState = this.managedFeatureSupportStates[managedFeatureQuery.name]
+
+      if (!supportState) {
+        return managedFeatureQuery.expectedMode === null
+          ? this.context.configManager.isFeatureEnabled(managedFeatureQuery.name)
+          : false
+      }
+
+      return managedFeatureQuery.expectedMode === null
+        ? supportState.mode !== 'unsupported'
+        : supportState.mode === managedFeatureQuery.expectedMode
+    }
+
+    return this.state.features.includes(feature)
+  }
+
+  public setManagedFeatureSupport(
+    featureName: FeatureName,
+    supportState: RenderFeatureSupportState
+  ): void {
+    this.managedFeatureSupportStates = {
+      ...this.managedFeatureSupportStates,
+      [featureName]: { ...supportState },
+    }
+    this.stateValue = {
+      ...this.stateValue,
+      features: this.composeFeatures(
+        this.stateValue.summary,
+        this.stateValue.backend,
+        this.runtimeFeatures
+      ),
+    }
+  }
+
+  public toCurrentRendererDiagnosticsState(
+    initialized: boolean
+  ): RendererDiagnosticsStateInput {
+    return {
+      backend: this.stateValue.backend,
+      capabilities: { ...this.stateValue.summary },
+      features: this.composeFeatures(
+        this.stateValue.summary,
+        this.stateValue.backend,
+        this.runtimeFeatures
+      ),
+      initialized,
+    }
   }
 
   public supportsBackend(backend: RenderBackendKind): boolean {
@@ -65,10 +135,11 @@ export class CapabilityManager implements LifecycleParticipant {
 
   public resolveBackend(input: CapabilityResolutionInput): void {
     const summary = this.composeResolvedSummary(input)
+    this.runtimeFeatures = [...input.features]
 
     this.stateValue = {
       backend: input.backend,
-      features: this.composeFeatures(summary, input.backend, input.features),
+      features: this.composeFeatures(summary, input.backend, this.runtimeFeatures),
       summary,
     }
   }
@@ -77,11 +148,12 @@ export class CapabilityManager implements LifecycleParticipant {
     input: CapabilityResolutionInput
   ): RendererDiagnosticsStateInput {
     const capabilities = this.composeResolvedSummary(input)
+    const runtimeFeatures = [...input.features]
 
     return {
       backend: input.backend,
       capabilities,
-      features: this.composeFeatures(capabilities, input.backend, input.features),
+      features: this.composeFeatures(capabilities, input.backend, runtimeFeatures),
       initialized: input.backend !== 'unknown',
     }
   }
@@ -122,7 +194,7 @@ export class CapabilityManager implements LifecycleParticipant {
   }
 
   private buildProbeFeatures(summary: CapabilitySummary): string[] {
-    const features: string[] = []
+    const features = this.buildConfiguredFeatureMarkers()
 
     if (summary.webgl === true) {
       features.push('webgl-available')
@@ -145,18 +217,51 @@ export class CapabilityManager implements LifecycleParticipant {
     return features
   }
 
+  private buildConfiguredFeatureMarkers(): string[] {
+    const features: string[] = []
+
+    MANAGED_FEATURE_NAMES.forEach((featureName) => {
+      const featureEnabled = this.context.configManager.isFeatureEnabled(featureName)
+
+      features.push(`feature:${featureName}:${featureEnabled ? 'enabled' : 'disabled'}`)
+
+      if (featureEnabled) {
+        features.push(`feature:${featureName}`)
+      }
+    })
+
+    return features
+  }
+
   private composeFeatures(
     summary: CapabilitySummary,
     backend: RenderBackendState,
     features: string[]
   ): string[] {
     const probeFeatures = this.buildProbeFeatures(summary)
+    const managedSupportMarkers = this.buildManagedSupportMarkers()
 
     if (backend === 'unknown') {
-      return probeFeatures
+      return [...new Set([...probeFeatures, ...managedSupportMarkers])]
     }
 
-    return [...new Set([...probeFeatures, ...features])]
+    return [...new Set([...probeFeatures, ...managedSupportMarkers, ...features])]
+  }
+
+  private buildManagedSupportMarkers(): string[] {
+    const markers: string[] = []
+
+    MANAGED_FEATURE_NAMES.forEach((featureName) => {
+      const supportState = this.managedFeatureSupportStates[featureName]
+
+      if (!supportState) {
+        return
+      }
+
+      markers.push(`support:${featureName}:${supportState.mode}`)
+    })
+
+    return markers
   }
 
   private composeResolvedSummary(input: CapabilityResolutionInput): CapabilitySummary {
@@ -215,5 +320,81 @@ export class CapabilityManager implements LifecycleParticipant {
       webgl: webglContext !== null,
       webgl2: false,
     }
+  }
+}
+
+const MANAGED_FEATURE_NAMES: FeatureName[] = [
+  'environment',
+  'postprocessing',
+  'shadow',
+]
+
+function parseManagedFeatureQuery(
+  feature: string
+): {
+  name: FeatureName
+  kind: 'config' | 'support'
+  expectedEnabled?: boolean | null
+  expectedMode?: RenderFeatureSupportMode | null
+} | null {
+  if ((MANAGED_FEATURE_NAMES as string[]).includes(feature)) {
+    return {
+      name: feature as FeatureName,
+      kind: 'support',
+      expectedMode: null,
+    }
+  }
+
+  const managedFeaturePrefix = 'feature:'
+  const supportFeaturePrefix = 'support:'
+
+  if (feature.startsWith(managedFeaturePrefix)) {
+    const [, featureName, featureStatus] = feature.split(':')
+
+    if (!(MANAGED_FEATURE_NAMES as string[]).includes(featureName)) {
+      return null
+    }
+
+    if (featureStatus === undefined || featureStatus === 'enabled') {
+      return {
+        name: featureName as FeatureName,
+        kind: 'config',
+        expectedEnabled: true,
+      }
+    }
+
+    if (featureStatus === 'disabled') {
+      return {
+        name: featureName as FeatureName,
+        kind: 'config',
+        expectedEnabled: false,
+      }
+    }
+
+    return null
+  }
+
+  if (!feature.startsWith(supportFeaturePrefix)) {
+    return null
+  }
+
+  const [, featureName, supportMode] = feature.split(':')
+
+  if (!(MANAGED_FEATURE_NAMES as string[]).includes(featureName)) {
+    return null
+  }
+
+  if (
+    supportMode !== 'native' &&
+    supportMode !== 'degraded' &&
+    supportMode !== 'unsupported'
+  ) {
+    return null
+  }
+
+  return {
+    name: featureName as FeatureName,
+    kind: 'support',
+    expectedMode: supportMode,
   }
 }

@@ -1,4 +1,4 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CapabilityManager } from '../src/capabilities/CapabilityManager'
 import { ConfigManager } from '../src/config/ConfigManager'
 import { EngineContext } from '../src/core/EngineContext'
@@ -229,6 +229,9 @@ describe('RenderBackendManager', () => {
     const fallbackEvent = snapshot.recentEvents.find(
       (event) => event.event === 'rendererFallbackApplied'
     )
+    const fallbackSummary = snapshot.recentDegradations.find(
+      (record) => record.target === 'renderer' && record.kind === 'fallback'
+    )
 
     expect(snapshot.backend).toBe('webgpu')
     expect(snapshot.features).toContain('backend:webgpu')
@@ -250,8 +253,68 @@ describe('RenderBackendManager', () => {
         fallbackApplied: true,
       },
     })
+    expect(fallbackSummary).toMatchObject({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+    })
     expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(1)
     expect(backendSpies.webgl.init).not.toHaveBeenCalled()
+  })
+
+  it('surfaces configured feature-gate markers alongside backend capability features', async () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      {
+        appendChild: vi.fn(),
+        innerHTML: '',
+      } as unknown as HTMLElement,
+      new ConfigManager({
+        renderer: {
+          backend: 'auto',
+        },
+        features: {
+          environment: {
+            enabled: true,
+          },
+          postprocessing: {
+            enabled: true,
+          },
+          shadow: {
+            enabled: false,
+          },
+        },
+      }),
+      eventBus,
+      diagnosticsManager
+    )
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+
+    expect(snapshot.features).toContain('feature:environment')
+    expect(snapshot.features).toContain('feature:environment:enabled')
+    expect(snapshot.features).toContain('feature:postprocessing')
+    expect(snapshot.features).toContain('feature:postprocessing:enabled')
+    expect(snapshot.features).toContain('feature:shadow:disabled')
+    expect(snapshot.features).not.toContain('feature:shadow')
+    expect(capabilityManager.hasFeature('environment')).toBe(true)
+    expect(capabilityManager.hasFeature('feature:environment')).toBe(true)
+    expect(capabilityManager.hasFeature('shadow')).toBe(false)
+    expect(capabilityManager.hasFeature('feature:shadow')).toBe(false)
+    expect(capabilityManager.hasFeature('feature:shadow:disabled')).toBe(true)
+    expect(capabilityManager.state.features).toEqual(snapshot.features)
   })
 
   it('fails fast when webgpu is explicitly requested but the current environment does not support it', async () => {

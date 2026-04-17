@@ -1,4 +1,4 @@
-﻿import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three'
+import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three'
 import { RenderBackendManager } from './RenderBackendManager'
 import type { NativeRendererInstance, RendererFacade } from './interfaces'
 import type { RenderBackendKind } from './types'

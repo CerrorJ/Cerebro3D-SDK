@@ -360,6 +360,15 @@ describe('EnvironmentManager', () => {
     manager.init()
     await manager.setEnvironmentMapFromURL('/env/studio.hdr')
 
+    const degradationSummary = diagnosticsManager.getSnapshot().recentDegradations.find(
+      (record) => record.target === 'environment' && record.kind === 'degraded'
+    )
+    const runtimeDegradationSummary = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.find(
+        (record) => record.target === 'environment' && record.phase === 'runtime'
+      )
+
     expect(createPmremGenerator).not.toHaveBeenCalled()
     expect(manager.state).toMatchObject({
       support: {
@@ -371,6 +380,23 @@ describe('EnvironmentManager', () => {
       environmentMapUrl: '/env/studio.hdr',
     })
     expect(scene.environment).toBe(sourceTexture)
+    expect(degradationSummary).toMatchObject({
+      module: 'EnvironmentManager',
+      target: 'environment',
+      kind: 'degraded',
+      backend: 'webgpu',
+    })
+    expect(runtimeDegradationSummary).toMatchObject({
+      module: 'EnvironmentManager',
+      target: 'environment',
+      kind: 'degraded',
+      phase: 'runtime',
+      context: expect.objectContaining({
+        action: 'setEnvironmentMapFromURL',
+        usesPmrem: false,
+        url: '/env/studio.hdr',
+      }),
+    })
   })
   it('keeps environment capabilities disabled when the feature switch is off', async () => {
     const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
@@ -419,9 +445,24 @@ describe('EnvironmentManager', () => {
       }
     )
     manager.init()
+    manager.setBackgroundColor('#224466')
     manager.setBackgroundIntensity(2)
     manager.setEnvironmentRotationDegrees(90)
+    manager.clearBackground()
+    manager.clearEnvironment()
     await manager.setEnvironmentMapFromURL('/env/studio.hdr')
+    const disabledSummary = diagnosticsManager.getSnapshot().recentDegradations.find(
+      (record) => record.target === 'environment' && record.kind === 'feature-disabled'
+    )
+    const runtimeDisabledSummary = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.find(
+        (record) =>
+          record.target === 'environment' &&
+          record.kind === 'feature-disabled' &&
+          record.phase === 'runtime' &&
+          record.context?.action === 'setBackgroundColor'
+      )
     expect(createPmremGenerator).not.toHaveBeenCalled()
     expect(hdrLoader.loadAsync).not.toHaveBeenCalled()
     expect(manager.state).toMatchObject({
@@ -439,5 +480,21 @@ describe('EnvironmentManager', () => {
     })
     expect(scene.background).toBeNull()
     expect(scene.environment).toBeNull()
+    expect(disabledSummary).toMatchObject({
+      module: 'EnvironmentManager',
+      target: 'environment',
+      kind: 'feature-disabled',
+      backend: 'webgl',
+    })
+    expect(runtimeDisabledSummary).toMatchObject({
+      module: 'EnvironmentManager',
+      target: 'environment',
+      kind: 'feature-disabled',
+      phase: 'runtime',
+      context: expect.objectContaining({
+        action: 'setBackgroundColor',
+        color: '#224466',
+      }),
+    })
   })
 })

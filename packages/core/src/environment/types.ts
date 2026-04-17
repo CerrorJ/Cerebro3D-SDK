@@ -1,4 +1,4 @@
-﻿import type { RenderFeatureSupportState } from '../render/types'
+import type { RenderFeatureSupportState } from '../render/types'
 
 /**
  * 环境状态快照。

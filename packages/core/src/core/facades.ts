@@ -91,11 +91,14 @@ export interface CapabilityState {
 export interface CapabilityFacade {
   /**
    * 当前能力状态快照。
+   * 其中 `features` 同时承接底层 backend capability 标记与受管 feature gate 标记。
    */
   readonly state: Readonly<CapabilityState>
 
   /**
    * 判断当前运行环境是否具备某项已启用特性。
+   * 既支持 `backend:webgl` 这类底层 capability token，也支持 `environment` / `postprocessing` / `shadow`
+   * 以及 `feature:environment[:enabled|disabled]` 一类受管 feature gate 查询。
    */
   hasFeature(feature: string): boolean
 }

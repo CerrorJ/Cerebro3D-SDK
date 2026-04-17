@@ -9,7 +9,18 @@ import {
   WebGLRenderer,
 } from 'three'
 import { describe, expect, it, vi } from 'vitest'
+import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
+import { Logger } from '../src/diagnostics/Logger'
 import { ShadowManager } from '../src/shadow/ShadowManager'
+
+function createDiagnosticsManager() {
+  return new DiagnosticsManager(new Logger('debug'), {
+    enabled: true,
+    maxStoredErrors: 10,
+    maxStoredEvents: 10,
+    sdkVersion: 'test-sdk',
+  })
+}
 
 describe('ShadowManager', () => {
   it('applies global shadow state, presets, and advanced shadow camera tuning', () => {
@@ -209,7 +220,15 @@ describe('ShadowManager', () => {
     expect(manager.state.objects).toEqual([])
   })
 
-  it('keeps shadows disabled on the webgpu backend', () => {
+  it('supports shadows on the webgpu backend through the unified renderer shadowMap capability', () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const renderer = {
+      isWebGPURenderer: true,
+      shadowMap: {
+        enabled: false,
+        type: BasicShadowMap,
+      },
+    }
     const light = new DirectionalLight()
     const object = new Object3D()
     const mesh = new Mesh(undefined, new MeshStandardMaterial())
@@ -220,7 +239,7 @@ describe('ShadowManager', () => {
     const manager = new ShadowManager(
       {
         backendKind: 'webgpu',
-        nativeInstance: {},
+        nativeInstance: renderer,
       } as never,
       {
         mainDirectionalLight: light,
@@ -228,23 +247,33 @@ describe('ShadowManager', () => {
       {
         findByName: vi.fn((name: string) => (name === 'robot' ? object : null)),
         findById: vi.fn((objectId: string) => (objectId === object.uuid ? object : null)),
-      } as never
+      } as never,
+      {
+        diagnosticsRecorder: diagnosticsManager,
+      }
     )
 
     manager.init()
     manager.setEnabled(true)
+    manager.setQuality('high')
 
     expect(manager.state.support).toMatchObject({
       activeBackend: 'webgpu',
-      mode: 'unsupported',
+      mode: 'native',
     })
-    expect(manager.state.enabled).toBe(false)
-    expect(light.castShadow).toBe(false)
-    expect(manager.setCastShadowByName('robot', true)).toBe(false)
-    expect(mesh.castShadow).toBe(false)
+    expect(manager.state.enabled).toBe(true)
+    expect(renderer.shadowMap.enabled).toBe(true)
+    expect(renderer.shadowMap.type).toBe(PCFSoftShadowMap)
+    expect(light.castShadow).toBe(true)
+    expect(manager.setCastShadowByName('robot', true)).toBe(true)
+    expect(mesh.castShadow).toBe(true)
+    expect(
+      diagnosticsManager.getSnapshot().recentDegradations.find((record) => record.target === 'shadow')
+    ).toBeUndefined()
   })
 
   it('keeps shadows disabled when the feature switch is off', () => {
+    const diagnosticsManager = createDiagnosticsManager()
     const renderer = {
       shadowMap: {
         enabled: false,
@@ -271,6 +300,7 @@ describe('ShadowManager', () => {
       } as never,
       {
         featureEnabled: false,
+        diagnosticsRecorder: diagnosticsManager,
       }
     )
 
@@ -278,6 +308,18 @@ describe('ShadowManager', () => {
     manager.setEnabled(true)
     manager.setQuality('high')
     manager.setBias(-0.003)
+
+    const degradationSummary = diagnosticsManager.getSnapshot().recentDegradations.find(
+      (record) => record.target === 'shadow' && record.kind === 'feature-disabled'
+    )
+    const runtimeDegradationSummary = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.find(
+        (record) =>
+          record.target === 'shadow' &&
+          record.kind === 'feature-disabled' &&
+          record.phase === 'runtime'
+      )
 
     expect(manager.state).toMatchObject({
       enabled: false,
@@ -293,5 +335,20 @@ describe('ShadowManager', () => {
     expect(light.castShadow).toBe(false)
     expect(manager.setCastShadowByName('robot', true)).toBe(false)
     expect(mesh.castShadow).toBe(false)
+    expect(degradationSummary).toMatchObject({
+      module: 'ShadowManager',
+      target: 'shadow',
+      kind: 'feature-disabled',
+      backend: 'webgl',
+    })
+    expect(runtimeDegradationSummary).toMatchObject({
+      module: 'ShadowManager',
+      target: 'shadow',
+      kind: 'feature-disabled',
+      phase: 'runtime',
+      context: expect.objectContaining({
+        action: 'setEnabled',
+      }),
+    })
   })
 })

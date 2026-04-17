@@ -31,6 +31,7 @@ export class EnvironmentManager {
   private readonly textureLoader: EnvironmentTextureLoader
   private readonly hdrLoader: EnvironmentTextureLoader
   private readonly createPmremGenerator: PMREMFactory
+  private readonly featureEnabled: boolean
 
   private backgroundColor: string | null = null
   private backgroundMapUrl: string | null = null
@@ -44,6 +45,7 @@ export class EnvironmentManager {
   private disposed = false
   private backgroundRequestVersion = 0
   private environmentRequestVersion = 0
+  private lastDegradationSignature: string | null = null
 
   constructor(
     private readonly context: EngineContext,
@@ -52,6 +54,8 @@ export class EnvironmentManager {
     private readonly rendererManager: RendererManager,
     options: EnvironmentManagerOptions = {}
   ) {
+    this.featureEnabled =
+      options.featureEnabled ?? this.context.configManager.isFeatureEnabled('environment')
     this.textureLoader = options.textureLoader ?? new TextureLoader()
     this.hdrLoader =
       options.hdrLoader ?? new HDRLoader().setDataType(HalfFloatType)
@@ -62,11 +66,11 @@ export class EnvironmentManager {
 
   public init(): void {
     this.disposed = false
-    if (!this.context.configManager.isFeatureEnabled('environment')) {
+    if (!this.isFeatureEnabled()) {
       this.pmremGenerator?.dispose()
       this.pmremGenerator = null
-      this.clearEnvironment()
-      this.clearBackground()
+      this.clearEnvironmentState()
+      this.clearBackgroundState()
       const support = this.getSupportState()
 
       if (support.reason) {
@@ -75,6 +79,18 @@ export class EnvironmentManager {
           module: 'EnvironmentManager',
           event: 'environmentFeatureDisabled',
           message: support.reason,
+          phase: 'init',
+          context: {
+            backend: support.activeBackend,
+            supportMode: support.mode,
+          },
+        })
+        this.context.diagnosticsManager.recordDegradation({
+          module: 'EnvironmentManager',
+          target: 'environment',
+          kind: 'feature-disabled',
+          backend: support.activeBackend,
+          reason: support.reason,
           phase: 'init',
           context: {
             backend: support.activeBackend,
@@ -105,6 +121,18 @@ export class EnvironmentManager {
           supportMode: support.mode,
         },
       })
+      this.context.diagnosticsManager.recordDegradation({
+        module: 'EnvironmentManager',
+        target: 'environment',
+        kind: 'degraded',
+        backend: support.activeBackend,
+        reason: support.reason,
+        phase: 'init',
+        context: {
+          backend: support.activeBackend,
+          supportMode: support.mode,
+        },
+      })
     }
     this.syncSceneEnvironmentTuning()
     this.setBackgroundColor(this.context.configManager.renderer.clearColor)
@@ -114,14 +142,17 @@ export class EnvironmentManager {
     this.disposed = true
     this.backgroundRequestVersion += 1
     this.environmentRequestVersion += 1
-    this.clearEnvironment()
-    this.clearBackground()
+    this.clearEnvironmentState()
+    this.clearBackgroundState()
     this.pmremGenerator?.dispose()
     this.pmremGenerator = null
   }
 
   public setBackgroundColor(color: ColorRepresentation): void {
-    if (!this.context.configManager.isFeatureEnabled('environment')) {
+    if (!this.isFeatureEnabled()) {
+      this.recordRuntimeEnvironmentSupport('setBackgroundColor', {
+        color: normalizeColorRepresentation(color),
+      })
       return
     }
 
@@ -134,14 +165,21 @@ export class EnvironmentManager {
   }
 
   public clearBackground(): void {
-    this.backgroundRequestVersion += 1
-    this.releaseBackgroundMap()
-    this.sceneManager.sceneGraph.background = null
-    this.backgroundColor = null
+    if (!this.isFeatureEnabled()) {
+      this.recordRuntimeEnvironmentSupport('clearBackground')
+      return
+    }
+
+    this.clearBackgroundState()
   }
 
   public async setBackgroundMapFromURL(url: string): Promise<void> {
-    if (this.disposed || !this.context.configManager.isFeatureEnabled('environment')) {
+    if (this.disposed || !this.isFeatureEnabled()) {
+      if (!this.isFeatureEnabled()) {
+        this.recordRuntimeEnvironmentSupport('setBackgroundMapFromURL', {
+          url,
+        })
+      }
       return
     }
 
@@ -170,7 +208,12 @@ export class EnvironmentManager {
   }
 
   public async setEnvironmentMapFromURL(url: string): Promise<void> {
-    if (this.disposed || !this.context.configManager.isFeatureEnabled('environment')) {
+    if (this.disposed || !this.isFeatureEnabled()) {
+      if (!this.isFeatureEnabled()) {
+        this.recordRuntimeEnvironmentSupport('setEnvironmentMapFromURL', {
+          url,
+        })
+      }
       return
     }
 
@@ -192,6 +235,10 @@ export class EnvironmentManager {
     this.environmentMapUrl = url
     this.usesPmrem = resource.usesPmrem
     this.syncSceneEnvironmentTuning()
+    this.recordRuntimeEnvironmentSupport('setEnvironmentMapFromURL', {
+      url,
+      usesPmrem: resource.usesPmrem,
+    })
 
     if (previousEnvironmentMapUrl && previousEnvironmentMapUrl !== url) {
       this.assetCacheManager.release('environment', previousEnvironmentMapUrl)
@@ -199,14 +246,19 @@ export class EnvironmentManager {
   }
 
   public clearEnvironment(): void {
-    this.environmentRequestVersion += 1
-    this.releaseEnvironmentMap()
-    this.sceneManager.sceneGraph.environment = null
-    this.usesPmrem = false
+    if (!this.isFeatureEnabled()) {
+      this.recordRuntimeEnvironmentSupport('clearEnvironment')
+      return
+    }
+
+    this.clearEnvironmentState()
   }
 
   public setBackgroundIntensity(intensity: number): void {
-    if (!this.context.configManager.isFeatureEnabled('environment')) {
+    if (!this.isFeatureEnabled()) {
+      this.recordRuntimeEnvironmentSupport('setBackgroundIntensity', {
+        intensity,
+      })
       return
     }
 
@@ -215,7 +267,10 @@ export class EnvironmentManager {
   }
 
   public setEnvironmentIntensity(intensity: number): void {
-    if (!this.context.configManager.isFeatureEnabled('environment')) {
+    if (!this.isFeatureEnabled()) {
+      this.recordRuntimeEnvironmentSupport('setEnvironmentIntensity', {
+        intensity,
+      })
       return
     }
 
@@ -224,7 +279,10 @@ export class EnvironmentManager {
   }
 
   public setBackgroundRotationDegrees(rotationDegrees: number): void {
-    if (!this.context.configManager.isFeatureEnabled('environment')) {
+    if (!this.isFeatureEnabled()) {
+      this.recordRuntimeEnvironmentSupport('setBackgroundRotationDegrees', {
+        rotationDegrees,
+      })
       return
     }
 
@@ -233,12 +291,29 @@ export class EnvironmentManager {
   }
 
   public setEnvironmentRotationDegrees(rotationDegrees: number): void {
-    if (!this.context.configManager.isFeatureEnabled('environment')) {
+    if (!this.isFeatureEnabled()) {
+      this.recordRuntimeEnvironmentSupport('setEnvironmentRotationDegrees', {
+        rotationDegrees,
+      })
       return
     }
 
     this.environmentRotationDegrees = sanitizeDegrees(rotationDegrees)
     this.syncSceneEnvironmentTuning()
+  }
+
+  private clearBackgroundState(): void {
+    this.backgroundRequestVersion += 1
+    this.releaseBackgroundMap()
+    this.sceneManager.sceneGraph.background = null
+    this.backgroundColor = null
+  }
+
+  private clearEnvironmentState(): void {
+    this.environmentRequestVersion += 1
+    this.releaseEnvironmentMap()
+    this.sceneManager.sceneGraph.environment = null
+    this.usesPmrem = false
   }
 
   public get state(): Readonly<EnvironmentState> {
@@ -382,7 +457,7 @@ export class EnvironmentManager {
 
   private getSupportState(): RenderFeatureSupportState {
     const activeBackend = this.getActiveBackendState()
-    if (!this.context.configManager.isFeatureEnabled('environment')) {
+    if (!this.isFeatureEnabled()) {
       return {
         activeBackend,
         mode: 'unsupported',
@@ -405,6 +480,62 @@ export class EnvironmentManager {
           : 'EnvironmentManager is running without a resolved WebGL backend, so PMREM preprocessing is unavailable and environment textures stay on the direct texture path.',
     }
   }
+
+  private recordRuntimeEnvironmentSupport(
+    action: string,
+    context?: Record<string, unknown>
+  ): void {
+    const support = this.getSupportState()
+
+    if (support.mode === 'native' || !support.reason) {
+      return
+    }
+
+    const kind: 'feature-disabled' | 'degraded' =
+      support.mode === 'unsupported' ? 'feature-disabled' : 'degraded'
+    const signature = `runtime:${kind}:${action}:${support.activeBackend}:${support.reason}:${JSON.stringify(context ?? {})}`
+
+    if (this.lastDegradationSignature === signature) {
+      return
+    }
+
+    this.lastDegradationSignature = signature
+    this.context.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'EnvironmentManager',
+      event:
+        kind === 'feature-disabled'
+          ? 'environmentFeatureDisabled'
+          : 'environmentRuntimeDegraded',
+      message: support.reason,
+      phase: 'runtime',
+      context: {
+        action,
+        backend: support.activeBackend,
+        supportMode: support.mode,
+        ...context,
+      },
+    })
+    this.context.diagnosticsManager.recordDegradation({
+      module: 'EnvironmentManager',
+      target: 'environment',
+      kind,
+      backend: support.activeBackend,
+      reason: support.reason,
+      phase: 'runtime',
+      context: {
+        action,
+        backend: support.activeBackend,
+        supportMode: support.mode,
+        ...context,
+      },
+    })
+  }
+
+  private isFeatureEnabled(): boolean {
+    return this.featureEnabled
+  }
+
   private getActiveBackendState(): RenderBackendState {
     try {
       const backendKind = (this.rendererManager as RendererManager & {
@@ -470,6 +601,7 @@ interface PMREMGeneratorLike {
 type PMREMFactory = (renderer: WebGLRenderer) => PMREMGeneratorLike
 
 interface EnvironmentManagerOptions {
+  featureEnabled?: boolean
   textureLoader?: EnvironmentTextureLoader
   hdrLoader?: EnvironmentTextureLoader
   createPmremGenerator?: PMREMFactory
@@ -517,4 +649,7 @@ function degreesToRadians(value: number): number {
   return (value * Math.PI) / 180
 }
 
+function normalizeColorRepresentation(color: ColorRepresentation): string | number {
+  return typeof color === 'string' || typeof color === 'number' ? color : String(color)
+}
 

@@ -1,4 +1,4 @@
-﻿# Cerebro3D-SDK 任务规划
+# Cerebro3D-SDK 任务规划
 
 ## 1. 规划目标
 
@@ -439,13 +439,13 @@
 当前仍未完成的 D 阶段差距：
 
 - WebGPU 下 `environment / postprocessing / shadow` 的正式能力实现仍未完成，当前以显式能力分支和保守降级为主
-- `auto` 策略下的更完整 fallback 语义、降级事件和降级摘要仍未形成完整模型
-- 双后端场景下的 `feature` 配置骨架尚未建立
+- `auto` 策略下的结构化 fallback / degradation 摘要已初步形成，但更细粒度的运行时门控与能力事件仍可继续收口
+- 双后端场景下的最小 `feature` 配置骨架已建立，但尚未全面承接真实能力门控
 
 下次开始节点建议：
 
 - 从 `D4` 后续配套节点继续，优先补齐 WebGPU 下 `environment / postprocessing / shadow` 的正式能力边界
-- 收口 `fallback` 策略与 diagnostics 降级记录
+- 继续让 `recentDegradations` 承接更细粒度的运行时变化，并与正式能力实现保持一致
 
 ### 5.5 阶段 E：高级能力
 
@@ -630,9 +630,97 @@
   - `features.postprocessing.enabled`
   - `features.shadow.enabled`
 - diagnostics snapshot 已新增 `featureConfig` 摘要。
+- diagnostics snapshot 已新增 `recentDegradations` 结构化缓冲区，当前已接入：
+  - `renderer` auto fallback
+  - `environment` feature-disabled / degraded
+  - `postprocessing` feature-disabled / unsupported
+  - `shadow` feature-disabled / unsupported
+- `recentDegradations` 已开始承接更细粒度的 runtime 变化：
+  - `environment.setEnvironmentMapFromURL(...)` 在 WebGPU 降级直通纹理路径时会写入 runtime degradation
+  - `postprocessing` 在 unsupported / feature-disabled 状态下接收运行时语义切换时会写入 runtime degradation
+  - `shadow` 在 unsupported / feature-disabled 状态下接收运行时开关与对象级操作时会写入 runtime degradation
 
 当前 D 阶段仍未完成的差距收敛为：
 
 - WebGPU 下 `environment / postprocessing / shadow` 的正式能力实现仍未完成，当前仍以显式能力边界和保守降级为主
 - 最小 `feature` 配置骨架虽然已经建立，但尚未全面承接真实能力门控与灰度语义
-- “最近降级记录摘要”仍未形成独立缓冲区模型，当前主要通过结构化 capability summary 与事件记录承接
+- `recentDegradations` 已形成独立缓冲区模型，并已接入 render/environment/postprocessing/shadow；当前已开始承接 runtime 降级变化，后续重点转向更细粒度运行时门控与正式能力实现
+
+#### D 阶段增量推进记录（2026-04-17 PostProcessing）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `PostProcessingManager` 在 WebGPU 下已从整体 `unsupported` 收敛为正式 `degraded`
+- 当前已稳定支持：
+  - `toneMapping`
+  - `toneMappingExposure`
+  - `outputColorSpace`
+  - `resolutionStrategy / resolutionScale / effectiveResolutionScale`
+- WebGPU 下仍明确禁用 composer 依赖能力：
+  - `Bloom`
+  - `Outline`
+  - `FXAA`
+- runtime degradation 已细化为“仅在真实发生能力受限时写入”：
+  - WebGPU 下单纯 `output / resolution` 控制不再写入多余 degradation 记录
+  - 请求 composer-only 能力时，会写入 runtime degradation 并在 context 中暴露 `limitedFields`
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `shadow` 在 WebGPU 下的正式能力边界仍需继续确认，当时尚未明确稳定的 `degraded` 子集
+- `features.*.enabled` 虽已有配置骨架，但仍需继续承接真实门控语义
+#### D 阶段增量推进记录（2026-04-17 Shadow）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `ShadowManager` 已不再把 WebGPU 视为整体 unsupported，而是基于 three 统一 renderer `shadowMap` 能力转为正式 native 支持
+- 当前已验证 WebGPU 下统一支持：
+  - 全局阴影开关
+  - 阴影贴图类型
+  - 主光源阴影状态
+  - 对象级 `castShadow / receiveShadow`
+  - 阴影质量与高级调参语义
+- `shadow` 相关 diagnostics 语义随之收口：
+  - WebGPU 正常阴影调用不再记为 degradation
+  - 仅在 `feature-disabled` 或 renderer 未解析时继续记降级/不可用记录
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `features.environment / features.postprocessing / features.shadow` 仍需继续从“配置摘要”推进到“真实运行时门控”
+- `environment` 与 `postprocessing` 在 WebGPU 下的正式能力边界仍需继续细化并与 diagnostics 完全对齐
+
+#### D 阶段增量推进记录（2026-04-17 Feature Gate）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `EnvironmentManager` 已与 `PostProcessingManager` / `ShadowManager` 对齐到统一 feature gate 语义
+- `environment` 在 `config.features.environment.enabled = false` 时，运行时接口现已统一表现为：
+  - no-op
+  - 保持状态不被意外改写
+  - 写入 `feature-disabled` runtime degradation 记录
+- `EngineModules` 已把 `environment` feature gate 显式传入模块构造，避免继续依赖分散的直接配置读取路径
+- `CapabilityManager` / `EngineKernel` 已继续向上收口 feature gate 语义：
+  - `capabilities.state.features` 现已显式包含 `feature:environment` / `feature:postprocessing` / `feature:shadow:disabled` 一类配置门控标记
+  - `support:environment:*` / `support:postprocessing:*` / `support:shadow:*` 现已用于显式表达真实运行时支持状态
+  - `engine.capabilities.hasFeature(...)` 不再只看 diagnostics 中的底层 feature 列表，而是正式经由 `CapabilityManager` 解释 feature gate 查询
+  - bare feature 查询现已优先表达“真实运行时是否可用”，而 `feature:*` 继续表达“配置门控是否启用”
+  - 这样 facade / kernel 侧的能力判断与 manager 侧真实门控、diagnostics 快照保持一致
+- `EngineKernel` 已开始在 capability 读取和 diagnostics 快照前同步 manager support state，确保 `diagnostics.features` 与 `capabilities.state.features` 都能对齐到 `support:*` token
+- `CapabilityManager` 已补齐独立契约测试，确保 probe / resolve / diagnostics projection 三条链路上的 feature gate 标记与 capability state 保持一致
+- `CerebroEngine` facade 侧已补齐对应验证，确保业务方通过稳定门面读取 `capabilities.state.features` 与 `hasFeature(...)` 时也能得到与真实门控一致的结果
+- `EngineKernel` 已补齐 WebGPU 组合能力边界测试，验证 `environment(degraded) / postprocessing(degraded) / shadow(native)` 组合下 capability、`hasFeature(...)` 与 diagnostics snapshot 的联动一致性
+- `EngineKernel` 已补齐 WebGPU disabled 组合能力边界测试，验证 `environment(disabled + unsupported) / postprocessing(disabled + unsupported) / shadow(enabled + native)` 组合下 `feature:*:disabled`、`support:*:unsupported`、`featureConfig` 与 bare feature 查询的联动一致性
+- `EngineKernel` 已开始补齐 WebGPU mixed 组合能力边界测试，验证 `environment(disabled + unsupported) / postprocessing(enabled + degraded) / shadow(enabled + native)` 组合下 `feature:*`、`support:*`、`featureConfig` 与 bare feature 查询的联动一致性
+- `EngineKernel` 已继续补齐另一条反向 WebGPU mixed 组合能力边界测试，验证 `environment(enabled + degraded) / postprocessing(disabled + unsupported) / shadow(enabled + native)` 组合下 `feature:*`、`support:*`、`featureConfig` 与 bare feature 查询的联动一致性
+- `EngineKernel` 已继续补齐一条 `shadow disabled` 的 WebGPU mixed 组合能力边界测试，验证 `environment(enabled + degraded) / postprocessing(enabled + degraded) / shadow(disabled + unsupported)` 组合下 `feature:*`、`support:*`、`featureConfig` 与 bare feature 查询的联动一致性
+- `CerebroEngine` facade 已继续补齐 `support:*` token 的稳定门面测试，确保业务方通过 `engine.capabilities.state.features` 与 `engine.capabilities.hasFeature('support:*')` 读取时也能得到一致结果
+- `CerebroEngine` facade 已补齐 WebGPU 组合矩阵测试，验证 `engine.environment.state.support`、`engine.postprocessing.state.support`、`engine.shadow.state.support` 与 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)`、`engine.diagnostics.getSnapshot().features` 在同一组合下保持一致
+- `CerebroEngine` facade 已补齐 WebGPU disabled 组合矩阵测试，验证 `engine.environment.state.support`、`engine.postprocessing.state.support`、`engine.shadow.state.support` 与 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)`、`engine.diagnostics.getSnapshot().featureConfig / features` 在 disabled 组合下保持一致
+- `CerebroEngine` facade 已开始补齐 WebGPU mixed 组合矩阵测试，验证 `engine.environment.state.support`、`engine.postprocessing.state.support`、`engine.shadow.state.support` 与 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)`、`engine.diagnostics.getSnapshot().featureConfig / features` 在 mixed 组合下保持一致
+- `CerebroEngine` facade 已继续补齐另一条反向 WebGPU mixed 组合矩阵测试，验证 `engine.environment.state.support`、`engine.postprocessing.state.support`、`engine.shadow.state.support` 与 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)`、`engine.diagnostics.getSnapshot().featureConfig / features` 在反向 mixed 组合下保持一致
+- `CerebroEngine` facade 已继续补齐一条 `shadow disabled` 的 WebGPU mixed 组合矩阵测试，验证 `engine.environment.state.support`、`engine.postprocessing.state.support`、`engine.shadow.state.support` 与 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)`、`engine.diagnostics.getSnapshot().featureConfig / features` 在 `shadow disabled` mixed 组合下保持一致
+- `EngineKernel` 与 `CerebroEngine` facade 已继续补齐余下三种 WebGPU feature gate 组合，当前 `environment / postprocessing / shadow` 三个开关的 `2^3 = 8` 种组合，已在 kernel / facade 两侧完整覆盖 capability、bare feature、`support:*` 与 diagnostics 对齐验证
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `features.*.enabled` 的 WebGPU 八种开关矩阵虽已在 capability / kernel / facade 层补齐，但仍需继续向 manager 运行时动作层扩展，更细化验证 feature-disabled / degraded 场景下的 no-op、状态保持与 degradation 记录边界
+- `environment / postprocessing` 在 WebGPU 下的正式能力边界仍需继续文档化、细化并与 diagnostics 对齐

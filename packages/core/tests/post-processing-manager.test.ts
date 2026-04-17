@@ -11,8 +11,19 @@ import {
   WebGLRenderer,
 } from 'three'
 import { describe, expect, it, vi } from 'vitest'
+import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
+import { Logger } from '../src/diagnostics/Logger'
 import { EventBus } from '../src/events/EventBus'
 import { PostProcessingManager } from '../src/postprocessing/PostProcessingManager'
+
+function createDiagnosticsManager() {
+  return new DiagnosticsManager(new Logger('debug'), {
+    enabled: true,
+    maxStoredErrors: 10,
+    maxStoredEvents: 10,
+    sdkVersion: 'test-sdk',
+  })
+}
 
 describe('PostProcessingManager', () => {
   it('falls back to raw renderer when disabled and routes through composer when enabled', () => {
@@ -1650,8 +1661,9 @@ describe('PostProcessingManager', () => {
     expect(selectionOutlinePass.enabled).toBe(false)
   })
 
-  it('falls back to the raw renderer on the webgpu backend', () => {
-    const eventBus = new EventBus()
+  it('degrades to raw renderer while still applying supported output controls on the webgpu backend', () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const eventBus = new EventBus(diagnosticsManager)
     const rawRender = vi.fn()
     const createComposer = vi.fn(() => ({
       addPass: vi.fn(),
@@ -1660,11 +1672,17 @@ describe('PostProcessingManager', () => {
       setPixelRatio: vi.fn(),
       dispose: vi.fn(),
     }))
+    const rendererInstance = {
+      getPixelRatio: () => 2,
+      toneMapping: NoToneMapping,
+      toneMappingExposure: 1,
+      outputColorSpace: SRGBColorSpace,
+    }
     const manager = new PostProcessingManager(
       eventBus,
       {
         backendKind: 'webgpu',
-        instance: {} as never,
+        nativeInstance: rendererInstance,
         render: rawRender,
       } as never,
       new Scene(),
@@ -1681,6 +1699,7 @@ describe('PostProcessingManager', () => {
         selectedObjectId: null,
       }),
       {
+        diagnosticsRecorder: diagnosticsManager,
         createComposer,
         createRenderPass: (scene, camera) => ({
           scene,
@@ -1707,20 +1726,161 @@ describe('PostProcessingManager', () => {
     )
 
     manager.init()
+    eventBus.emit('resize', 1920, 1080)
     manager.setEnabled(true)
-    manager.applyPreset('cinematic')
+    manager.applyOutputStyle('filmic')
+    manager.setResolutionStrategy('auto-performance')
     manager.render()
+
+    const degradationSummary = diagnosticsManager.getSnapshot().recentDegradations.find(
+      (record) =>
+        record.target === 'postprocessing' &&
+        record.kind === 'degraded' &&
+        record.phase === 'init'
+    )
+    const runtimeDegradationSummary = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.find(
+        (record) =>
+          record.target === 'postprocessing' &&
+          record.phase === 'runtime' &&
+          record.context?.action === 'state-update'
+      )
 
     expect(createComposer).not.toHaveBeenCalled()
     expect(manager.state.support).toMatchObject({
       activeBackend: 'webgpu',
-      mode: 'unsupported',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
     })
-    expect(manager.state.enabled).toBe(false)
+    expect(manager.state.enabled).toBe(true)
+    expect(manager.state.outputStyle).toBe('filmic')
+    expect(manager.state.toneMapping).toBe('aces')
+    expect(manager.state.toneMappingExposure).toBe(1.1)
+    expect(manager.state.outputColorSpace).toBe('srgb')
+    expect(manager.state.resolutionStrategy).toBe('auto-performance')
+    expect(manager.state.effectiveResolutionScale).toBeCloseTo(0.525)
+    expect(rendererInstance.toneMapping).toBe(ACESFilmicToneMapping)
+    expect(rendererInstance.toneMappingExposure).toBeCloseTo(1.1)
+    expect(rendererInstance.outputColorSpace).toBe(SRGBColorSpace)
     expect(rawRender).toHaveBeenCalledTimes(1)
+    expect(degradationSummary).toMatchObject({
+      module: 'PostProcessingManager',
+      target: 'postprocessing',
+      kind: 'degraded',
+      backend: 'webgpu',
+    })
+    expect(runtimeDegradationSummary).toBeUndefined()
+  })
+
+  it('records runtime degradation when webgpu semantic presets request composer-only capabilities', () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const eventBus = new EventBus(diagnosticsManager)
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        backendKind: 'webgpu',
+        nativeInstance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        },
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        diagnosticsRecorder: diagnosticsManager,
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.applyPreset('cinematic')
+
+    const runtimeDegradationSummary = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.find(
+        (record) =>
+          record.target === 'postprocessing' &&
+          record.kind === 'degraded' &&
+          record.phase === 'runtime' &&
+          record.context?.action === 'semantic-base-update'
+      )
+
+    expect(manager.state.support).toMatchObject({
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+    })
+    expect(manager.state.enabled).toBe(true)
+    expect(manager.state.outputStyle).toBe('filmic')
+    expect(manager.state.bloomStyle).toBeNull()
+    expect(manager.state.outlineStyle).toBeNull()
+    expect(manager.state.antiAliasingStyle).toBeNull()
+    expect(manager.state.outlineEnabled).toBe(false)
+    expect(manager.state.bloomEnabled).toBe(false)
+    expect(manager.state.fxaaEnabled).toBe(false)
+    expect(runtimeDegradationSummary).toMatchObject({
+      module: 'PostProcessingManager',
+      target: 'postprocessing',
+      kind: 'degraded',
+      phase: 'runtime',
+      context: expect.objectContaining({
+        action: 'semantic-base-update',
+        limitedFields: expect.arrayContaining([
+          'bloomStyle',
+          'outlineStyle',
+          'antiAliasingStyle',
+          'outlineEnabled',
+          'bloomEnabled',
+          'fxaaEnabled',
+        ]),
+      }),
+    })
   })
   it('keeps post-processing disabled when the feature switch is off', () => {
-    const eventBus = new EventBus()
+    const diagnosticsManager = createDiagnosticsManager()
+    const eventBus = new EventBus(diagnosticsManager)
     const rawRender = vi.fn()
     const createComposer = vi.fn(() => ({
       addPass: vi.fn(),
@@ -1756,6 +1916,7 @@ describe('PostProcessingManager', () => {
       }),
       {
         featureEnabled: false,
+        diagnosticsRecorder: diagnosticsManager,
         createComposer,
         createRenderPass: (scene, camera) => ({
           scene,
@@ -1785,6 +1946,18 @@ describe('PostProcessingManager', () => {
     manager.setEnabled(true)
     manager.setBloomEnabled(true)
     manager.render()
+    const degradationSummary = diagnosticsManager.getSnapshot().recentDegradations.find(
+      (record) => record.target === 'postprocessing' && record.kind === 'feature-disabled'
+    )
+    const runtimeDegradationSummary = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.find(
+        (record) =>
+          record.target === 'postprocessing' &&
+          record.kind === 'feature-disabled' &&
+          record.phase === 'runtime' &&
+          record.context?.action === 'semantic-base-update'
+      )
     expect(createComposer).not.toHaveBeenCalled()
     expect(manager.state).toMatchObject({
       enabled: false,
@@ -1799,5 +1972,20 @@ describe('PostProcessingManager', () => {
     expect(rendererInstance.toneMappingExposure).toBe(1)
     expect(rendererInstance.outputColorSpace).toBe(SRGBColorSpace)
     expect(rawRender).toHaveBeenCalledTimes(1)
+    expect(degradationSummary).toMatchObject({
+      module: 'PostProcessingManager',
+      target: 'postprocessing',
+      kind: 'feature-disabled',
+      backend: 'webgl',
+    })
+    expect(runtimeDegradationSummary).toMatchObject({
+      module: 'PostProcessingManager',
+      target: 'postprocessing',
+      kind: 'feature-disabled',
+      phase: 'runtime',
+      context: expect.objectContaining({
+        action: 'semantic-base-update',
+      }),
+    })
   })
 })

@@ -1,4 +1,4 @@
-﻿import type { RenderFeatureSupportState } from '../render/types'
+import type { RenderFeatureSupportState } from '../render/types'
 
 /**
  * 后处理组合预设。

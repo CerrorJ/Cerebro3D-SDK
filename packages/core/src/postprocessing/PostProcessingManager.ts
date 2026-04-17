@@ -18,9 +18,14 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import type {
+  DiagnosticDegradationRecord,
+  DiagnosticRecord,
+} from '../diagnostics/types'
 import type { EventBus } from '../events/EventBus'
 import type { HighlightState } from '../highlight/types'
 import type { LifecycleParticipant } from '../lifecycle/types'
+import type { NativeRendererInstance } from '../render/interfaces'
 import type { RendererManager } from '../render/RendererManager'
 import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
 import type { ObjectManager } from '../scene/ObjectManager'
@@ -78,8 +83,14 @@ interface OutlinePassLike extends ComposerPassLike {
   edgeStrength: number
 }
 
+interface DiagnosticsRecorder {
+  recordEvent(record: Omit<DiagnosticRecord, 'timestamp'>): void
+  recordDegradation(record: Omit<DiagnosticDegradationRecord, 'timestamp'>): void
+}
+
 interface PostProcessingManagerOptions {
   featureEnabled?: boolean
+  diagnosticsRecorder?: DiagnosticsRecorder
   createComposer?: (renderer: WebGLRenderer) => EffectComposerLike
   createRenderPass?: (scene: Scene, camera: PerspectiveCamera) => RenderPassLike
   createBloomPass?: (
@@ -154,7 +165,9 @@ export class PostProcessingManager implements LifecycleParticipant {
   private readonly createOutlinePass
   private readonly createBloomPass
   private readonly createFxaaPass
+  private readonly diagnosticsRecorder: DiagnosticsRecorder | null
   private readonly featureEnabled
+  private lastDegradationSignature: string | null = null
 
   constructor(
     private readonly eventBus: EventBus,
@@ -166,6 +179,7 @@ export class PostProcessingManager implements LifecycleParticipant {
     options: PostProcessingManagerOptions = {}
   ) {
     this.featureEnabled = options.featureEnabled ?? true
+    this.diagnosticsRecorder = options.diagnosticsRecorder ?? null
     this.createComposer = options.createComposer ?? ((renderer) => new EffectComposer(renderer))
     this.createRenderPass =
       options.createRenderPass ?? ((sceneGraph, activeCamera) => new RenderPass(sceneGraph, activeCamera))
@@ -201,10 +215,13 @@ export class PostProcessingManager implements LifecycleParticipant {
       this.bloomPass = null
       this.fxaaPass = null
       this.stateValue = this.enforceRuntimeSupport(this.stateValue)
+      this.syncPassSettings()
+      this.recordSupportDegradation(this.stateValue.support)
       return
     }
 
     const renderer = this.resolveWebGLRenderer()
+    this.eventBus.on('resize', this.handleResize)
 
     if (!renderer) {
       this.composer = null
@@ -214,6 +231,8 @@ export class PostProcessingManager implements LifecycleParticipant {
       this.bloomPass = null
       this.fxaaPass = null
       this.stateValue = this.enforceRuntimeSupport(this.stateValue)
+      this.syncPassSettings()
+      this.recordSupportDegradation(this.stateValue.support)
       return
     }
 
@@ -248,8 +267,6 @@ export class PostProcessingManager implements LifecycleParticipant {
     this.composer.addPass(fxaaPass)
     this.syncComposerPassOrder()
     this.syncComposerResolution()
-
-    this.eventBus.on('resize', this.handleResize)
   }
 
   public dispose(): void {
@@ -505,6 +522,76 @@ export class PostProcessingManager implements LifecycleParticipant {
     }
   }
 
+  private recordSupportDegradation(support: RenderFeatureSupportState): void {
+    this.recordDegradationWithPhase('init', 'initialization', support)
+  }
+
+  private recordRuntimeSupportDegradation(
+    action: string,
+    support: RenderFeatureSupportState,
+    context?: Record<string, unknown>
+  ): void {
+    this.recordDegradationWithPhase('runtime', action, support, context)
+  }
+
+  private recordDegradationWithPhase(
+    phase: 'init' | 'runtime',
+    action: string,
+    support: RenderFeatureSupportState,
+    context?: Record<string, unknown>
+  ): void {
+    if (!this.diagnosticsRecorder || support.mode === 'native' || !support.reason) {
+      return
+    }
+
+    const kind: DiagnosticDegradationRecord['kind'] = !this.featureEnabled
+      ? 'feature-disabled'
+      : support.mode === 'degraded'
+        ? 'degraded'
+        : 'unsupported'
+    const signature = `${phase}:${action}:${kind}:${support.activeBackend}:${support.reason}`
+
+    if (this.lastDegradationSignature === signature) {
+      return
+    }
+
+    this.lastDegradationSignature = signature
+    const event =
+      kind === 'feature-disabled'
+        ? 'postprocessingFeatureDisabled'
+        : kind === 'degraded'
+          ? 'postprocessingCapabilityDegraded'
+          : 'postprocessingCapabilityUnavailable'
+
+    this.diagnosticsRecorder.recordEvent({
+      level: 'info',
+      module: 'PostProcessingManager',
+      event,
+      message: support.reason,
+      phase,
+      context: {
+        action,
+        backend: support.activeBackend,
+        supportMode: support.mode,
+        ...context,
+      },
+    })
+    this.diagnosticsRecorder.recordDegradation({
+      module: 'PostProcessingManager',
+      target: 'postprocessing',
+      kind,
+      backend: support.activeBackend,
+      reason: support.reason,
+      phase,
+      context: {
+        action,
+        backend: support.activeBackend,
+        supportMode: support.mode,
+        ...context,
+      },
+    })
+  }
+
   private handleResize = (width: number, height: number): void => {
     this.viewportWidth = width
     this.viewportHeight = height
@@ -554,9 +641,18 @@ export class PostProcessingManager implements LifecycleParticipant {
 
   private updateState(
     patch: Partial<PostProcessingState>,
-    overrideKeys: PostProcessingOverrideKey[] = []
+    overrideKeys: PostProcessingOverrideKey[] = [],
+    action = 'state-update'
   ): void {
+    const support = createPostProcessingSupportState(
+      this.getActiveBackendState(),
+      this.featureEnabled
+    )
+
     if (!this.featureEnabled) {
+      this.recordRuntimeSupportDegradation(action, support, {
+        overrideKeys,
+      })
       this.stateValue = this.enforceRuntimeSupport(this.stateValue)
       this.syncResolvedResolutionScale()
       this.syncPassSettings()
@@ -574,18 +670,35 @@ export class PostProcessingManager implements LifecycleParticipant {
             ? null
             : this.stateValue.qualityProfile,
     }
-    this.stateValue = this.enforceRuntimeSupport(
-      this.normalizeSemanticState(nextState, overrideKeys)
-    )
+    const enforcedNextState = this.enforceRuntimeSupport(nextState)
+    const limitedFields = getRuntimeLimitedPostProcessingFields(nextState, enforcedNextState)
+
+    if (support.mode !== 'native' && limitedFields.length > 0) {
+      this.recordRuntimeSupportDegradation(action, support, {
+        limitedFields,
+        overrideKeys,
+      })
+    }
+    this.stateValue = this.normalizeSemanticState(enforcedNextState, overrideKeys)
     this.syncResolvedResolutionScale()
     this.syncPassSettings()
   }
 
   private setSemanticBaseState(
     semanticBase: PostProcessingSemanticBase,
-    patch: Partial<PostProcessingState>
+    patch: Partial<PostProcessingState>,
+    action = 'semantic-base-update'
   ): void {
+    const support = createPostProcessingSupportState(
+      this.getActiveBackendState(),
+      this.featureEnabled
+    )
+
     if (!this.featureEnabled) {
+      this.recordRuntimeSupportDegradation(action, support, {
+        semanticBaseKind: semanticBase.kind,
+        semanticBaseLabel: semanticBase.label,
+      })
       this.stateValue = this.enforceRuntimeSupport(this.stateValue)
       this.syncResolvedResolutionScale()
       this.syncPassSettings()
@@ -598,15 +711,23 @@ export class PostProcessingManager implements LifecycleParticipant {
       semanticBase,
       overrideKeys: [],
     }
+    const enforcedNextState = this.enforceRuntimeSupport(nextState)
+    const limitedFields = getRuntimeLimitedPostProcessingFields(nextState, enforcedNextState)
+
+    if (support.mode !== 'native' && limitedFields.length > 0) {
+      this.recordRuntimeSupportDegradation(action, support, {
+        limitedFields,
+        semanticBaseKind: semanticBase.kind,
+        semanticBaseLabel: semanticBase.label,
+      })
+    }
     this.semanticBaseSnapshot =
-      semanticBase.kind === 'manual' ? null : toBaseSnapshot(nextState)
+      semanticBase.kind === 'manual' ? null : toBaseSnapshot(enforcedNextState)
     this.preferredQualityProfile = nextState.qualityProfile
     this.preferredBloomStyle = nextState.bloomStyle
     this.preferredOutputStyle = nextState.outputStyle
     this.preferredAntiAliasingStyle = nextState.antiAliasingStyle
-    this.stateValue = this.enforceRuntimeSupport(
-      this.normalizeSemanticState(nextState, [])
-    )
+    this.stateValue = this.normalizeSemanticState(enforcedNextState, [])
     this.syncResolvedResolutionScale()
     this.syncPassSettings()
   }
@@ -618,6 +739,19 @@ export class PostProcessingManager implements LifecycleParticipant {
       return {
         ...state,
         support,
+      }
+    }
+
+    if (support.mode === 'degraded') {
+      return {
+        ...state,
+        support,
+        bloomStyle: null,
+        outlineStyle: null,
+        antiAliasingStyle: null,
+        outlineEnabled: false,
+        bloomEnabled: false,
+        fxaaEnabled: false,
       }
     }
 
@@ -778,11 +912,39 @@ export class PostProcessingManager implements LifecycleParticipant {
       // Ignore unresolved backend getters in tests and fall back to instance-based inference.
     }
 
+    const nativeRenderer = this.resolveNativeRenderer()
+    if (nativeRenderer) {
+      const constructorName = nativeRenderer.constructor?.name
+      if (constructorName === 'WebGPURenderer') {
+        return 'webgpu'
+      }
+
+      return 'webgl'
+    }
+
     return (this.rendererManager as RendererManager & {
       instance?: WebGLRenderer
     }).instance
       ? 'webgl'
       : 'unknown'
+  }
+
+  private resolveNativeRenderer(): NativeRendererInstance | null {
+    try {
+      const nativeInstance = (this.rendererManager as RendererManager & {
+        nativeInstance?: NativeRendererInstance
+      }).nativeInstance
+
+      if (nativeInstance) {
+        return nativeInstance
+      }
+    } catch {
+      // Ignore unresolved native renderer getters in tests and fall back to instance-based inference.
+    }
+
+    return (this.rendererManager as RendererManager & {
+      instance?: NativeRendererInstance
+    }).instance ?? null
   }
 
   private resolveWebGLRenderer(): WebGLRenderer | null {
@@ -800,7 +962,7 @@ export class PostProcessingManager implements LifecycleParticipant {
   }
 
   private syncRendererSettings(): void {
-    const renderer = this.resolveWebGLRenderer()
+    const renderer = this.resolveNativeRenderer()
 
     if (!renderer) {
       return
@@ -882,7 +1044,7 @@ export class PostProcessingManager implements LifecycleParticipant {
     const effectiveResolutionScale = resolveEffectiveResolutionScale(
       this.stateValue.resolutionStrategy,
       this.stateValue.resolutionScale,
-      this.resolveWebGLRenderer()?.getPixelRatio() ?? 1,
+      this.resolveNativeRenderer()?.getPixelRatio() ?? 1,
       this.viewportWidth,
       this.viewportHeight
     )
@@ -918,14 +1080,38 @@ function createPostProcessingSupportState(
     }
   }
 
+  if (activeBackend === 'webgpu') {
+    return {
+      activeBackend,
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+  }
+
   return {
     activeBackend,
     mode: 'unsupported',
     reason:
-      activeBackend === 'webgpu'
-        ? 'PostProcessingManager requires the WebGL backend in the current phase, so it falls back to the raw renderer on the WebGPU backend.'
-        : 'PostProcessingManager is running before a WebGL-capable renderer is resolved, so it falls back to the raw renderer.',
+      'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
   }
+}
+
+function getRuntimeLimitedPostProcessingFields(
+  requestedState: PostProcessingState,
+  resolvedState: PostProcessingState
+): string[] {
+  const limitedFields: Array<keyof PostProcessingState> = [
+    'enabled',
+    'bloomStyle',
+    'outlineStyle',
+    'antiAliasingStyle',
+    'outlineEnabled',
+    'bloomEnabled',
+    'fxaaEnabled',
+  ]
+
+  return limitedFields.filter((field) => requestedState[field] !== resolvedState[field])
 }
 
 function getPostProcessingPresetState(
@@ -1687,7 +1873,6 @@ function isHoverOutlineScopeEnabled(scope: PostProcessingOutlineScope): boolean 
 function isSelectionOutlineScopeEnabled(scope: PostProcessingOutlineScope): boolean {
   return scope === 'all' || scope === 'selection-only'
 }
-
 
 
 

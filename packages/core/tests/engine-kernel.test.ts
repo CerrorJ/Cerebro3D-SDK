@@ -62,6 +62,66 @@ function createMockModules() {
         failedEnvironmentEntryCount: 0,
       })),
     },
+    capabilityManager: {
+      state: {
+        backend: 'webgl',
+        features: [
+          'webgl-available',
+          'feature:environment',
+          'feature:environment:enabled',
+          'support:environment:native',
+          'feature:postprocessing',
+          'feature:postprocessing:enabled',
+          'support:postprocessing:native',
+          'feature:shadow:disabled',
+          'support:shadow:unsupported',
+          'backend:webgl',
+        ],
+        summary: {
+          requestedBackend: 'auto',
+          resolvedBackend: 'webgl',
+          selectionMode: 'auto-default',
+          selectionReason: 'auto-prefer-webgl-stable-default',
+          webgl: true,
+          webgpu: false,
+          webgl2: true,
+          antialias: true,
+          precision: 'highp',
+          fallbackApplied: false,
+          fallbackReason: null,
+        },
+      },
+      setManagedFeatureSupport: vi.fn(),
+      hasFeature: vi.fn((feature: string) =>
+        feature === 'environment' ||
+        feature === 'feature:environment' ||
+        feature === 'feature:environment:enabled' ||
+        feature === 'support:environment:native' ||
+        feature === 'feature:postprocessing' ||
+        feature === 'feature:postprocessing:enabled' ||
+        feature === 'support:postprocessing:native' ||
+        feature === 'feature:shadow:disabled' ||
+        feature === 'support:shadow:unsupported' ||
+        feature === 'backend:webgl'
+      ),
+      toCurrentRendererDiagnosticsState: vi.fn(function (
+        this: {
+          state: {
+            backend: string
+            features: string[]
+            summary: object
+          }
+        },
+        initialized: boolean
+      ) {
+        return {
+          backend: this.state.backend,
+          capabilities: this.state.summary,
+          features: this.state.features,
+          initialized,
+        }
+      }),
+    },
     boundsManager: {
       calculate: vi.fn(() => ({
         box: {},
@@ -90,6 +150,11 @@ function createMockModules() {
         environmentIntensity: 1,
         backgroundRotationDegrees: 0,
         environmentRotationDegrees: 0,
+        support: {
+          activeBackend: 'webgl',
+          mode: 'native',
+          reason: null,
+        },
         usesPmrem: false,
         cachedEnvironmentCount: 0,
       },
@@ -171,6 +236,11 @@ function createMockModules() {
     postProcessingManager: {
       state: {
         enabled: false,
+        support: {
+          activeBackend: 'webgl',
+          mode: 'native',
+          reason: null,
+        },
         preset: null,
         viewMode: null,
         visualStyle: null,
@@ -232,6 +302,11 @@ function createMockModules() {
     shadowManager: {
       state: {
         enabled: false,
+        support: {
+          activeBackend: 'webgl',
+          mode: 'unsupported',
+          reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+        },
         quality: 'medium',
         bias: -0.0006,
         normalBias: 0.01,
@@ -333,6 +408,84 @@ function createMockModules() {
         pixelRatio: 2,
       },
     },
+  }
+}
+
+function createCapabilityManagerBoundaryStub(
+  initialState: {
+    backend: 'webgl' | 'webgpu' | 'unknown'
+    features: string[]
+    summary: {
+      requestedBackend: 'auto' | 'webgl' | 'webgpu'
+      resolvedBackend: 'webgl' | 'webgpu' | 'unknown'
+      selectionMode: 'explicit' | 'auto-default' | 'auto-fallback' | null
+      selectionReason:
+        | 'explicit-webgl'
+        | 'explicit-webgpu'
+        | 'auto-prefer-webgl-stable-default'
+        | 'auto-fallback-webgpu-when-webgl-unavailable'
+        | null
+      webgl: boolean | null
+      webgpu: boolean | null
+      webgl2: boolean | null
+      antialias: boolean | null
+      precision: 'highp' | 'mediump' | 'lowp' | null
+      fallbackApplied: boolean
+      fallbackReason: string | null
+    }
+  }
+) {
+  const managedSupportStates = new Map<string, { mode: 'native' | 'degraded' | 'unsupported' }>()
+  const state = {
+    ...initialState,
+    features: [...initialState.features],
+    summary: { ...initialState.summary },
+  }
+
+  const recomputeFeatures = () => {
+    const nonSupportFeatures = state.features.filter((feature) => !feature.startsWith('support:'))
+    const supportFeatures = [...managedSupportStates.entries()].map(
+      ([featureName, support]) => `support:${featureName}:${support.mode}`
+    )
+    state.features = [...new Set([...nonSupportFeatures, ...supportFeatures])]
+  }
+
+  return {
+    state,
+    setManagedFeatureSupport: vi.fn(
+      (
+        featureName: 'environment' | 'postprocessing' | 'shadow',
+        supportState: {
+          activeBackend: 'webgl' | 'webgpu' | 'unknown'
+          mode: 'native' | 'degraded' | 'unsupported'
+          reason: string | null
+        }
+      ) => {
+        managedSupportStates.set(featureName, { mode: supportState.mode })
+        recomputeFeatures()
+      }
+    ),
+    hasFeature: vi.fn((feature: string) => {
+      if (feature === 'environment') {
+        return managedSupportStates.get('environment')?.mode !== 'unsupported'
+      }
+
+      if (feature === 'postprocessing') {
+        return managedSupportStates.get('postprocessing')?.mode !== 'unsupported'
+      }
+
+      if (feature === 'shadow') {
+        return managedSupportStates.get('shadow')?.mode !== 'unsupported'
+      }
+
+      return state.features.includes(feature)
+    }),
+    toCurrentRendererDiagnosticsState: vi.fn((initialized: boolean) => ({
+      backend: state.backend,
+      capabilities: { ...state.summary },
+      features: [...state.features],
+      initialized,
+    })),
   }
 }
 
@@ -624,6 +777,911 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.environmentManager.setEnvironmentIntensity).toHaveBeenCalledWith(2.2)
     expect(modules.environmentManager.setEnvironmentRotationDegrees).toHaveBeenCalledWith(-45)
     expect(modules.environmentManager.clearEnvironment).toHaveBeenCalled()
+  })
+
+  it('reads capability state and feature switches from the capability manager boundary', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(kernel.getCapabilityState()).toEqual(modules.capabilityManager.state)
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('shadow')).toBe(false)
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'support:environment:native',
+        'feature:postprocessing',
+        'support:postprocessing:native',
+        'feature:shadow:disabled',
+        'support:shadow:unsupported',
+      ])
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'environment',
+      modules.environmentManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'postprocessing',
+      modules.postProcessingManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'shadow',
+      modules.shadowManager.state.support
+    )
+    expect(modules.capabilityManager.hasFeature).toHaveBeenNthCalledWith(1, 'environment')
+    expect(modules.capabilityManager.hasFeature).toHaveBeenNthCalledWith(2, 'shadow')
+  })
+
+  it('keeps webgpu support tokens aligned across capability state and diagnostics snapshots', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.backend).toBe('webgpu')
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'feature:postprocessing',
+        'feature:shadow',
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+      ])
+    )
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(true)
+    expect(kernel.hasFeature('shadow')).toBe(true)
+    expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:native')).toBe(true)
+    expect(diagnosticsSnapshot.backend).toBe('webgpu')
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+      ])
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'environment',
+      modules.environmentManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'postprocessing',
+      modules.postProcessingManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'shadow',
+      modules.shadowManager.state.support
+    )
+  })
+
+  it('keeps disabled feature gates aligned with runtime support and diagnostics under the webgpu matrix', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment:disabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'webgpu',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'explicit',
+        selectionReason: 'explicit-webgpu',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'EnvironmentManager is disabled by config.features.environment.enabled.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'PostProcessingManager is disabled by config.features.postprocessing.enabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      renderer: {
+        backend: 'webgpu',
+      },
+      features: {
+        environment: {
+          enabled: false,
+        },
+        postprocessing: {
+          enabled: false,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+    })
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.backend).toBe('webgpu')
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment:disabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:unsupported',
+        'support:postprocessing:unsupported',
+        'support:shadow:native',
+        'backend:webgpu',
+      ])
+    )
+    expect(capabilityState.features).not.toContain('feature:environment')
+    expect(capabilityState.features).not.toContain('feature:postprocessing')
+    expect(kernel.hasFeature('environment')).toBe(false)
+    expect(kernel.hasFeature('postprocessing')).toBe(false)
+    expect(kernel.hasFeature('shadow')).toBe(true)
+    expect(kernel.hasFeature('feature:environment:disabled')).toBe(true)
+    expect(kernel.hasFeature('feature:postprocessing:disabled')).toBe(true)
+    expect(kernel.hasFeature('feature:shadow:enabled')).toBe(true)
+    expect(kernel.hasFeature('support:environment:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:native')).toBe(true)
+    expect(diagnosticsSnapshot.backend).toBe('webgpu')
+    expect(diagnosticsSnapshot.featureConfig).toEqual({
+      environment: {
+        enabled: false,
+      },
+      postprocessing: {
+        enabled: false,
+      },
+      shadow: {
+        enabled: true,
+      },
+    })
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment:disabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:unsupported',
+        'support:postprocessing:unsupported',
+        'support:shadow:native',
+      ])
+    )
+  })
+
+  it('keeps mixed feature-gate semantics aligned with runtime support and diagnostics under the webgpu matrix', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment:disabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'EnvironmentManager is disabled by config.features.environment.enabled.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: false,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+    })
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.backend).toBe('webgpu')
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment:disabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:unsupported',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+      ])
+    )
+    expect(capabilityState.features).not.toContain('feature:environment')
+    expect(kernel.hasFeature('environment')).toBe(false)
+    expect(kernel.hasFeature('postprocessing')).toBe(true)
+    expect(kernel.hasFeature('shadow')).toBe(true)
+    expect(kernel.hasFeature('feature:environment:disabled')).toBe(true)
+    expect(kernel.hasFeature('feature:postprocessing:enabled')).toBe(true)
+    expect(kernel.hasFeature('feature:shadow:enabled')).toBe(true)
+    expect(kernel.hasFeature('support:environment:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:native')).toBe(true)
+    expect(diagnosticsSnapshot.featureConfig).toEqual({
+      environment: {
+        enabled: false,
+      },
+      postprocessing: {
+        enabled: true,
+      },
+      shadow: {
+        enabled: true,
+      },
+    })
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment:disabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:unsupported',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+      ])
+    )
+  })
+
+  it('keeps the inverse mixed feature-gate semantics aligned with runtime support and diagnostics under the webgpu matrix', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'PostProcessingManager is disabled by config.features.postprocessing.enabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: false,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+    })
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.backend).toBe('webgpu')
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:native',
+        'backend:webgpu',
+      ])
+    )
+    expect(capabilityState.features).not.toContain('feature:postprocessing')
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(false)
+    expect(kernel.hasFeature('shadow')).toBe(true)
+    expect(kernel.hasFeature('feature:environment:enabled')).toBe(true)
+    expect(kernel.hasFeature('feature:postprocessing:disabled')).toBe(true)
+    expect(kernel.hasFeature('feature:shadow:enabled')).toBe(true)
+    expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:native')).toBe(true)
+    expect(diagnosticsSnapshot.featureConfig).toEqual({
+      environment: {
+        enabled: true,
+      },
+      postprocessing: {
+        enabled: false,
+      },
+      shadow: {
+        enabled: true,
+      },
+    })
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:native',
+      ])
+    )
+  })
+
+  it('keeps the shadow-disabled mixed feature-gate semantics aligned with runtime support and diagnostics under the webgpu matrix', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow:disabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: false,
+        },
+      },
+    })
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.backend).toBe('webgpu')
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow:disabled',
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:unsupported',
+        'backend:webgpu',
+      ])
+    )
+    expect(capabilityState.features).not.toContain('feature:shadow')
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(true)
+    expect(kernel.hasFeature('shadow')).toBe(false)
+    expect(kernel.hasFeature('feature:environment:enabled')).toBe(true)
+    expect(kernel.hasFeature('feature:postprocessing:enabled')).toBe(true)
+    expect(kernel.hasFeature('feature:shadow:disabled')).toBe(true)
+    expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:unsupported')).toBe(true)
+    expect(diagnosticsSnapshot.featureConfig).toEqual({
+      environment: {
+        enabled: true,
+      },
+      postprocessing: {
+        enabled: true,
+      },
+      shadow: {
+        enabled: false,
+      },
+    })
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow:disabled',
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:unsupported',
+      ])
+    )
+  })
+
+  it('keeps the fully disabled feature-gate semantics aligned with runtime support and diagnostics under the webgpu matrix', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment:disabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow:disabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'webgpu',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'explicit',
+        selectionReason: 'explicit-webgpu',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'EnvironmentManager is disabled by config.features.environment.enabled.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'PostProcessingManager is disabled by config.features.postprocessing.enabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: false,
+        },
+        postprocessing: {
+          enabled: false,
+        },
+        shadow: {
+          enabled: false,
+        },
+      },
+    })
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.backend).toBe('webgpu')
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment:disabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow:disabled',
+        'support:environment:unsupported',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+        'backend:webgpu',
+      ])
+    )
+    expect(capabilityState.features).not.toContain('feature:environment')
+    expect(capabilityState.features).not.toContain('feature:postprocessing')
+    expect(capabilityState.features).not.toContain('feature:shadow')
+    expect(kernel.hasFeature('environment')).toBe(false)
+    expect(kernel.hasFeature('postprocessing')).toBe(false)
+    expect(kernel.hasFeature('shadow')).toBe(false)
+    expect(kernel.hasFeature('feature:environment:disabled')).toBe(true)
+    expect(kernel.hasFeature('feature:postprocessing:disabled')).toBe(true)
+    expect(kernel.hasFeature('feature:shadow:disabled')).toBe(true)
+    expect(kernel.hasFeature('support:environment:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:unsupported')).toBe(true)
+    expect(diagnosticsSnapshot.featureConfig).toEqual({
+      environment: {
+        enabled: false,
+      },
+      postprocessing: {
+        enabled: false,
+      },
+      shadow: {
+        enabled: false,
+      },
+    })
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment:disabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow:disabled',
+        'support:environment:unsupported',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ])
+    )
+  })
+
+  it('keeps the environment-and-shadow-disabled mixed feature-gate semantics aligned with runtime support and diagnostics under the webgpu matrix', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment:disabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow:disabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'EnvironmentManager is disabled by config.features.environment.enabled.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: false,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: false,
+        },
+      },
+    })
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.backend).toBe('webgpu')
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment:disabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow:disabled',
+        'support:environment:unsupported',
+        'support:postprocessing:degraded',
+        'support:shadow:unsupported',
+        'backend:webgpu',
+      ])
+    )
+    expect(capabilityState.features).not.toContain('feature:environment')
+    expect(capabilityState.features).not.toContain('feature:shadow')
+    expect(kernel.hasFeature('environment')).toBe(false)
+    expect(kernel.hasFeature('postprocessing')).toBe(true)
+    expect(kernel.hasFeature('shadow')).toBe(false)
+    expect(kernel.hasFeature('feature:environment:disabled')).toBe(true)
+    expect(kernel.hasFeature('feature:postprocessing:enabled')).toBe(true)
+    expect(kernel.hasFeature('feature:shadow:disabled')).toBe(true)
+    expect(kernel.hasFeature('support:environment:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:unsupported')).toBe(true)
+    expect(diagnosticsSnapshot.featureConfig).toEqual({
+      environment: {
+        enabled: false,
+      },
+      postprocessing: {
+        enabled: true,
+      },
+      shadow: {
+        enabled: false,
+      },
+    })
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment:disabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow:disabled',
+        'support:environment:unsupported',
+        'support:postprocessing:degraded',
+        'support:shadow:unsupported',
+      ])
+    )
+  })
+
+  it('keeps the postprocessing-and-shadow-disabled mixed feature-gate semantics aligned with runtime support and diagnostics under the webgpu matrix', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow:disabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'PostProcessingManager is disabled by config.features.postprocessing.enabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'unsupported',
+      reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: false,
+        },
+        shadow: {
+          enabled: false,
+        },
+      },
+    })
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.backend).toBe('webgpu')
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow:disabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+        'backend:webgpu',
+      ])
+    )
+    expect(capabilityState.features).not.toContain('feature:postprocessing')
+    expect(capabilityState.features).not.toContain('feature:shadow')
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(false)
+    expect(kernel.hasFeature('shadow')).toBe(false)
+    expect(kernel.hasFeature('feature:environment:enabled')).toBe(true)
+    expect(kernel.hasFeature('feature:postprocessing:disabled')).toBe(true)
+    expect(kernel.hasFeature('feature:shadow:disabled')).toBe(true)
+    expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:unsupported')).toBe(true)
+    expect(diagnosticsSnapshot.featureConfig).toEqual({
+      environment: {
+        enabled: true,
+      },
+      postprocessing: {
+        enabled: false,
+      },
+      shadow: {
+        enabled: false,
+      },
+    })
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing:disabled',
+        'feature:shadow:disabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ])
+    )
   })
 
   it('bridges semantic multi-channel texture operations through the texture manager', async () => {

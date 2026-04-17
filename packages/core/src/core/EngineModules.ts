@@ -93,6 +93,7 @@ export function createEngineModules(context: EngineContext): EngineModules {
     () => highlightManager.state,
     {
       featureEnabled: context.configManager.isFeatureEnabled('postprocessing'),
+      diagnosticsRecorder: context.diagnosticsManager,
     }
   )
 
@@ -112,7 +113,10 @@ export function createEngineModules(context: EngineContext): EngineModules {
       context,
       sceneManager,
       assetCacheManager,
-      rendererManager
+      rendererManager,
+      {
+        featureEnabled: context.configManager.isFeatureEnabled('environment'),
+      }
     ),
     gizmoManager: new GizmoManager(
       context.eventBus,
@@ -148,6 +152,7 @@ export function createEngineModules(context: EngineContext): EngineModules {
     selectionManager,
     shadowManager: new ShadowManager(rendererManager, lightingManager, objectManager, {
       featureEnabled: context.configManager.isFeatureEnabled('shadow'),
+      diagnosticsRecorder: context.diagnosticsManager,
     }),
     textureManager,
     timeManager,

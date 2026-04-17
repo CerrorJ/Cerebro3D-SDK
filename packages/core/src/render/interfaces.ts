@@ -1,4 +1,4 @@
-﻿import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three'
+import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
 import type { CapabilitySummary } from '../diagnostics/types'
 import type { RenderBackendKind, RenderBackendState } from './types'

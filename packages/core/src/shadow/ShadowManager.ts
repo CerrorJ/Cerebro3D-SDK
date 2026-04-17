@@ -5,8 +5,13 @@ import {
   PCFSoftShadowMap,
   type OrthographicCamera,
 } from 'three'
+import type {
+  DiagnosticDegradationRecord,
+  DiagnosticRecord,
+} from '../diagnostics/types'
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { LightingManager } from '../lighting/LightingManager'
+import type { NativeRendererInstance } from '../render/interfaces'
 import type { RendererManager } from '../render/RendererManager'
 import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
 import type { ObjectManager } from '../scene/ObjectManager'
@@ -31,14 +36,21 @@ interface ShadowFlagSnapshot {
 }
 
 interface ShadowCapableRenderer {
+  isWebGPURenderer?: boolean
   shadowMap: {
     enabled: boolean
     type: number
   }
 }
 
+interface DiagnosticsRecorder {
+  recordEvent(record: Omit<DiagnosticRecord, 'timestamp'>): void
+  recordDegradation(record: Omit<DiagnosticDegradationRecord, 'timestamp'>): void
+}
+
 interface ShadowManagerOptions {
   featureEnabled?: boolean
+  diagnosticsRecorder?: DiagnosticsRecorder
 }
 
 /**
@@ -52,7 +64,9 @@ export class ShadowManager implements LifecycleParticipant {
   private coverage = 40
   private maxDistance = 200
   private readonly records = new Map<string, ShadowRecord>()
+  private readonly diagnosticsRecorder: DiagnosticsRecorder | null
   private readonly featureEnabled: boolean
+  private lastDegradationSignature: string | null = null
 
   constructor(
     private readonly rendererManager: RendererManager,
@@ -61,11 +75,14 @@ export class ShadowManager implements LifecycleParticipant {
     options: ShadowManagerOptions = {}
   ) {
     this.featureEnabled = options.featureEnabled ?? true
+    this.diagnosticsRecorder = options.diagnosticsRecorder ?? null
   }
 
   public init(): void {
-    this.enabled = this.supportsRuntimeShadow() ? this.enabled : false
+    const support = this.getSupportState()
+    this.enabled = support.mode === 'native' ? this.enabled : false
     this.applyRendererShadowState()
+    this.recordSupportDegradation(support)
     if (!this.featureEnabled) {
       return
     }
@@ -104,11 +121,17 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   public setEnabled(enabled: boolean): void {
+    this.recordRuntimeSupportDegradation('setEnabled', this.getSupportState(), {
+      enabled,
+    })
     this.enabled = this.supportsRuntimeShadow() ? enabled : false
     this.applyRendererShadowState()
   }
 
   public setQuality(quality: ShadowQualityPreset): void {
+    this.recordRuntimeSupportDegradation('setQuality', this.getSupportState(), {
+      quality,
+    })
     if (!this.featureEnabled) {
       return
     }
@@ -118,6 +141,9 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   public setBias(bias: number): void {
+    this.recordRuntimeSupportDegradation('setBias', this.getSupportState(), {
+      bias,
+    })
     if (!this.featureEnabled) {
       return
     }
@@ -127,6 +153,9 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   public setNormalBias(normalBias: number): void {
+    this.recordRuntimeSupportDegradation('setNormalBias', this.getSupportState(), {
+      normalBias,
+    })
     if (!this.featureEnabled) {
       return
     }
@@ -136,6 +165,9 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   public setCoverage(coverage: number): void {
+    this.recordRuntimeSupportDegradation('setCoverage', this.getSupportState(), {
+      coverage,
+    })
     if (!this.featureEnabled) {
       return
     }
@@ -145,6 +177,9 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   public setMaxDistance(maxDistance: number): void {
+    this.recordRuntimeSupportDegradation('setMaxDistance', this.getSupportState(), {
+      maxDistance,
+    })
     if (!this.featureEnabled) {
       return
     }
@@ -232,6 +267,11 @@ export class ShadowManager implements LifecycleParticipant {
 
   private setCastShadow(object: Object3D, enabled: boolean): boolean {
     if (!this.supportsRuntimeShadow()) {
+      this.recordRuntimeSupportDegradation('setCastShadow', this.getSupportState(), {
+        objectId: object.uuid,
+        objectName: object.name.length > 0 ? object.name : null,
+        enabled,
+      })
       return false
     }
 
@@ -244,6 +284,11 @@ export class ShadowManager implements LifecycleParticipant {
 
   private setReceiveShadow(object: Object3D, enabled: boolean): boolean {
     if (!this.supportsRuntimeShadow()) {
+      this.recordRuntimeSupportDegradation('setReceiveShadow', this.getSupportState(), {
+        objectId: object.uuid,
+        objectName: object.name.length > 0 ? object.name : null,
+        enabled,
+      })
       return false
     }
 
@@ -346,8 +391,81 @@ export class ShadowManager implements LifecycleParticipant {
     return originalFlags
   }
 
+  private recordSupportDegradation(support: RenderFeatureSupportState): void {
+    this.recordDegradationWithPhase('init', 'initialization', support)
+  }
+
+  private recordRuntimeSupportDegradation(
+    action: string,
+    support: RenderFeatureSupportState,
+    context?: Record<string, unknown>
+  ): void {
+    this.recordDegradationWithPhase('runtime', action, support, context)
+  }
+
+  private recordDegradationWithPhase(
+    phase: 'init' | 'runtime',
+    action: string,
+    support: RenderFeatureSupportState,
+    context?: Record<string, unknown>
+  ): void {
+    if (!this.diagnosticsRecorder || support.mode === 'native' || !support.reason) {
+      return
+    }
+
+    const kind: DiagnosticDegradationRecord['kind'] = !this.featureEnabled
+      ? 'feature-disabled'
+      : support.mode === 'degraded'
+        ? 'degraded'
+        : 'unsupported'
+    const signature = `${phase}:${action}:${kind}:${support.activeBackend}:${support.reason}:${JSON.stringify(
+      context ?? {}
+    )}`
+
+    if (this.lastDegradationSignature === signature) {
+      return
+    }
+
+    this.lastDegradationSignature = signature
+    const event =
+      kind === 'feature-disabled'
+        ? 'shadowFeatureDisabled'
+        : kind === 'degraded'
+          ? 'shadowCapabilityDegraded'
+          : 'shadowCapabilityUnavailable'
+
+    this.diagnosticsRecorder.recordEvent({
+      level: 'info',
+      module: 'ShadowManager',
+      event,
+      message: support.reason,
+      phase,
+      context: {
+        action,
+        backend: support.activeBackend,
+        supportMode: support.mode,
+        ...context,
+      },
+    })
+    this.diagnosticsRecorder.recordDegradation({
+      module: 'ShadowManager',
+      target: 'shadow',
+      kind,
+      backend: support.activeBackend,
+      reason: support.reason,
+      phase,
+      context: {
+        action,
+        backend: support.activeBackend,
+        supportMode: support.mode,
+        ...context,
+      },
+    })
+  }
+
   private getSupportState(): RenderFeatureSupportState {
     const activeBackend = this.getActiveBackendState()
+    const renderer = this.getShadowRendererCandidate()
 
     if (!this.featureEnabled) {
       return {
@@ -357,7 +475,7 @@ export class ShadowManager implements LifecycleParticipant {
       }
     }
 
-    if (activeBackend === 'webgl') {
+    if ((activeBackend === 'webgl' || activeBackend === 'webgpu') && renderer) {
       return {
         activeBackend,
         mode: 'native',
@@ -370,8 +488,8 @@ export class ShadowManager implements LifecycleParticipant {
       mode: 'unsupported',
       reason:
         activeBackend === 'webgpu'
-          ? 'ShadowManager requires the WebGL backend in the current phase, so shadow rendering stays disabled on the WebGPU backend.'
-          : 'ShadowManager is running before a WebGL-capable renderer is resolved, so shadow rendering stays disabled.',
+          ? 'ShadowManager is running on the WebGPU backend, but the active renderer does not expose a stable shadowMap capability yet, so shadow rendering stays disabled.'
+          : 'ShadowManager is running before a shadow-capable renderer is resolved, so shadow rendering stays disabled.',
     }
   }
 
@@ -392,12 +510,51 @@ export class ShadowManager implements LifecycleParticipant {
       // Ignore unresolved backend getters in tests and fall back to instance-based inference.
     }
 
+    const nativeRenderer = this.resolveNativeRenderer()
+
+    if (nativeRenderer) {
+      if (isWebGPURendererInstance(nativeRenderer)) {
+        return 'webgpu'
+      }
+
+      return 'webgl'
+    }
+
     const rendererManager = this.rendererManager as RendererManager & {
-      nativeInstance?: unknown
       instance?: unknown
     }
 
-    return rendererManager.nativeInstance ?? rendererManager.instance ? 'webgl' : 'unknown'
+    return rendererManager.instance ? 'webgl' : 'unknown'
+  }
+
+  private resolveNativeRenderer(): NativeRendererInstance | null {
+    try {
+      const nativeInstance = (this.rendererManager as RendererManager & {
+        nativeInstance?: NativeRendererInstance
+      }).nativeInstance
+
+      if (nativeInstance) {
+        return nativeInstance
+      }
+    } catch {
+      // Ignore unresolved native renderer getters in tests and fall back to instance-based inference.
+    }
+
+    const rendererManager = this.rendererManager as RendererManager & {
+      instance?: NativeRendererInstance
+    }
+
+    return rendererManager.instance ?? null
+  }
+
+  private getShadowRendererCandidate(): ShadowCapableRenderer | null {
+    const renderer = this.resolveNativeRenderer()
+
+    if (!renderer || typeof renderer !== 'object' || !('shadowMap' in renderer)) {
+      return null
+    }
+
+    return renderer as ShadowCapableRenderer
   }
 
   private getShadowRenderer(): ShadowCapableRenderer | null {
@@ -405,17 +562,7 @@ export class ShadowManager implements LifecycleParticipant {
       return null
     }
 
-    const rendererManager = this.rendererManager as RendererManager & {
-      nativeInstance?: unknown
-      instance?: unknown
-    }
-    const renderer = rendererManager.nativeInstance ?? rendererManager.instance
-
-    if (!renderer || typeof renderer !== 'object' || !('shadowMap' in renderer)) {
-      return null
-    }
-
-    return renderer as ShadowCapableRenderer
+    return this.getShadowRendererCandidate()
   }
 
   private applyRendererShadowState(): void {
@@ -489,4 +636,11 @@ function clampNumber(value: number, min: number, max: number, fallback: number):
   }
 
   return Math.min(max, Math.max(min, value))
+}
+
+function isWebGPURendererInstance(renderer: NativeRendererInstance): boolean {
+  return (
+    (renderer as ShadowCapableRenderer).isWebGPURenderer === true ||
+    renderer.constructor?.name === 'WebGPURenderer'
+  )
 }

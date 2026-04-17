@@ -81,6 +81,17 @@ describe('DiagnosticsManager', () => {
       message: 'Testing diagnostics snapshot.',
       phase: 'runtime',
     })
+    manager.recordDegradation({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      reason: 'Testing fallback summary.',
+      phase: 'init',
+      context: {
+        requestedBackend: 'auto',
+      },
+    })
     manager.recordError({
       code: 'C3D-TEST-001',
       level: 'error',
@@ -124,10 +135,20 @@ describe('DiagnosticsManager', () => {
       lastResourceUrl: '/models/robot.glb',
       lastFailureCode: null,
     })
+    expect(snapshot.recentDegradations).toEqual([
+      expect.objectContaining({
+        module: 'RenderBackendManager',
+        target: 'renderer',
+        kind: 'fallback',
+        backend: 'webgpu',
+        reason: 'Testing fallback summary.',
+      }),
+    ])
 
     snapshot.features.push('mutated-feature')
     snapshot.featureConfig.postprocessing.enabled = true
     snapshot.scene.loadedModelNames.push('mutated-model')
+    snapshot.recentDegradations[0]!.reason = 'mutated-reason'
     snapshot.recentEvents.length = 0
 
     const nextSnapshot = manager.getSnapshot()
@@ -135,6 +156,7 @@ describe('DiagnosticsManager', () => {
     expect(nextSnapshot.features).toEqual(['baseline-webgl'])
     expect(nextSnapshot.featureConfig.postprocessing.enabled).toBe(false)
     expect(nextSnapshot.scene.loadedModelNames).toEqual(['robot', 'car'])
+    expect(nextSnapshot.recentDegradations[0]?.reason).toBe('Testing fallback summary.')
     expect(nextSnapshot.recentEvents).toHaveLength(1)
   })
 
@@ -158,6 +180,28 @@ describe('DiagnosticsManager', () => {
       module: 'DiagnosticsManager.test',
       event: 'event-3',
       message: 'event-3',
+    })
+
+    manager.recordDegradation({
+      module: 'EnvironmentManager',
+      target: 'environment',
+      kind: 'degraded',
+      backend: 'webgpu',
+      reason: 'degrade-1',
+    })
+    manager.recordDegradation({
+      module: 'PostProcessingManager',
+      target: 'postprocessing',
+      kind: 'unsupported',
+      backend: 'webgpu',
+      reason: 'degrade-2',
+    })
+    manager.recordDegradation({
+      module: 'ShadowManager',
+      target: 'shadow',
+      kind: 'feature-disabled',
+      backend: 'webgl',
+      reason: 'degrade-3',
     })
 
     manager.recordError({
@@ -185,6 +229,11 @@ describe('DiagnosticsManager', () => {
     expect(snapshot.recentEvents.map((record) => record.event)).toEqual([
       'event-2',
       'event-3',
+    ])
+    expect(snapshot.recentDegradations).toHaveLength(2)
+    expect(snapshot.recentDegradations.map((record) => record.reason)).toEqual([
+      'degrade-2',
+      'degrade-3',
     ])
     expect(snapshot.recentErrors).toHaveLength(2)
     expect(snapshot.recentErrors.map((record) => record.code)).toEqual([

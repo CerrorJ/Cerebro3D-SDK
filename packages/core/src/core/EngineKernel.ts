@@ -176,18 +176,14 @@ export class EngineKernel {
 
   public getCapabilityState(): Readonly<CapabilityState> {
     this.assertRunning('getCapabilityState')
-    const snapshot = this.context.diagnosticsManager.getSnapshot()
-
-    return {
-      backend: snapshot.backend,
-      features: [...snapshot.features],
-      summary: { ...snapshot.capabilities },
-    }
+    this.syncManagedCapabilityDiagnostics()
+    return this.modules.capabilityManager.state
   }
 
   public hasFeature(feature: string): boolean {
     this.assertRunning('hasFeature')
-    return this.context.diagnosticsManager.getSnapshot().features.includes(feature)
+    this.syncManagedCapabilityDiagnostics()
+    return this.modules.capabilityManager.hasFeature(feature)
   }
 
   public getSelectionState(): Readonly<SelectionSnapshot> | null {
@@ -1123,6 +1119,7 @@ export class EngineKernel {
 
   public getDiagnosticsSnapshot(): DiagnosticsSnapshot {
     if (this.runtimeState !== 'disposed') {
+      this.syncManagedCapabilityDiagnostics()
       this.syncSceneDiagnostics()
     }
 
@@ -1207,6 +1204,7 @@ export class EngineKernel {
       await this.lifecycleManager.runPhase('init')
       this.modules.viewportManager.sync()
       await this.lifecycleManager.runPhase('start')
+      this.syncManagedCapabilityDiagnostics()
 
       this.context.diagnosticsManager.recordEvent({
         level: 'info',
@@ -1292,6 +1290,26 @@ export class EngineKernel {
 
   private syncSceneDiagnostics(): void {
     this.context.diagnosticsManager.setSceneState(this.buildSceneSummary())
+  }
+
+  private syncManagedCapabilityDiagnostics(): void {
+    this.modules.capabilityManager.setManagedFeatureSupport(
+      'environment',
+      this.modules.environmentManager.state.support
+    )
+    this.modules.capabilityManager.setManagedFeatureSupport(
+      'postprocessing',
+      this.modules.postProcessingManager.state.support
+    )
+    this.modules.capabilityManager.setManagedFeatureSupport(
+      'shadow',
+      this.modules.shadowManager.state.support
+    )
+    this.context.diagnosticsManager.setRendererState(
+      this.modules.capabilityManager.toCurrentRendererDiagnosticsState(
+        this.runtimeState !== 'idle' && this.runtimeState !== 'disposed'
+      )
+    )
   }
 
   private withSceneObjectByName(

@@ -1,4 +1,4 @@
-﻿import type { PerspectiveCamera, Scene } from 'three'
+import type { PerspectiveCamera, Scene } from 'three'
 import { WebGPURenderer } from 'three/webgpu'
 import type { EngineContext } from '../core/EngineContext'
 import { RENDER_ERROR_CODES } from '../diagnostics/error-codes'

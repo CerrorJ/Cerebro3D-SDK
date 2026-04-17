@@ -3,6 +3,7 @@ import { Logger } from './Logger'
 import type {
   CapabilitySummary,
   CerebroErrorPayload,
+  DiagnosticDegradationRecord,
   DiagnosticRecord,
   DiagnosticsRuntimeState,
   DiagnosticsSnapshot,
@@ -27,6 +28,7 @@ interface DiagnosticsManagerOptions {
 export class DiagnosticsManager {
   private readonly errors: CerebroErrorPayload[] = []
   private readonly events: DiagnosticRecord[] = []
+  private readonly degradations: DiagnosticDegradationRecord[] = []
   private backend: DiagnosticsSnapshot['backend'] = 'unknown'
   private features: string[] = []
   private capabilities: CapabilitySummary = {
@@ -107,6 +109,22 @@ export class DiagnosticsManager {
       phase: nextError.phase,
       context: nextError.context,
     })
+  }
+
+  public recordDegradation(
+    record: Omit<DiagnosticDegradationRecord, 'timestamp'>
+  ): void {
+    if (!this.options.enabled) {
+      return
+    }
+
+    const nextRecord: DiagnosticDegradationRecord = {
+      timestamp: Date.now(),
+      ...record,
+    }
+
+    this.degradations.push(nextRecord)
+    this.trimBuffer(this.degradations, this.options.maxStoredEvents)
   }
 
   public setEngineState(state: DiagnosticsRuntimeState['engineState']): void {
@@ -193,6 +211,7 @@ export class DiagnosticsManager {
           ? { ...this.runtimeState.viewport }
           : null,
       },
+      recentDegradations: this.degradations.map(cloneDiagnosticDegradationRecord),
       recentEvents: [...this.events],
       recentErrors: [...this.errors],
     }
@@ -235,5 +254,14 @@ function cloneFeatureConfigSummary(summary: FeatureConfigSummary): FeatureConfig
     shadow: {
       ...summary.shadow,
     },
+  }
+}
+
+function cloneDiagnosticDegradationRecord(
+  record: DiagnosticDegradationRecord
+): DiagnosticDegradationRecord {
+  return {
+    ...record,
+    context: record.context ? { ...record.context } : undefined,
   }
 }

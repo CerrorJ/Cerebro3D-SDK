@@ -1,4 +1,4 @@
-﻿import type { FeatureConfig } from './feature-types'
+import type { FeatureConfig } from './feature-types'
 import type { LogLevel } from '../diagnostics/types'
 import type { RenderBackendStrategy } from '../render/types'
 

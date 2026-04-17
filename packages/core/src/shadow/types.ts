@@ -1,4 +1,4 @@
-﻿import type { RenderFeatureSupportState } from '../render/types'
+import type { RenderFeatureSupportState } from '../render/types'
 
 /**
  * 阴影质量预设。

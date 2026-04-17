@@ -1,4 +1,4 @@
-﻿# Codex 下次续接记录
+# Codex 下次续接记录
 
 更新时间：2026-04-11
 
@@ -825,13 +825,22 @@
   - `config.features.postprocessing.enabled`
   - `config.features.shadow.enabled`
 - diagnostics snapshot 已新增 `featureConfig` 摘要，便于后续灰度、降级与能力排查。
+- diagnostics snapshot 已新增 `recentDegradations` 结构化缓冲区，当前统一收口：
+  - `renderer` auto fallback
+  - `environment` feature-disabled / degraded
+  - `postprocessing` feature-disabled / unsupported
+  - `shadow` feature-disabled / unsupported
+- `recentDegradations` 已开始承接更细粒度的运行时变化：
+  - `environment.setEnvironmentMapFromURL(...)` 在 WebGPU 降级直通纹理路径时会写入 runtime degradation
+  - `postprocessing` 在 unsupported / feature-disabled 状态下接收运行时语义切换时会写入 runtime degradation
+  - `shadow` 在 unsupported / feature-disabled 状态下接收运行时开关与对象级操作时会写入 runtime degradation
 - `EngineKernel` 已在启动期把已解析 feature 配置写入 diagnostics。
 
 ### 当前验证结论
 
 - `pnpm --filter @cerebro3d/core run typecheck` 通过
 - `pnpm --filter @cerebro3d/core test` 通过
-- 当前 `packages/core` 测试结果为 `20` 个测试文件、`100` 个测试全部通过
+- 当前 `packages/core` 测试结果为 `20` 个测试文件、`104` 个测试全部通过
 
 ### 下次建议从这里继续
 
@@ -839,4 +848,160 @@
    - 优先把 `environment / postprocessing / shadow` 的 WebGPU 正式能力边界继续补齐。
 2. 开始让最小 `feature` 配置骨架承接真实门控语义。
    - 先从双后端差异最明显的视觉能力做配置化启停和 diagnostics 对齐。
-3. 若继续补 diagnostics，优先补“最近降级记录摘要”而不是再扩散事件种类。
+3. 若继续补 diagnostics，优先继续细化 `recentDegradations` 的 runtime 语义，而不是再扩散事件种类。
+
+## 2026-04-17 PostProcessing 增量更新
+
+### 本轮新增完成
+
+- `PostProcessingManager` 已将 WebGPU 路径从整体 `unsupported` 收敛为正式 `degraded`
+- 当前已稳定支持：
+  - `toneMapping`
+  - `toneMappingExposure`
+  - `outputColorSpace`
+  - `resolutionStrategy / resolutionScale / effectiveResolutionScale`
+- WebGPU 下仍明确禁用 composer 依赖能力：
+  - `Bloom`
+  - `Outline`
+  - `FXAA`
+- `PostProcessingManager` 已不再只通过 `WebGLRenderer` 同步输出控制，而是改为基于 native renderer 的同类能力同步，便于 WebGPU 下复用统一 output controls
+- runtime degradation 语义已细化为：
+  - 仅在请求 composer-only 能力时写入 runtime degradation
+  - 会在 context 中显式暴露 `limitedFields`
+
+### 当前验证结论
+
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+
+### 下次建议从这里继续
+
+1. 继续补齐 `shadow` 在 WebGPU 下的正式能力边界，判断是否存在可稳定沉淀的 `degraded` 子集
+2. 继续把 `features.*.enabled` 从 diagnostics 摘要推进到真实运行时门控语义，并与 runtime support / diagnostics 对齐
+3. 若继续补 diagnostics，优先继续细化 `recentDegradations` 的 action / context 粒度，而不是再扩散事件种类
+## 2026-04-17 Shadow 增量更新
+
+### 本轮新增完成
+
+- `ShadowManager` 已确认可基于 three 的统一 renderer `shadowMap` 能力同时支持 `WebGLRenderer` 与 `WebGPURenderer`
+- `ShadowManager` 在 `webgpu` 后端下已从“整体 disabled / unsupported”推进为正式 `native` 支持
+- 当前 WebGPU 路径已验证可正常工作：
+  - `shadowMap.enabled`
+  - `shadowMap.type`
+  - 主平行光 `castShadow`
+  - 对象级 `castShadow / receiveShadow`
+  - 阴影质量、bias、normalBias、coverage、maxDistance` 仍复用统一稳定语义
+- 因 `shadow` 在 WebGPU 下已转为 native，相关 runtime degradation 不再针对 WebGPU 正常调用写入记录；仅保留 `feature-disabled` 或未解析 renderer 的降级记录
+
+### 当前验证结论
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/shadow-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+
+### 下次建议从这里继续
+
+1. 继续把 `features.*.enabled` 从 diagnostics 摘要推进到真实运行时门控语义
+2. 继续补齐 `environment` 与 `postprocessing` 在 WebGPU 下的正式能力边界文档化与测试对齐
+## 2026-04-17 Feature Gate 增量更新
+
+### 本轮新增完成
+
+- `EnvironmentManager` 已与 `PostProcessingManager` / `ShadowManager` 对齐到统一 feature gate 语义
+- `environment` 在 `config.features.environment.enabled = false` 时，运行时接口现在统一表现为：
+  - no-op
+  - 保持状态不被意外改写
+  - 写入 `feature-disabled` runtime degradation 记录
+- `EngineModules` 已把 `environment` feature gate 显式传入模块构造，避免继续依赖分散的直接配置读取路径
+- `CapabilityManager` 已开始承接更上层 feature gate 表达：
+  - `capabilities.state.features` 会显式暴露 `feature:environment` / `feature:postprocessing` / `feature:shadow:disabled` 一类门控标记
+  - `CapabilityManager.hasFeature(...)` 现已支持直接判断 `environment / postprocessing / shadow` 以及 `feature:*` 查询，不再只依赖底层 backend feature token
+- `CapabilityManager` 现已进一步区分两层稳定语义：
+  - `feature:*` 表示配置门控是否启用
+  - `support:*` 表示真实运行时支持状态（`native / degraded / unsupported`）
+  - bare feature 查询如 `hasFeature('environment')` 现在优先表达真实运行时是否可用，而不是仅表达配置已启用
+- `EngineKernel` 已改为通过 `CapabilityManager` 暴露 `getCapabilityState()` / `hasFeature(...)`
+  - 避免继续从 diagnostics 快照反向读取 capability 结果
+  - 让 kernel / facade 的能力判断与 manager 真实门控语义保持一致
+- `EngineKernel` 现已在 capability 读取与 diagnostics 快照前同步 `environment / postprocessing / shadow` 的 support state
+  - `diagnostics.getSnapshot().features` 与 `capabilities.state.features` 现在都可包含 `support:*` token
+- `EngineKernel` 已补齐一条 WebGPU 组合边界测试：
+  - `environment = degraded`
+  - `postprocessing = degraded`
+  - `shadow = native`
+  - 验证 `getCapabilityState()`、`hasFeature(...)` 与 `diagnostics.getSnapshot().features` 会一起对齐到对应 `support:*` token
+- `EngineKernel` 已补齐一条 WebGPU disabled 组合边界测试：
+  - `environment = disabled + unsupported`
+  - `postprocessing = disabled + unsupported`
+  - `shadow = enabled + native`
+  - 同时验证 `feature:*:disabled`、`support:*:unsupported`、`featureConfig` 与 bare feature 查询会保持一致
+- `EngineKernel` 已开始补齐 WebGPU mixed 组合边界测试：
+  - `environment = disabled + unsupported`
+  - `postprocessing = enabled + degraded`
+  - `shadow = enabled + native`
+  - 同时验证 mixed 组合下 `feature:*`、`support:*`、`featureConfig` 与 bare feature 查询会保持一致
+- `EngineKernel` 已继续补齐另一条反向 WebGPU mixed 组合边界测试：
+  - `environment = enabled + degraded`
+  - `postprocessing = disabled + unsupported`
+  - `shadow = enabled + native`
+  - 继续验证 mixed 组合下 `feature:*`、`support:*`、`featureConfig` 与 bare feature 查询会保持一致
+- `EngineKernel` 已继续补齐一条 `shadow disabled` 的 WebGPU mixed 组合边界测试：
+  - `environment = enabled + degraded`
+  - `postprocessing = enabled + degraded`
+  - `shadow = disabled + unsupported`
+  - 继续验证 mixed 组合下 `feature:*`、`support:*`、`featureConfig` 与 bare feature 查询会保持一致
+- `CerebroEngine` facade 侧已补齐对应验证：
+  - `engine.capabilities.state.features` 现已覆盖 feature gate 标记
+  - `engine.capabilities.hasFeature('environment' / 'shadow' / 'feature:*')` 已有稳定门面测试
+- `CerebroEngine` facade 侧已补齐 WebGPU 组合矩阵验证：
+  - `engine.environment.state.support = degraded`
+  - `engine.postprocessing.state.support = degraded`
+  - `engine.shadow.state.support = native`
+  - 同时验证 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)` 与 `engine.diagnostics.getSnapshot().features` 会一起对齐到对应 `support:*` token
+- `CerebroEngine` facade 侧已补齐 WebGPU disabled 组合矩阵验证：
+  - `engine.environment.state.support = unsupported`
+  - `engine.postprocessing.state.support = unsupported`
+  - `engine.shadow.state.support = native`
+  - 同时验证 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)` 与 `engine.diagnostics.getSnapshot().featureConfig / features` 会一起对齐到 disabled 语义
+- `CerebroEngine` facade 侧已开始补齐 WebGPU mixed 组合矩阵验证：
+  - `engine.environment.state.support = unsupported`
+  - `engine.postprocessing.state.support = degraded`
+  - `engine.shadow.state.support = native`
+  - 同时验证 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)` 与 `engine.diagnostics.getSnapshot().featureConfig / features` 会一起对齐到 mixed 语义
+- `CerebroEngine` facade 侧已继续补齐另一条反向 WebGPU mixed 组合矩阵验证：
+  - `engine.environment.state.support = degraded`
+  - `engine.postprocessing.state.support = unsupported`
+  - `engine.shadow.state.support = native`
+  - 同时验证 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)` 与 `engine.diagnostics.getSnapshot().featureConfig / features` 会一起对齐到反向 mixed 语义
+- `CerebroEngine` facade 侧已继续补齐一条 `shadow disabled` 的 WebGPU mixed 组合矩阵验证：
+  - `engine.environment.state.support = degraded`
+  - `engine.postprocessing.state.support = degraded`
+  - `engine.shadow.state.support = unsupported`
+  - 同时验证 `engine.capabilities.state.features`、`engine.capabilities.hasFeature(...)` 与 `engine.diagnostics.getSnapshot().featureConfig / features` 会一起对齐到 `shadow disabled` mixed 语义
+- `CapabilityManager` 已补齐独立契约测试：
+  - probe 阶段会显式暴露 `feature:*` 配置门控标记
+  - resolve backend 后仍保持 feature gate 标记与 backend capability token 对齐
+  - `toRendererDiagnosticsState(...)` / `toCurrentRendererDiagnosticsState(...)` 输出的 features / capabilities 与 capability state 保持一致
+- `CerebroEngine` facade 侧已继续补齐 `support:*` 语义验证：
+  - `engine.capabilities.state.features` 现已覆盖 `support:environment:native` / `support:postprocessing:native` / `support:shadow:unsupported`
+  - `engine.capabilities.hasFeature('support:*')` 的用户视角断言已落地
+- `EngineKernel` 与 `CerebroEngine` facade 已继续补齐余下三种 WebGPU feature gate 组合：
+  - `environment = disabled + unsupported` / `postprocessing = disabled + unsupported` / `shadow = disabled + unsupported`
+  - `environment = disabled + unsupported` / `postprocessing = enabled + degraded` / `shadow = disabled + unsupported`
+  - `environment = enabled + degraded` / `postprocessing = disabled + unsupported` / `shadow = disabled + unsupported`
+  - 当前 `environment / postprocessing / shadow` 三个开关的 `2^3 = 8` 种 WebGPU 组合，已在 `EngineKernel` 与 `CerebroEngine` 两侧完整覆盖 capability、bare feature、`support:*` 与 diagnostics 对齐验证
+
+### 当前验证结论
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/environment-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/capability-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/render-backend-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/engine-kernel.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/cerebro-engine.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`125` 个测试全部通过
+
+### 下次建议从这里继续
+
+1. 继续收口 `environment / postprocessing` 在 WebGPU 下的正式能力边界文档、约束说明与 diagnostics 语义，对外明确哪些是 `degraded` 子集、哪些仍属于禁用能力
+2. 在 manager 运行时动作层继续补细粒度验证，重点覆盖 feature-disabled / degraded 场景下的 no-op、状态保持与 degradation 记录边界
