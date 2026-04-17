@@ -1,4 +1,4 @@
-﻿import type { FeatureConfig } from './feature-types'
+import type { FeatureConfig } from './feature-types'
 import { DEFAULT_ENGINE_CONFIG } from './defaults'
 import type {
   CameraConfig,
@@ -58,6 +58,10 @@ export class ConfigManager {
 
   public get features(): Readonly<FeatureConfig> {
     return this.resolvedConfig.features
+  }
+
+  public isFeatureEnabled(feature: keyof FeatureConfig): boolean {
+    return this.resolvedConfig.features[feature].enabled
   }
 
   private mergeSection<T extends object>(

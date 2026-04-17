@@ -1,4 +1,5 @@
-﻿import { Logger } from './Logger'
+import { DEFAULT_ENGINE_CONFIG } from '../config/defaults'
+import { Logger } from './Logger'
 import type {
   CapabilitySummary,
   CerebroErrorPayload,
@@ -41,17 +42,9 @@ export class DiagnosticsManager {
     fallbackApplied: false,
     fallbackReason: null,
   }
-  private featureConfig: FeatureConfigSummary = {
-    environment: {
-      enabled: true,
-    },
-    postprocessing: {
-      enabled: true,
-    },
-    shadow: {
-      enabled: true,
-    },
-  }
+  private featureConfig: FeatureConfigSummary = cloneFeatureConfigSummary(
+    DEFAULT_ENGINE_CONFIG.features
+  )
   private resources: ResourceLoadSummary = {
     started: 0,
     succeeded: 0,

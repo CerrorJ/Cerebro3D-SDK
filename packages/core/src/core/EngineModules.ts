@@ -90,7 +90,10 @@ export function createEngineModules(context: EngineContext): EngineModules {
     sceneManager.sceneGraph,
     cameraManager.activeCamera,
     objectManager,
-    () => highlightManager.state
+    () => highlightManager.state,
+    {
+      featureEnabled: context.configManager.isFeatureEnabled('postprocessing'),
+    }
   )
 
   return {
@@ -143,7 +146,9 @@ export function createEngineModules(context: EngineContext): EngineModules {
     rendererManager,
     sceneManager,
     selectionManager,
-    shadowManager: new ShadowManager(rendererManager, lightingManager, objectManager),
+    shadowManager: new ShadowManager(rendererManager, lightingManager, objectManager, {
+      featureEnabled: context.configManager.isFeatureEnabled('shadow'),
+    }),
     textureManager,
     timeManager,
     transformManager: new TransformManager(),

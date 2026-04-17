@@ -1,4 +1,5 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_ENGINE_CONFIG } from '../src/config/defaults'
 import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
 import { Logger } from '../src/diagnostics/Logger'
 
@@ -20,6 +21,12 @@ describe('DiagnosticsManager', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('uses the centralized default feature config before explicit overrides', () => {
+    const manager = createDiagnosticsManager()
+
+    expect(manager.getSnapshot().featureConfig).toEqual(DEFAULT_ENGINE_CONFIG.features)
   })
 
   it('returns diagnostics snapshots with scene summary, feature config, and defensive copies', () => {

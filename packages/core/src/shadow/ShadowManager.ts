@@ -1,4 +1,4 @@
-﻿import {
+import {
   BasicShadowMap,
   Object3D,
   PCFShadowMap,
@@ -37,6 +37,10 @@ interface ShadowCapableRenderer {
   }
 }
 
+interface ShadowManagerOptions {
+  featureEnabled?: boolean
+}
+
 /**
  * 统一维护阴影全局开关、质量预设与对象级 cast/receive 语义。
  */
@@ -48,16 +52,23 @@ export class ShadowManager implements LifecycleParticipant {
   private coverage = 40
   private maxDistance = 200
   private readonly records = new Map<string, ShadowRecord>()
+  private readonly featureEnabled: boolean
 
   constructor(
     private readonly rendererManager: RendererManager,
     private readonly lightingManager: LightingManager,
-    private readonly objectManager: ObjectManager
-  ) {}
+    private readonly objectManager: ObjectManager,
+    options: ShadowManagerOptions = {}
+  ) {
+    this.featureEnabled = options.featureEnabled ?? true
+  }
 
   public init(): void {
     this.enabled = this.supportsRuntimeShadow() ? this.enabled : false
     this.applyRendererShadowState()
+    if (!this.featureEnabled) {
+      return
+    }
     this.applyQuality()
   }
 
@@ -98,26 +109,46 @@ export class ShadowManager implements LifecycleParticipant {
   }
 
   public setQuality(quality: ShadowQualityPreset): void {
+    if (!this.featureEnabled) {
+      return
+    }
+
     this.quality = quality
     this.applyQuality()
   }
 
   public setBias(bias: number): void {
+    if (!this.featureEnabled) {
+      return
+    }
+
     this.bias = clampNumber(bias, -0.05, 0.05, this.bias)
     this.applyShadowCameraSettings()
   }
 
   public setNormalBias(normalBias: number): void {
+    if (!this.featureEnabled) {
+      return
+    }
+
     this.normalBias = clampNumber(normalBias, 0, 5, this.normalBias)
     this.applyShadowCameraSettings()
   }
 
   public setCoverage(coverage: number): void {
+    if (!this.featureEnabled) {
+      return
+    }
+
     this.coverage = clampNumber(coverage, 1, 500, this.coverage)
     this.applyShadowCameraSettings()
   }
 
   public setMaxDistance(maxDistance: number): void {
+    if (!this.featureEnabled) {
+      return
+    }
+
     this.maxDistance = clampNumber(maxDistance, 1, 1000, this.maxDistance)
     this.applyShadowCameraSettings()
   }
@@ -317,6 +348,14 @@ export class ShadowManager implements LifecycleParticipant {
 
   private getSupportState(): RenderFeatureSupportState {
     const activeBackend = this.getActiveBackendState()
+
+    if (!this.featureEnabled) {
+      return {
+        activeBackend,
+        mode: 'unsupported',
+        reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+      }
+    }
 
     if (activeBackend === 'webgl') {
       return {

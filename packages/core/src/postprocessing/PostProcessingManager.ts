@@ -1,4 +1,4 @@
-﻿import {
+import {
   ACESFilmicToneMapping,
   Camera,
   Color,
@@ -79,6 +79,7 @@ interface OutlinePassLike extends ComposerPassLike {
 }
 
 interface PostProcessingManagerOptions {
+  featureEnabled?: boolean
   createComposer?: (renderer: WebGLRenderer) => EffectComposerLike
   createRenderPass?: (scene: Scene, camera: PerspectiveCamera) => RenderPassLike
   createBloomPass?: (
@@ -153,6 +154,7 @@ export class PostProcessingManager implements LifecycleParticipant {
   private readonly createOutlinePass
   private readonly createBloomPass
   private readonly createFxaaPass
+  private readonly featureEnabled
 
   constructor(
     private readonly eventBus: EventBus,
@@ -163,6 +165,7 @@ export class PostProcessingManager implements LifecycleParticipant {
     private readonly getHighlightState: () => Readonly<HighlightState>,
     options: PostProcessingManagerOptions = {}
   ) {
+    this.featureEnabled = options.featureEnabled ?? true
     this.createComposer = options.createComposer ?? ((renderer) => new EffectComposer(renderer))
     this.createRenderPass =
       options.createRenderPass ?? ((sceneGraph, activeCamera) => new RenderPass(sceneGraph, activeCamera))
@@ -190,6 +193,17 @@ export class PostProcessingManager implements LifecycleParticipant {
   }
 
   public init(): void {
+    if (!this.featureEnabled) {
+      this.composer = null
+      this.renderPass = null
+      this.hoverOutlinePass = null
+      this.selectionOutlinePass = null
+      this.bloomPass = null
+      this.fxaaPass = null
+      this.stateValue = this.enforceRuntimeSupport(this.stateValue)
+      return
+    }
+
     const renderer = this.resolveWebGLRenderer()
 
     if (!renderer) {
@@ -542,6 +556,13 @@ export class PostProcessingManager implements LifecycleParticipant {
     patch: Partial<PostProcessingState>,
     overrideKeys: PostProcessingOverrideKey[] = []
   ): void {
+    if (!this.featureEnabled) {
+      this.stateValue = this.enforceRuntimeSupport(this.stateValue)
+      this.syncResolvedResolutionScale()
+      this.syncPassSettings()
+      return
+    }
+
     const nextState = {
       ...this.stateValue,
       ...patch,
@@ -564,6 +585,13 @@ export class PostProcessingManager implements LifecycleParticipant {
     semanticBase: PostProcessingSemanticBase,
     patch: Partial<PostProcessingState>
   ): void {
+    if (!this.featureEnabled) {
+      this.stateValue = this.enforceRuntimeSupport(this.stateValue)
+      this.syncResolvedResolutionScale()
+      this.syncPassSettings()
+      return
+    }
+
     const nextState = {
       ...this.stateValue,
       ...patch,
@@ -584,7 +612,7 @@ export class PostProcessingManager implements LifecycleParticipant {
   }
 
   private enforceRuntimeSupport(state: PostProcessingState): PostProcessingState {
-    const support = createPostProcessingSupportState(this.getActiveBackendState())
+    const support = createPostProcessingSupportState(this.getActiveBackendState(), this.featureEnabled)
 
     if (support.mode === 'native') {
       return {
@@ -871,8 +899,17 @@ export class PostProcessingManager implements LifecycleParticipant {
 }
 
 function createPostProcessingSupportState(
-  activeBackend: RenderBackendState
+  activeBackend: RenderBackendState,
+  featureEnabled = true
 ): RenderFeatureSupportState {
+  if (!featureEnabled) {
+    return {
+      activeBackend,
+      mode: 'unsupported',
+      reason: 'PostProcessingManager is disabled by config.features.postprocessing.enabled.',
+    }
+  }
+
   if (activeBackend === 'webgl') {
     return {
       activeBackend,

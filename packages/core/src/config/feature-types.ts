@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 单个功能分区的最小配置骨架。
  * 当前仅承接显式启用开关，为后续灰度与后端门控预留稳定入口。
  */
@@ -14,3 +14,4 @@ export interface FeatureConfig {
   postprocessing: FeatureToggleConfig
   shadow: FeatureToggleConfig
 }
+export type FeatureName = keyof FeatureConfig

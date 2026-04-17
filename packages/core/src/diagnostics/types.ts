@@ -1,4 +1,4 @@
-﻿import type { FeatureConfig } from '../config/feature-types'
+import type { FeatureConfig } from '../config/feature-types'
 import type { EngineRuntimeState } from '../core/types'
 import type { LifecyclePhase } from '../lifecycle/types'
 import type {

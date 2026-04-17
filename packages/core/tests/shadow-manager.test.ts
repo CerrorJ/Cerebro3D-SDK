@@ -243,4 +243,55 @@ describe('ShadowManager', () => {
     expect(manager.setCastShadowByName('robot', true)).toBe(false)
     expect(mesh.castShadow).toBe(false)
   })
+
+  it('keeps shadows disabled when the feature switch is off', () => {
+    const renderer = {
+      shadowMap: {
+        enabled: false,
+        type: BasicShadowMap,
+      },
+    } as unknown as WebGLRenderer
+    const light = new DirectionalLight()
+    const object = new Object3D()
+    const mesh = new Mesh(undefined, new MeshStandardMaterial())
+
+    object.name = 'robot'
+    object.add(mesh)
+
+    const manager = new ShadowManager(
+      {
+        instance: renderer,
+      } as never,
+      {
+        mainDirectionalLight: light,
+      } as never,
+      {
+        findByName: vi.fn((name: string) => (name === 'robot' ? object : null)),
+        findById: vi.fn((objectId: string) => (objectId === object.uuid ? object : null)),
+      } as never,
+      {
+        featureEnabled: false,
+      }
+    )
+
+    manager.init()
+    manager.setEnabled(true)
+    manager.setQuality('high')
+    manager.setBias(-0.003)
+
+    expect(manager.state).toMatchObject({
+      enabled: false,
+      quality: 'medium',
+      bias: -0.0006,
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+      },
+    })
+    expect(renderer.shadowMap.enabled).toBe(false)
+    expect(light.castShadow).toBe(false)
+    expect(manager.setCastShadowByName('robot', true)).toBe(false)
+    expect(mesh.castShadow).toBe(false)
+  })
 })

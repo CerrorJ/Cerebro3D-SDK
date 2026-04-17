@@ -1719,4 +1719,85 @@ describe('PostProcessingManager', () => {
     expect(manager.state.enabled).toBe(false)
     expect(rawRender).toHaveBeenCalledTimes(1)
   })
+  it('keeps post-processing disabled when the feature switch is off', () => {
+    const eventBus = new EventBus()
+    const rawRender = vi.fn()
+    const createComposer = vi.fn(() => ({
+      addPass: vi.fn(),
+      render: vi.fn(),
+      setSize: vi.fn(),
+      setPixelRatio: vi.fn(),
+      dispose: vi.fn(),
+    }))
+    const rendererInstance = {
+      getPixelRatio: () => 1,
+      toneMapping: NoToneMapping,
+      toneMappingExposure: 1,
+      outputColorSpace: SRGBColorSpace,
+    } as WebGLRenderer
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        instance: rendererInstance,
+        render: rawRender,
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        featureEnabled: false,
+        createComposer,
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+    manager.init()
+    manager.applyPreset('cinematic')
+    manager.setEnabled(true)
+    manager.setBloomEnabled(true)
+    manager.render()
+    expect(createComposer).not.toHaveBeenCalled()
+    expect(manager.state).toMatchObject({
+      enabled: false,
+      preset: null,
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason: 'PostProcessingManager is disabled by config.features.postprocessing.enabled.',
+      },
+    })
+    expect(rendererInstance.toneMapping).toBe(NoToneMapping)
+    expect(rendererInstance.toneMappingExposure).toBe(1)
+    expect(rendererInstance.outputColorSpace).toBe(SRGBColorSpace)
+    expect(rawRender).toHaveBeenCalledTimes(1)
+  })
 })

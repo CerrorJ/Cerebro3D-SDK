@@ -1,4 +1,4 @@
-﻿import type { EngineContext } from '../core/EngineContext'
+import type { EngineContext } from '../core/EngineContext'
 import type { CapabilityState } from '../core/facades'
 import type {
   CapabilitySummary,

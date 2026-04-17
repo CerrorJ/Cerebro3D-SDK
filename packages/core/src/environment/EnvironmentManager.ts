@@ -1,4 +1,4 @@
-﻿import {
+import {
   Color,
   EquirectangularReflectionMapping,
   HalfFloatType,
@@ -62,6 +62,29 @@ export class EnvironmentManager {
 
   public init(): void {
     this.disposed = false
+    if (!this.context.configManager.isFeatureEnabled('environment')) {
+      this.pmremGenerator?.dispose()
+      this.pmremGenerator = null
+      this.clearEnvironment()
+      this.clearBackground()
+      const support = this.getSupportState()
+
+      if (support.reason) {
+        this.context.diagnosticsManager.recordEvent({
+          level: 'info',
+          module: 'EnvironmentManager',
+          event: 'environmentFeatureDisabled',
+          message: support.reason,
+          phase: 'init',
+          context: {
+            backend: support.activeBackend,
+            supportMode: support.mode,
+          },
+        })
+      }
+
+      return
+    }
     const webglRenderer = this.resolveWebGLRenderer()
     if (webglRenderer) {
       this.pmremGenerator = this.createPmremGenerator(webglRenderer)
@@ -98,6 +121,10 @@ export class EnvironmentManager {
   }
 
   public setBackgroundColor(color: ColorRepresentation): void {
+    if (!this.context.configManager.isFeatureEnabled('environment')) {
+      return
+    }
+
     const nextColor = new Color(color)
 
     this.backgroundRequestVersion += 1
@@ -114,7 +141,7 @@ export class EnvironmentManager {
   }
 
   public async setBackgroundMapFromURL(url: string): Promise<void> {
-    if (this.disposed) {
+    if (this.disposed || !this.context.configManager.isFeatureEnabled('environment')) {
       return
     }
 
@@ -143,7 +170,7 @@ export class EnvironmentManager {
   }
 
   public async setEnvironmentMapFromURL(url: string): Promise<void> {
-    if (this.disposed) {
+    if (this.disposed || !this.context.configManager.isFeatureEnabled('environment')) {
       return
     }
 
@@ -179,21 +206,37 @@ export class EnvironmentManager {
   }
 
   public setBackgroundIntensity(intensity: number): void {
+    if (!this.context.configManager.isFeatureEnabled('environment')) {
+      return
+    }
+
     this.backgroundIntensity = clampIntensity(intensity)
     this.syncSceneBackgroundTuning()
   }
 
   public setEnvironmentIntensity(intensity: number): void {
+    if (!this.context.configManager.isFeatureEnabled('environment')) {
+      return
+    }
+
     this.environmentIntensity = clampIntensity(intensity)
     this.syncSceneEnvironmentTuning()
   }
 
   public setBackgroundRotationDegrees(rotationDegrees: number): void {
+    if (!this.context.configManager.isFeatureEnabled('environment')) {
+      return
+    }
+
     this.backgroundRotationDegrees = sanitizeDegrees(rotationDegrees)
     this.syncSceneBackgroundTuning()
   }
 
   public setEnvironmentRotationDegrees(rotationDegrees: number): void {
+    if (!this.context.configManager.isFeatureEnabled('environment')) {
+      return
+    }
+
     this.environmentRotationDegrees = sanitizeDegrees(rotationDegrees)
     this.syncSceneEnvironmentTuning()
   }
@@ -339,6 +382,13 @@ export class EnvironmentManager {
 
   private getSupportState(): RenderFeatureSupportState {
     const activeBackend = this.getActiveBackendState()
+    if (!this.context.configManager.isFeatureEnabled('environment')) {
+      return {
+        activeBackend,
+        mode: 'unsupported',
+        reason: 'EnvironmentManager is disabled by config.features.environment.enabled.',
+      }
+    }
     if (activeBackend === 'webgl') {
       return {
         activeBackend,

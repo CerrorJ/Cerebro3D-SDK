@@ -372,4 +372,72 @@ describe('EnvironmentManager', () => {
     })
     expect(scene.environment).toBe(sourceTexture)
   })
+  it('keeps environment capabilities disabled when the feature switch is off', async () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager({
+        features: {
+          environment: {
+            enabled: false,
+          },
+        },
+      }),
+      eventBus,
+      diagnosticsManager
+    )
+    const scene = new Scene()
+    const hdrLoader = {
+      loadAsync: vi.fn(async () => new Texture()),
+    }
+    const createPmremGenerator = vi.fn(() => ({
+      compileEquirectangularShader: () => undefined,
+      fromEquirectangular: () => ({
+        texture: new Texture(),
+        dispose: () => undefined,
+      }) as never,
+      dispose: () => undefined,
+    }))
+    const manager = new EnvironmentManager(
+      context,
+      {
+        sceneGraph: scene,
+      } as never,
+      new AssetCacheManager(),
+      {
+        instance: {} as never,
+      } as never,
+      {
+        hdrLoader,
+        createPmremGenerator,
+      }
+    )
+    manager.init()
+    manager.setBackgroundIntensity(2)
+    manager.setEnvironmentRotationDegrees(90)
+    await manager.setEnvironmentMapFromURL('/env/studio.hdr')
+    expect(createPmremGenerator).not.toHaveBeenCalled()
+    expect(hdrLoader.loadAsync).not.toHaveBeenCalled()
+    expect(manager.state).toMatchObject({
+      backgroundColor: null,
+      environmentMapUrl: null,
+      backgroundIntensity: 1,
+      environmentRotationDegrees: 0,
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason: 'EnvironmentManager is disabled by config.features.environment.enabled.',
+      },
+      pmremSupported: false,
+      usesPmrem: false,
+    })
+    expect(scene.background).toBeNull()
+    expect(scene.environment).toBeNull()
+  })
 })

@@ -1,4 +1,4 @@
-﻿import type { EngineConfig } from './types'
+import type { EngineConfig } from './types'
 
 /**
  * SDK 默认配置。
