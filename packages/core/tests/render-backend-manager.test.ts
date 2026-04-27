@@ -251,6 +251,9 @@ describe('RenderBackendManager', () => {
         resolvedBackend: 'webgpu',
         selectionMode: 'auto-fallback',
         fallbackApplied: true,
+        recoveredInitFailure: false,
+        failedBackend: null,
+        fallbackBackend: 'webgpu',
       },
     })
     expect(fallbackSummary).toMatchObject({
@@ -258,6 +261,15 @@ describe('RenderBackendManager', () => {
       target: 'renderer',
       kind: 'fallback',
       backend: 'webgpu',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        recoveredInitFailure: false,
+        failedBackend: null,
+        fallbackBackend: 'webgpu',
+      },
     })
     expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(1)
     expect(backendSpies.webgl.init).not.toHaveBeenCalled()
@@ -281,6 +293,9 @@ describe('RenderBackendManager', () => {
     const snapshot = context.diagnosticsManager.getSnapshot()
     const fallbackEvent = snapshot.recentEvents.find(
       (event) => event.event === 'rendererFallbackApplied'
+    )
+    const recoveredEvent = snapshot.recentEvents.find(
+      (event) => event.event === 'rendererInitFailureRecovered'
     )
     const fallbackSummary = snapshot.recentDegradations.find(
       (record) => record.target === 'renderer' && record.kind === 'fallback'
@@ -306,13 +321,39 @@ describe('RenderBackendManager', () => {
         selectionMode: 'auto-fallback',
         selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
         fallbackApplied: true,
+        recoveredInitFailure: true,
+        failedBackend: 'webgl',
+        fallbackBackend: 'webgpu',
       },
     })
+    expect(recoveredEvent).toMatchObject({
+      level: 'info',
+      event: 'rendererInitFailureRecovered',
+      context: {
+        requestedBackend: 'auto',
+        failedBackend: 'webgl',
+        fallbackBackend: 'webgpu',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        fallbackApplied: true,
+      },
+    })
+    expect(recoveredEvent?.message).toContain(initFailure.message)
     expect(fallbackSummary).toMatchObject({
       module: 'RenderBackendManager',
       target: 'renderer',
       kind: 'fallback',
       backend: 'webgpu',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        recoveredInitFailure: true,
+        failedBackend: 'webgl',
+        fallbackBackend: 'webgpu',
+      },
     })
     expect(fallbackSummary?.reason).toContain(initFailure.message)
     expect(backendSpies.webgl.init).toHaveBeenCalledTimes(1)
@@ -437,6 +478,70 @@ describe('RenderBackendManager', () => {
     expect(backendSpies.webgl.init).toHaveBeenCalledTimes(1)
     expect(backendSpies.webgl.dispose).toHaveBeenCalledTimes(1)
     expect(backendSpies.webgpu.init).not.toHaveBeenCalled()
+  })
+
+  it('does not synthesize fallback or recovered diagnostics when auto-selected webgpu fails without an alternate backend', async () => {
+    stubBrowserCapabilities({
+      webgl: false,
+      webgl2: false,
+    })
+
+    const initFailure = new Error('webgpu device request failed')
+    const context = createContext({
+      backend: 'auto',
+    })
+    backendSpies.webgpu.init.mockImplementation(async () => {
+      context.diagnosticsManager.recordError({
+        code: RENDER_ERROR_CODES.RENDERER_CREATE_FAILED,
+        level: 'fatal',
+        message: 'Failed to create WebGPU renderer.',
+        module: 'WebGPURenderBackend',
+        phase: 'init',
+        action: 'init',
+        cause: initFailure,
+      })
+      throw initFailure
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await expect(manager.init()).rejects.toBe(initFailure)
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+    const webgpuInitError = snapshot.recentErrors.find(
+      (error) =>
+        error.code === RENDER_ERROR_CODES.RENDERER_CREATE_FAILED &&
+        error.module === 'WebGPURenderBackend' &&
+        error.action === 'init'
+    )
+
+    expect(snapshot.backend).toBe('unknown')
+    expect(snapshot.capabilities.resolvedBackend).toBe('unknown')
+    expect(snapshot.capabilities.fallbackApplied).toBe(false)
+    expect(snapshot.capabilities.fallbackReason).toBeNull()
+    expect(snapshot.recentEvents.find((event) => event.event === 'rendererFallbackApplied')).toBe(
+      undefined
+    )
+    expect(
+      snapshot.recentEvents.find((event) => event.event === 'rendererInitFailureRecovered')
+    ).toBeUndefined()
+    expect(
+      snapshot.recentDegradations.find(
+        (record) => record.target === 'renderer' && record.kind === 'fallback'
+      )
+    ).toBeUndefined()
+    expect(webgpuInitError).toMatchObject({
+      code: RENDER_ERROR_CODES.RENDERER_CREATE_FAILED,
+      module: 'WebGPURenderBackend',
+      action: 'init',
+    })
+    expect(webgpuInitError).not.toHaveProperty('recovered')
+    expect(webgpuInitError).not.toHaveProperty('recoveredBy')
+    expect(webgpuInitError).not.toHaveProperty('recoveryReason')
+    expect(backendSpies.webgl.init).not.toHaveBeenCalled()
+    expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(1)
+    expect(backendSpies.webgpu.dispose).toHaveBeenCalledTimes(1)
   })
 
   it('clears runtime backend features after dispose while preserving probe features', async () => {
@@ -647,7 +752,98 @@ describe('RenderBackendManager', () => {
       backend: 'webgpu',
       reason:
         'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        recoveredInitFailure: false,
+        failedBackend: null,
+        fallbackBackend: 'webgpu',
+      },
     })
+    expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(2)
+    expect(backendSpies.webgpu.dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves repeated recovered init failures across restart cycles while deduplicating identical fallback summaries', async () => {
+    const initFailure = new Error('webgl context creation failed')
+    const context = createContext({
+      backend: 'auto',
+    })
+    backendSpies.webgl.init.mockImplementation(() => {
+      context.diagnosticsManager.recordError({
+        code: RENDER_ERROR_CODES.RENDERER_CREATE_FAILED,
+        level: 'fatal',
+        message: 'Failed to create WebGL renderer.',
+        module: 'WebGLRenderBackend',
+        phase: 'init',
+        action: 'init',
+        cause: initFailure,
+      })
+      throw initFailure
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+    manager.dispose()
+    await manager.init()
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+    const fallbackEvents = snapshot.recentEvents.filter(
+      (event) => event.event === 'rendererFallbackApplied'
+    )
+    const recoveredEvents = snapshot.recentEvents.filter(
+      (event) => event.event === 'rendererInitFailureRecovered'
+    )
+    const fallbackDegradations = snapshot.recentDegradations.filter(
+      (record) => record.target === 'renderer' && record.kind === 'fallback'
+    )
+    const recoveredRendererErrors = snapshot.recentErrors.filter(
+      (error) =>
+        error.code === RENDER_ERROR_CODES.RENDERER_CREATE_FAILED &&
+        error.module === 'WebGLRenderBackend' &&
+        error.action === 'init'
+    )
+
+    expect(snapshot.backend).toBe('webgpu')
+    expect(fallbackEvents).toHaveLength(2)
+    expect(recoveredEvents).toHaveLength(2)
+    expect(fallbackDegradations).toHaveLength(1)
+    expect(fallbackDegradations[0]).toMatchObject({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        recoveredInitFailure: true,
+        failedBackend: 'webgl',
+        fallbackBackend: 'webgpu',
+      },
+    })
+    expect(recoveredRendererErrors).toHaveLength(2)
+    expect(recoveredRendererErrors[0]).toMatchObject({
+      recovered: true,
+      recoveredBy: 'RenderBackendManager',
+      fallbackApplied: true,
+      fallbackTarget: 'webgpu',
+    })
+    expect(recoveredRendererErrors[1]).toMatchObject({
+      recovered: true,
+      recoveredBy: 'RenderBackendManager',
+      fallbackApplied: true,
+      fallbackTarget: 'webgpu',
+    })
+    expect(recoveredRendererErrors[0]?.recoveryReason).toContain(initFailure.message)
+    expect(recoveredRendererErrors[1]?.recoveryReason).toContain(initFailure.message)
+    expect(backendSpies.webgl.init).toHaveBeenCalledTimes(2)
+    expect(backendSpies.webgl.dispose).toHaveBeenCalledTimes(2)
     expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(2)
     expect(backendSpies.webgpu.dispose).toHaveBeenCalledTimes(1)
   })

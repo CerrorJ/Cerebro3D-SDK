@@ -206,6 +206,37 @@ SDK 对外能力分为三层：
 - 事件监听、动画循环、GPU 资源、缓存、DOM 引用都必须可清理
 - `dispose` 应保证幂等
 
+### 7.4 渲染后端生命周期状态机
+
+双后端架构下，渲染后端相关模块必须把运行时状态机视为正式契约，而不是临时实现细节。至少应明确以下状态：
+
+- `probe`
+- `resolved`
+- `disposed`
+- `re-init`
+
+各状态约束如下：
+
+- `probe`
+  - 只允许保留环境探测结果、基础 feature 开关与 backend 候选信息。
+  - 不允许残留上一次 resolved runtime backend 的 feature token 或 managed support 标记。
+- `resolved`
+  - 只在目标 backend 完成真实初始化后进入。
+  - runtime backend feature、manager support、capability summary 与 diagnostics snapshot 必须同步刷新。
+- `disposed`
+  - 必须先清理 managed support，再把 diagnostics / capability snapshot 回落到 probe-only 状态。
+  - 不允许残留旧的 runtime feature、`support:*` 标记或上一次 resolved backend 的摘要。
+- `re-init`
+  - 必须完全基于新一轮 runtime 信息重建 capability / diagnostics。
+  - 不允许复用上一次运行残留的 support token、precision token 或 fallback 摘要。
+
+凡是修改 backend 生命周期相关逻辑的变更，都必须同时验证：
+
+- manager 层状态是否一致
+- kernel 投影是否一致
+- facade 读取结果是否一致
+- diagnostics snapshot 是否不存在时序错位或陈旧状态
+
 ## 8. 错误处理规范
 
 ### 8.1 错误模型
@@ -273,6 +304,26 @@ SDK 应逐步具备以下诊断能力：
 - 所有后端选择必须经过能力探测
 - 所有后端初始化都必须保留失败回退路径
 - WebGPU 专属能力必须显式标注能力边界
+
+### 10.3 后端选择与回退契约
+
+后端选择、回退与恢复语义必须保持一致，禁止在不同层各自发明一套规则。
+
+- 显式 backend 请求必须遵循“失败即失败”原则。
+  - 例如显式请求 `webgl` 或 `webgpu` 时，初始化失败后不得静默切换到另一个 backend。
+- `auto` 模式可以存在两类回退，但都必须是显式可诊断的：
+  - 选择阶段 fallback：能力探测后直接选择备选 backend。
+  - 初始化阶段 secondary fallback：首选 backend 已开始初始化且失败，随后由另一条成功路径真正接住。
+- 如果 `auto` 最终解析到某个 backend，且该 backend 初始化失败后又不存在可用替代 backend，则必须直接暴露原始 init failure。
+  - 不得在 manager、kernel、facade 或 diagnostics 任一层伪造 fallback 成功。
+  - 不得伪造 `rendererFallbackApplied`、`rendererInitFailureRecovered` 或 renderer fallback degradation。
+- 任何 fallback 都必须同步体现在：
+  - backend summary
+  - capability state
+  - diagnostics event / degradation / error
+  - facade 可见快照
+- future fallback 扩展必须保持与现有状态机一致。
+  - 不允许新增一条回退路径，却只更新 manager 内部行为而不更新 kernel、facade、diagnostics 与测试。
 
 ## 11. 插件与扩展规范
 

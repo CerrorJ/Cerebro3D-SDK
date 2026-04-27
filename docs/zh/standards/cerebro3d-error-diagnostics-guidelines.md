@@ -114,6 +114,9 @@ interface CerebroErrorPayload {
   context?: Record<string, unknown>
   fallbackApplied?: boolean
   fallbackTarget?: string
+  recovered?: boolean
+  recoveredBy?: string | null
+  recoveryReason?: string | null
   suggestion?: string
   timestamp: number
 }
@@ -131,6 +134,9 @@ interface CerebroErrorPayload {
 - `context`：补充上下文
 - `fallbackApplied`：是否已执行降级
 - `fallbackTarget`：降级目标
+- `recovered`：原始失败是否后来已被成功恢复接住
+- `recoveredBy`：执行恢复的模块、backend 或恢复路径
+- `recoveryReason`：恢复发生的原因摘要
 - `suggestion`：建议动作
 - `timestamp`：错误生成时间
 
@@ -234,6 +240,67 @@ interface CerebroErrorPayload {
 - HDR 环境关闭并退回默认灯光
 - 高精度效果关闭并保留基础交互
 
+### 10.1 三条诊断通道职责
+
+当一个运行时问题同时涉及失败、回退与恢复时，必须区分不同通道的职责，避免把所有信息堆到同一处。
+
+- `recentEvents`
+  - 负责表达真实生命周期时序，例如初始化失败、fallback 应用、恢复成功是否真的发生过。
+- `recentErrors`
+  - 负责表达“失败曾经发生过”以及“这个失败后来是否已被恢复接住”。
+- `recentDegradations`
+  - 负责表达更稳定的降级摘要，而不是重复记录完整生命周期。
+
+### 10.2 recovered failure 适用边界
+
+`recovered` 不是所有 fallback、所有继续运行、所有 no-op 的同义词，只有满足以下条件时才允许使用：
+
+- 原始失败确实已经发生；
+- 后续存在另一条成功路径；
+- 且这条成功路径真正接住了原始失败影响。
+
+当前 D 阶段正式认可的 recovered 场景是：
+
+- renderer secondary init-failure fallback
+
+若某次 `auto` 解析后的 backend 初始化失败，且最终不存在另一条可用成功路径，则：
+
+- 必须直接保留并暴露原始 init failure
+- 不得把这类失败改写成 recovered
+- 不得伪造 `rendererFallbackApplied`、`rendererInitFailureRecovered` 或 renderer fallback degradation
+
+以下场景不得标记为 recovered：
+
+- listener error isolation
+- cleanup fallback
+- degraded / unsupported 下的 no-op
+- 资源请求被取消、失效或简单重试但未形成独立成功接管路径
+
+### 10.3 fallback 摘要最小上下文字段
+
+所有 backend fallback / degradation 摘要都应尽量保留稳定上下文，至少应考虑以下字段：
+
+- `selectionMode`
+- `selectionReason`
+- `fallbackApplied`
+- `fallbackReason`
+- `recoveredInitFailure`
+- `failedBackend`
+- `fallbackBackend`
+
+若平台侧当前仍以统一 `kind = 'fallback'` 存储，也必须通过稳定上下文字段区分：
+
+- 能力探测回退
+- 初始化失败后已恢复的回退
+
+### 10.4 去噪与去重原则
+
+诊断去噪只能压缩“重复摘要”，不能吞掉真实生命周期事实。
+
+- `recentEvents` 应优先保留真实发生次数与顺序。
+- `recentDegradations` 可以对完全相同签名的连续摘要做去重。
+- 如果 `context` 中的关键字段不同，例如 `selectionReason`、`recoveredInitFailure`、`failedBackend`、`fallbackBackend` 不同，则不得合并为同一条 degradation。
+
 ## 11. 诊断快照规范
 
 SDK 应逐步支持输出统一诊断快照，用于问题排查。建议快照包含以下信息：
@@ -244,6 +311,7 @@ SDK 应逐步支持输出统一诊断快照，用于问题排查。建议快照�
 - 场景摘要
 - 已启用的 feature 列表
 - 插件列表
+- 最近事件列表
 - 最近错误列表
 - 最近降级记录
 - 资源加载摘要

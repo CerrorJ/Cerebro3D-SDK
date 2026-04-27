@@ -20,6 +20,7 @@ interface BackendSelectionResult {
   selectionReason: RenderBackendSelectionReason
   fallbackApplied: boolean
   fallbackReason: string | null
+  recoveredInitFailureBackend: RenderBackendKind | null
 }
 
 /**
@@ -203,6 +204,7 @@ export class RenderBackendManager implements LifecycleParticipant {
         selectionReason: 'explicit-webgl',
         fallbackApplied: false,
         fallbackReason: null,
+        recoveredInitFailureBackend: null,
       }
     }
 
@@ -220,6 +222,7 @@ export class RenderBackendManager implements LifecycleParticipant {
         selectionReason: 'explicit-webgpu',
         fallbackApplied: false,
         fallbackReason: null,
+        recoveredInitFailureBackend: null,
       }
     }
 
@@ -230,6 +233,7 @@ export class RenderBackendManager implements LifecycleParticipant {
         selectionReason: 'auto-prefer-webgl-stable-default',
         fallbackApplied: false,
         fallbackReason: null,
+        recoveredInitFailureBackend: null,
       }
     }
 
@@ -241,6 +245,7 @@ export class RenderBackendManager implements LifecycleParticipant {
         fallbackApplied: true,
         fallbackReason:
           'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+        recoveredInitFailureBackend: null,
       }
     }
 
@@ -288,6 +293,7 @@ export class RenderBackendManager implements LifecycleParticipant {
           'webgpu',
           error
         ),
+        recoveredInitFailureBackend: 'webgl',
       }
     }
 
@@ -302,6 +308,7 @@ export class RenderBackendManager implements LifecycleParticipant {
           'webgl',
           error
         ),
+        recoveredInitFailureBackend: 'webgpu',
       }
     }
 
@@ -338,6 +345,19 @@ export class RenderBackendManager implements LifecycleParticipant {
     selection: BackendSelectionResult,
     resolvedBackend: RenderBackendState
   ): void {
+    const recoveredInitFailure = selection.recoveredInitFailureBackend !== null
+    const fallbackContext = {
+      requestedBackend: this.context.configManager.renderer.backend,
+      resolvedBackend,
+      selectionMode: selection.selectionMode,
+      selectionReason: selection.selectionReason,
+      fallbackApplied: selection.fallbackApplied,
+      fallbackReason: selection.fallbackReason,
+      recoveredInitFailure,
+      failedBackend: selection.recoveredInitFailureBackend,
+      fallbackBackend: resolvedBackend,
+    }
+
     if (selection.selectionMode === 'auto-default') {
       this.context.diagnosticsManager.recordEvent({
         level: 'info',
@@ -363,14 +383,7 @@ export class RenderBackendManager implements LifecycleParticipant {
         event: 'rendererFallbackApplied',
         message: selection.fallbackReason ?? 'Renderer fallback applied.',
         phase: 'init',
-        context: {
-          requestedBackend: this.context.configManager.renderer.backend,
-          resolvedBackend,
-          selectionMode: selection.selectionMode,
-          selectionReason: selection.selectionReason,
-          fallbackApplied: selection.fallbackApplied,
-          fallbackReason: selection.fallbackReason,
-        },
+        context: fallbackContext,
       })
       this.context.diagnosticsManager.recordDegradation({
         module: 'RenderBackendManager',
@@ -379,11 +392,28 @@ export class RenderBackendManager implements LifecycleParticipant {
         backend: resolvedBackend,
         reason: selection.fallbackReason ?? 'Renderer fallback applied.',
         phase: 'init',
+        context: fallbackContext,
+      })
+    }
+
+    if (selection.recoveredInitFailureBackend) {
+      this.context.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'RenderBackendManager',
+        event: 'rendererInitFailureRecovered',
+        message:
+          selection.fallbackReason ??
+          `Renderer initialization failure on "${selection.recoveredInitFailureBackend}" was recovered by fallback.`,
+        phase: 'init',
         context: {
           requestedBackend: this.context.configManager.renderer.backend,
+          failedBackend: selection.recoveredInitFailureBackend,
+          fallbackBackend: resolvedBackend,
           resolvedBackend,
           selectionMode: selection.selectionMode,
           selectionReason: selection.selectionReason,
+          fallbackApplied: selection.fallbackApplied,
+          fallbackReason: selection.fallbackReason,
         },
       })
     }

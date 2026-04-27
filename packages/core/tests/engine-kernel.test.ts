@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EngineKernel } from '../src/core/EngineKernel'
 import { CerebroError } from '../src/diagnostics/CerebroError'
+import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
 import { CORE_ERROR_CODES } from '../src/diagnostics/error-codes'
 import type { LifecycleManager } from '../src/lifecycle/LifecycleManager'
 
@@ -560,6 +561,64 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(container.innerHTML).toBe('')
   })
 
+  it('records cleanup fallback errors without classifying them as recovered runtime failures', async () => {
+    let capturedDiagnosticsManager: DiagnosticsManager | null = null
+    const initCause = new Error('init failed')
+    const cleanupCause = new Error('cleanup failed')
+    const container = { innerHTML: 'booting' } as HTMLElement
+
+    mockCreateEngineModules.mockImplementation((context) => {
+      capturedDiagnosticsManager = context.diagnosticsManager
+      return createMockModules()
+    })
+    mockRegisterEngineLifecycle.mockImplementation(
+      (lifecycleManager: LifecycleManager) => {
+        lifecycleManager.register('failingModule', {
+          register: async () => undefined,
+          init: async () => {
+            throw initCause
+          },
+          dispose: async () => {
+            throw cleanupCause
+          },
+        })
+      }
+    )
+
+    await expect(EngineKernel.create(container)).rejects.toMatchObject({
+      payload: {
+        code: 'C3D-LIFECYCLE-001',
+        level: 'fatal',
+        module: 'LifecycleManager',
+        phase: 'init',
+        action: 'failingModule.init',
+        cause: initCause,
+      },
+    })
+
+    expect(capturedDiagnosticsManager).not.toBeNull()
+
+    const snapshot = capturedDiagnosticsManager!.getSnapshot()
+    const cleanupError = snapshot.recentErrors.find(
+      (error: { code: string }) => error.code === CORE_ERROR_CODES.ENGINE_CLEANUP_FAILED
+    )
+
+    expect(cleanupError).toMatchObject({
+      code: CORE_ERROR_CODES.ENGINE_CLEANUP_FAILED,
+      level: 'error',
+      module: 'EngineKernel',
+      phase: 'dispose',
+      action: 'safeCleanupAfterInitializationFailure',
+      fallbackApplied: true,
+      fallbackTarget: 'eventBus.clear/container.innerHTML',
+    })
+    expect(cleanupError?.cause).toBeInstanceOf(Error)
+    expect(cleanupError).not.toHaveProperty('recovered')
+    expect(cleanupError).not.toHaveProperty('recoveredBy')
+    expect(cleanupError).not.toHaveProperty('recoveryReason')
+    expect(container.innerHTML).toBe('')
+  })
+
   it('records repeated dispose as a warning while keeping diagnostics readable', async () => {
     const container = { innerHTML: 'active' } as HTMLElement
     const kernel = await EngineKernel.create(container)
@@ -992,6 +1051,32 @@ describe('EngineKernel high-risk boundaries', () => {
         'backend:webgpu',
       ])
     )
+    expect(capabilityState.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+      ])
+    )
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(true)
+    expect(kernel.hasFeature('shadow')).toBe(true)
+    expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:native')).toBe(true)
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'environment',
+      modules.environmentManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'postprocessing',
+      modules.postProcessingManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'shadow',
+      modules.shadowManager.state.support
+    )
   })
 
   it('refreshes managed support tokens after runtime support transitions before reading diagnostics', async () => {
@@ -1099,6 +1184,379 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(kernel.hasFeature('support:environment:native')).toBe(true)
     expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
     expect(kernel.hasFeature('support:shadow:native')).toBe(true)
+  })
+
+  it('preserves recovered fallback diagnostics while managed support tokens refresh after init-failure fallback', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        webgl: true,
+        webgpu: true,
+        webgl2: true,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager is waiting for the fallback renderer to settle before PMREM-dependent environment features can be finalized.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'PostProcessingManager is waiting for the fallback renderer to settle before backend-specific post-processing support can be finalized.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'ShadowManager is waiting for the fallback renderer to settle before shadow support can be finalized.',
+    }
+    mockCreateEngineModules.mockImplementation((context) => {
+      context.diagnosticsManager.recordDegradation({
+        module: 'RenderBackendManager',
+        target: 'renderer',
+        kind: 'fallback',
+        backend: 'webgpu',
+        reason:
+          'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+        phase: 'init',
+        context: {
+          requestedBackend: 'auto',
+          resolvedBackend: 'webgpu',
+          selectionMode: 'auto-fallback',
+          selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+          recoveredInitFailure: true,
+          failedBackend: 'webgl',
+          fallbackBackend: 'webgpu',
+        },
+      })
+      context.diagnosticsManager.recordEvent({
+        level: 'warn',
+        module: 'RenderBackendManager',
+        event: 'rendererFallbackApplied',
+        message:
+          'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+        phase: 'init',
+        context: {
+          requestedBackend: 'auto',
+          resolvedBackend: 'webgpu',
+          selectionMode: 'auto-fallback',
+          selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+          fallbackApplied: true,
+          recoveredInitFailure: true,
+          failedBackend: 'webgl',
+          fallbackBackend: 'webgpu',
+        },
+      })
+      context.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'RenderBackendManager',
+        event: 'rendererInitFailureRecovered',
+        message:
+          'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+        phase: 'init',
+        context: {
+          requestedBackend: 'auto',
+          failedBackend: 'webgl',
+          fallbackBackend: 'webgpu',
+          resolvedBackend: 'webgpu',
+          selectionMode: 'auto-fallback',
+          selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+          fallbackApplied: true,
+        },
+      })
+      context.diagnosticsManager.recordError({
+        code: 'C3D-RENDER-001',
+        level: 'fatal',
+        module: 'WebGLRenderBackend',
+        message: 'Failed to create WebGL renderer.',
+        phase: 'init',
+        action: 'init',
+        recovered: true,
+        recoveredBy: 'RenderBackendManager',
+        recoveryReason:
+          'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+        fallbackApplied: true,
+        fallbackTarget: 'webgpu',
+      })
+
+      return modules
+    })
+
+    const kernel = await EngineKernel.create(container)
+    const initialSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(initialSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ])
+    )
+    expect(initialSnapshot.recentDegradations[0]).toMatchObject({
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        recoveredInitFailure: true,
+        failedBackend: 'webgl',
+        fallbackBackend: 'webgpu',
+      },
+    })
+    expect(
+      initialSnapshot.recentEvents.some((event) => event.event === 'rendererInitFailureRecovered')
+    ).toBe(true)
+    expect(initialSnapshot.recentErrors[0]).toMatchObject({
+      module: 'WebGLRenderBackend',
+      action: 'init',
+      recovered: true,
+      fallbackApplied: true,
+      fallbackTarget: 'webgpu',
+    })
+
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+
+    const refreshedCapabilityState = kernel.getCapabilityState()
+    const refreshedSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(refreshedCapabilityState.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+      ])
+    )
+    expect(refreshedCapabilityState.features).not.toContain('support:postprocessing:unsupported')
+    expect(refreshedCapabilityState.features).not.toContain('support:shadow:unsupported')
+    expect(refreshedSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+      ])
+    )
+    expect(refreshedSnapshot.features).not.toContain('support:postprocessing:unsupported')
+    expect(refreshedSnapshot.features).not.toContain('support:shadow:unsupported')
+    expect(refreshedSnapshot.recentDegradations[0]).toMatchObject({
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        recoveredInitFailure: true,
+        failedBackend: 'webgl',
+        fallbackBackend: 'webgpu',
+      },
+    })
+    expect(
+      refreshedSnapshot.recentEvents.some(
+        (event) => event.event === 'rendererInitFailureRecovered'
+      )
+    ).toBe(true)
+    expect(refreshedSnapshot.recentErrors[0]).toMatchObject({
+      module: 'WebGLRenderBackend',
+      action: 'init',
+      recovered: true,
+      recoveredBy: 'RenderBackendManager',
+      fallbackApplied: true,
+      fallbackTarget: 'webgpu',
+    })
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(true)
+    expect(kernel.hasFeature('shadow')).toBe(true)
+    expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:native')).toBe(true)
+  })
+
+  it('does not synthesize fallback or recovered diagnostics while unresolved support is synced after an unrecovered init failure', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const initFailure = new Error('webgpu device request failed')
+
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'unknown',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'unknown',
+        selectionMode: null,
+        selectionReason: null,
+        webgl: false,
+        webgpu: true,
+        webgl2: false,
+        antialias: null,
+        precision: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager is running without a resolved WebGPU backend, so PMREM preprocessing is unavailable and environment textures stay on the direct texture path.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'ShadowManager is running before a renderer backend is fully resolved, so shadow controls stay disabled.',
+    }
+    mockCreateEngineModules.mockImplementation((context) => {
+      context.diagnosticsManager.recordError({
+        code: 'C3D-RENDER-001',
+        level: 'fatal',
+        module: 'WebGPURenderBackend',
+        message: 'Failed to create WebGPU renderer.',
+        phase: 'init',
+        action: 'init',
+        cause: initFailure,
+      })
+
+      return modules
+    })
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+    })
+
+    const capabilityState = kernel.getCapabilityState()
+    const snapshot = kernel.getDiagnosticsSnapshot()
+    const webgpuInitError = snapshot.recentErrors.find(
+      (error) => error.module === 'WebGPURenderBackend' && error.action === 'init'
+    )
+
+    expect(capabilityState).toMatchObject({
+      backend: 'unknown',
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'unknown',
+        selectionMode: null,
+        selectionReason: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+      features: expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ]),
+    })
+    expect(snapshot).toMatchObject({
+      backend: 'unknown',
+      capabilities: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'unknown',
+        selectionMode: null,
+        selectionReason: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+      features: expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ]),
+    })
+    expect(
+      snapshot.recentDegradations.find(
+        (record) => record.target === 'renderer' && record.kind === 'fallback'
+      )
+    ).toBeUndefined()
+    expect(snapshot.recentEvents.find((event) => event.event === 'rendererFallbackApplied')).toBe(
+      undefined
+    )
+    expect(
+      snapshot.recentEvents.find((event) => event.event === 'rendererInitFailureRecovered')
+    ).toBeUndefined()
+    expect(webgpuInitError).toMatchObject({
+      code: 'C3D-RENDER-001',
+      level: 'fatal',
+      module: 'WebGPURenderBackend',
+      action: 'init',
+      cause: initFailure,
+    })
+    expect(webgpuInitError).not.toHaveProperty('recovered')
+    expect(webgpuInitError).not.toHaveProperty('recoveredBy')
+    expect(webgpuInitError).not.toHaveProperty('recoveryReason')
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(false)
+    expect(kernel.hasFeature('shadow')).toBe(false)
+    expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:unsupported')).toBe(true)
   })
 
   it('keeps disabled feature gates aligned with runtime support and diagnostics under the webgpu matrix', async () => {

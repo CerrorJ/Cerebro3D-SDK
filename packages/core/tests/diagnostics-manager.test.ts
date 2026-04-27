@@ -324,6 +324,69 @@ describe('DiagnosticsManager', () => {
     ])
   })
 
+  it('keeps fallback degradations separate when recovered-init-failure context differs', () => {
+    const manager = createDiagnosticsManager()
+
+    manager.recordDegradation({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      reason: 'Renderer fallback applied.',
+      phase: 'init',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        recoveredInitFailure: false,
+        failedBackend: null,
+        fallbackBackend: 'webgpu',
+      },
+    })
+    manager.recordDegradation({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      reason: 'Renderer fallback applied.',
+      phase: 'init',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        recoveredInitFailure: true,
+        failedBackend: 'webgl',
+        fallbackBackend: 'webgpu',
+      },
+    })
+
+    const snapshot = manager.getSnapshot()
+
+    expect(snapshot.recentDegradations).toHaveLength(2)
+    expect(snapshot.recentDegradations[0]).toMatchObject({
+      kind: 'fallback',
+      backend: 'webgpu',
+      context: {
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        recoveredInitFailure: false,
+        failedBackend: null,
+        fallbackBackend: 'webgpu',
+      },
+    })
+    expect(snapshot.recentDegradations[1]).toMatchObject({
+      kind: 'fallback',
+      backend: 'webgpu',
+      context: {
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        recoveredInitFailure: true,
+        failedBackend: 'webgl',
+        fallbackBackend: 'webgpu',
+      },
+    })
+  })
+
   it('marks the most recent matching error as recovered when fallback succeeds later', () => {
     const manager = createDiagnosticsManager()
 
@@ -377,5 +440,58 @@ describe('DiagnosticsManager', () => {
     expect(textureError).not.toHaveProperty('recovered')
     expect(textureError).not.toHaveProperty('recoveredBy')
     expect(textureError).not.toHaveProperty('recoveryReason')
+  })
+
+  it('marks only the most recent matching error as recovered when multiple init failures exist', () => {
+    const manager = createDiagnosticsManager()
+
+    manager.recordError({
+      code: 'C3D-RENDER-001',
+      level: 'fatal',
+      module: 'WebGLRenderBackend',
+      message: 'First WebGL init failure.',
+      phase: 'init',
+      action: 'init',
+    })
+    manager.recordError({
+      code: 'C3D-RENDER-001',
+      level: 'fatal',
+      module: 'WebGLRenderBackend',
+      message: 'Second WebGL init failure.',
+      phase: 'init',
+      action: 'init',
+    })
+
+    manager.markMostRecentErrorRecovered({
+      code: 'C3D-RENDER-001',
+      module: 'WebGLRenderBackend',
+      action: 'init',
+      recoveredBy: 'RenderBackendManager',
+      recoveryReason:
+        'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: second init failed',
+      fallbackApplied: true,
+      fallbackTarget: 'webgpu',
+    })
+
+    const snapshot = manager.getSnapshot()
+
+    expect(snapshot.recentErrors).toHaveLength(2)
+    expect(snapshot.recentErrors[0]).toMatchObject({
+      code: 'C3D-RENDER-001',
+      module: 'WebGLRenderBackend',
+      message: 'First WebGL init failure.',
+    })
+    expect(snapshot.recentErrors[0]).not.toHaveProperty('recovered')
+    expect(snapshot.recentErrors[1]).toMatchObject({
+      code: 'C3D-RENDER-001',
+      module: 'WebGLRenderBackend',
+      message: 'Second WebGL init failure.',
+      recovered: true,
+      recoveredBy: 'RenderBackendManager',
+      fallbackApplied: true,
+      fallbackTarget: 'webgpu',
+    })
+    expect(snapshot.recentErrors[1]?.recoveryReason).toContain('WEBGL')
+    expect(snapshot.recentErrors[1]?.recoveryReason).toContain('WEBGPU')
   })
 })

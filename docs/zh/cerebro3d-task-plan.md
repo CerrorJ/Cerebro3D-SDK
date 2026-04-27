@@ -1115,6 +1115,7 @@
 当前代码已继续完成以下 D 阶段配套收口：
 
 - 已补 `DiagnosticsManager.markMostRecentErrorRecovered(...)`，用于在 secondary fallback 成功后，把最近匹配的一条 backend init failure 错误标记为 recovered。
+- 已补 `rendererInitFailureRecovered` 事件，用于在 secondary fallback 成功后显式记录“初始化失败已被回退恢复”的时序信号。
 - `CerebroErrorPayload` 当前已增加：
   - `recovered`
   - `recoveredBy`
@@ -1128,18 +1129,66 @@
 - `recentErrors`
   - 负责表达“失败是否发生过”以及“是否后来被恢复接住”。
 - `recentEvents`
-  - 负责表达生命周期事件时序，例如 fallback 是否真的发生。
+  - 负责表达生命周期事件时序，例如 `rendererFallbackApplied` 与 `rendererInitFailureRecovered` 是否真的发生。
 - `recentDegradations`
   - 负责表达更稳定的 fallback / degradation 摘要。
 
 当前验证结论：
 
 - `tests/diagnostics-manager.test.ts` 已补 recovered error 标记验证
+- `tests/render-backend-manager.test.ts` 已补 recovered event 验证
+- `tests/engine-kernel.test.ts` 已补 secondary init-failure fallback 下 managed support token 对齐验证
+- `tests/cerebro-engine.test.ts` 已补 facade diagnostics 对 recovered event 的可见性验证
+- `tests/engine-kernel.test.ts` 已补 “recovered fallback diagnostics + managed support 刷新” 联动验证，确认 support token 后续刷新不会覆盖 recovered event / recovered error。
+- `tests/cerebro-engine.test.ts` 已补 facade 动态读取路径上的 “recovered fallback diagnostics + managed support 刷新” 联动验证，确认上层门面 getter 不会引入 recovered diagnostics 语义漂移。
+- `tests/event-bus.test.ts` 与 `tests/engine-kernel.test.ts` 已补 recovered 语义边界验证，明确 listener error isolation 与 cleanup fallback 不属于 recovered failure。
+- `RenderBackendManager` 当前已把 renderer fallback 的稳定摘要上下文补齐为：
+  - `recoveredInitFailure`
+  - `failedBackend`
+  - `fallbackBackend`
+  从而在不新增 degradation kind 的前提下，让 `recentDegradations` 能稳定区分“探测回退”和“初始化失败已恢复回退”。
+- `tests/diagnostics-manager.test.ts` 已补签名级验证，确认当前 `fallback + context` 已足以把“探测回退”和“已恢复回退”保留成两条独立 degradation 摘要。
+- 基于当前实现与测试覆盖，D 阶段现阶段结论是：暂不新增 recovered degradation kind，先维持 `fallback + context` 方案。
+- 已补 recovered restart 回归验证：
+  - `tests/render-backend-manager.test.ts` 现已覆盖重复发生 init-failure recovered fallback 的 restart 周期；
+  - 当前已明确保证 `recentEvents / recentDegradations / recentErrors` 三条诊断通道在该场景下的职责边界仍然稳定。
+- `tests/diagnostics-manager.test.ts` 现已补“多条匹配错误时只标记最近一条 recovered”验证，进一步固定 `markMostRecentErrorRecovered(...)` 的最近匹配语义。
+- 已补 future-fallback 负向边界验证：
+  - `tests/render-backend-manager.test.ts` 现已覆盖 `auto` 解析到 `webgpu` 且 `webgpu.init()` 失败、同时不存在可用替代 backend 的场景；
+  - 当前已明确保证这类失败不会被错误投影成 fallback / recovered diagnostics。
+- 已继续把上述负向边界扩到 manager 之上的读取层：
+  - `tests/engine-kernel.test.ts` 现已覆盖 unrecovered init failure 与 unresolved support sync 同时出现时的负向边界；
+  - `tests/cerebro-engine.test.ts` 现已覆盖 facade 读取同一场景时不得伪造 fallback / recovered diagnostics；
+  - 当前已明确保证：即使后续继续同步 `support:*` token，也必须继续直接暴露原始 `WebGPU` init failure。
+- 已把当前稳定下来的 D 阶段约束正式沉淀到标准文档：
+  - `docs/zh/standards/cerebro3d-sdk-development-guidelines.md`
+  - `docs/zh/standards/cerebro3d-error-diagnostics-guidelines.md`
+  - `docs/zh/standards/README.md`
+- 当前正式规范已明确覆盖：
+  - backend lifecycle state machine（`probe / resolved / disposed / re-init`）
+  - explicit backend 与 `auto` fallback 契约
+  - `recentEvents / recentErrors / recentDegradations` 职责边界
+  - recovered failure 的适用范围与 fallback 摘要最小上下文字段
 - `pnpm --filter @cerebro3d/core run typecheck` 通过
 - `pnpm --filter @cerebro3d/core test` 通过
-- 当前 `packages/core` 测试结果为 `21` 个测试文件、`147` 个测试全部通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`156` 个测试全部通过
 
-当前 D 阶段仍未完成的差距收敛为：
+本轮横向排查结论：
 
-- recovered init failure 的 facade 级 diagnostics 契约验证仍可继续补齐
-- 是否需要增加更显式的 recovered event 仍可继续收口，以便平台侧更容易区分“失败未恢复”和“失败已恢复”
+- 已继续排查 `ModelLoaderManager`、`TextureManager`、`EnvironmentManager`、`PostProcessingManager`、`ShadowManager`、`RenderLoopManager`、`AssetCacheManager` 等运行期模块的错误路径。
+- 结合已补过边界验证的 `EventBus` listener error isolation 与 `EngineKernel` cleanup fallback，当前尚未发现第二类“原始失败后来被另一条成功路径真正接住”的 runtime recovery 场景。
+- 因而当前 recovered diagnostics 契约已可以进一步收敛为：
+  - 仅适用于 renderer secondary init-failure fallback；
+  - 仅在“原始失败发生过”且“后来被另一条成功路径真正接住”同时成立时才复用。
+- 其他模块当前仍主要属于：
+  - failure-only
+  - degradation / unsupported
+  - isolation
+  - cleanup fallback
+
+当前 D 阶段结论可进一步收敛为：
+
+- D 阶段主线能力、关键正向路径、关键负向边界与正式规范当前都已基本到位，可视为主线完成
+- 如后续继续停留在 D 线，重点已从“补主功能”转为“维护既有契约、避免 backend lifecycle / fallback / recovered 语义回归”
+- 如果后续新增新的 runtime recovery 主线，需要按当前 recovered 定义判断是否沿用同样的 diagnostics 契约
+- 如果后续平台侧出现必须按 degradation kind 单独分桶 recovered fallback 的需求，再回头评估是否需要把当前 `fallback + context` 升级成单独 kind

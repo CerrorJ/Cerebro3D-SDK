@@ -23,6 +23,7 @@
 - API 设计边界
 - feature / plugin / escape hatch 的定位
 - 生命周期、配置、兼容性和评审要求
+- 双后端 lifecycle state machine 与 fallback 契约
 
 ### 2. 编码规范
 
@@ -55,6 +56,9 @@
 - 标准错误对象
 - 日志字段
 - 诊断事件、降级记录和诊断快照
+- `recentEvents / recentErrors / recentDegradations` 的职责边界
+- recovered failure 的适用范围与摘要字段约束
+- unrecovered init failure 不得被伪造为 fallback / recovered diagnostics
 
 ## 推荐阅读顺序
 

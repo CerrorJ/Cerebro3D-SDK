@@ -58,6 +58,11 @@ describe('EventBus diagnostics', () => {
         args: [800, 600],
       },
     })
+    expect(lastError).not.toHaveProperty('recovered')
+    expect(lastError).not.toHaveProperty('recoveredBy')
+    expect(lastError).not.toHaveProperty('recoveryReason')
+    expect(lastError).not.toHaveProperty('fallbackApplied')
+    expect(lastError).not.toHaveProperty('fallbackTarget')
   })
 
   it('supports off and clear so removed listeners stop receiving events', () => {
