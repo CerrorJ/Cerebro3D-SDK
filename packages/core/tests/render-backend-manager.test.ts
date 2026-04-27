@@ -263,6 +263,63 @@ describe('RenderBackendManager', () => {
     expect(backendSpies.webgl.init).not.toHaveBeenCalled()
   })
 
+  it('falls back to webgpu when auto-selected webgl fails during initialization', async () => {
+    const initFailure = new Error('webgl context creation failed')
+    backendSpies.webgl.init.mockImplementation(() => {
+      throw initFailure
+    })
+
+    const context = createContext({
+      backend: 'auto',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+    const fallbackEvent = snapshot.recentEvents.find(
+      (event) => event.event === 'rendererFallbackApplied'
+    )
+    const fallbackSummary = snapshot.recentDegradations.find(
+      (record) => record.target === 'renderer' && record.kind === 'fallback'
+    )
+
+    expect(snapshot.backend).toBe('webgpu')
+    expect(snapshot.features).toContain('backend:webgpu')
+    expect(snapshot.capabilities).toMatchObject({
+      resolvedBackend: 'webgpu',
+      selectionMode: 'auto-fallback',
+      selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+      fallbackApplied: true,
+    })
+    expect(snapshot.capabilities.fallbackReason).toContain('WEBGL')
+    expect(snapshot.capabilities.fallbackReason).toContain('WEBGPU')
+    expect(snapshot.capabilities.fallbackReason).toContain(initFailure.message)
+    expect(fallbackEvent).toMatchObject({
+      level: 'warn',
+      event: 'rendererFallbackApplied',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        fallbackApplied: true,
+      },
+    })
+    expect(fallbackSummary).toMatchObject({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+    })
+    expect(fallbackSummary?.reason).toContain(initFailure.message)
+    expect(backendSpies.webgl.init).toHaveBeenCalledTimes(1)
+    expect(backendSpies.webgl.dispose).toHaveBeenCalledTimes(1)
+    expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(1)
+  })
+
   it('surfaces configured feature-gate markers alongside backend capability features', async () => {
     const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
       enabled: true,
@@ -349,6 +406,39 @@ describe('RenderBackendManager', () => {
     expect(backendSpies.webgpu.init).not.toHaveBeenCalled()
   })
 
+  it('does not auto-fallback when an explicitly requested webgl backend fails during initialization', async () => {
+    const initFailure = new Error('webgl renderer boot failed')
+    backendSpies.webgl.init.mockImplementation(() => {
+      throw initFailure
+    })
+
+    const context = createContext({
+      backend: 'webgl',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await expect(manager.init()).rejects.toBe(initFailure)
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+
+    expect(snapshot.backend).toBe('unknown')
+    expect(snapshot.capabilities.resolvedBackend).toBe('unknown')
+    expect(snapshot.capabilities.fallbackApplied).toBe(false)
+    expect(snapshot.recentEvents.find((event) => event.event === 'rendererFallbackApplied')).toBe(
+      undefined
+    )
+    expect(
+      snapshot.recentDegradations.find(
+        (record) => record.target === 'renderer' && record.kind === 'fallback'
+      )
+    ).toBeUndefined()
+    expect(backendSpies.webgl.init).toHaveBeenCalledTimes(1)
+    expect(backendSpies.webgl.dispose).toHaveBeenCalledTimes(1)
+    expect(backendSpies.webgpu.init).not.toHaveBeenCalled()
+  })
+
   it('clears runtime backend features after dispose while preserving probe features', async () => {
     const context = createContext({
       backend: 'auto',
@@ -374,5 +464,191 @@ describe('RenderBackendManager', () => {
     expect(snapshot.capabilities.selectionReason).toBeNull()
     expect(capabilityManager.state.features).toEqual(snapshot.features)
     expect(backendSpies.webgl.dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears managed runtime support markers when the resolved renderer backend is disposed', async () => {
+    const context = createContext({
+      backend: 'auto',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+    capabilityManager.setManagedFeatureSupport('environment', {
+      activeBackend: 'webgl',
+      mode: 'native',
+      reason: null,
+    })
+    capabilityManager.setManagedFeatureSupport('postprocessing', {
+      activeBackend: 'webgl',
+      mode: 'native',
+      reason: null,
+    })
+    capabilityManager.setManagedFeatureSupport('shadow', {
+      activeBackend: 'webgl',
+      mode: 'unsupported',
+      reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+    })
+    context.diagnosticsManager.setRendererState(
+      capabilityManager.toCurrentRendererDiagnosticsState(true)
+    )
+
+    const runningSnapshot = context.diagnosticsManager.getSnapshot()
+    expect(runningSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:native',
+        'support:postprocessing:native',
+        'support:shadow:unsupported',
+        'backend:webgl',
+      ])
+    )
+
+    manager.dispose()
+
+    const disposedSnapshot = context.diagnosticsManager.getSnapshot()
+
+    expect(disposedSnapshot.backend).toBe('unknown')
+    expect(disposedSnapshot.features).toContain('webgl-available')
+    expect(disposedSnapshot.features).toContain('webgpu-available')
+    expect(disposedSnapshot.features).toContain('requested-backend:auto')
+    expect(disposedSnapshot.features).not.toContain('backend:webgl')
+    expect(disposedSnapshot.features).not.toContain('support:environment:native')
+    expect(disposedSnapshot.features).not.toContain('support:postprocessing:native')
+    expect(disposedSnapshot.features).not.toContain('support:shadow:unsupported')
+    expect(capabilityManager.state.features).toEqual(disposedSnapshot.features)
+  })
+
+  it('reinitializes after dispose with fresh runtime features and managed support markers', async () => {
+    const context = createContext({
+      backend: 'auto',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+    capabilityManager.setManagedFeatureSupport('environment', {
+      activeBackend: 'webgl',
+      mode: 'native',
+      reason: null,
+    })
+    capabilityManager.setManagedFeatureSupport('postprocessing', {
+      activeBackend: 'webgl',
+      mode: 'native',
+      reason: null,
+    })
+    capabilityManager.setManagedFeatureSupport('shadow', {
+      activeBackend: 'webgl',
+      mode: 'unsupported',
+      reason: 'ShadowManager is disabled by config.features.shadow.enabled.',
+    })
+    context.diagnosticsManager.setRendererState(
+      capabilityManager.toCurrentRendererDiagnosticsState(true)
+    )
+
+    manager.dispose()
+
+    backendSpies.webgl.getRuntimeInfo.mockReturnValue({
+      backend: 'webgl',
+      features: ['backend:webgl', 'precision:mediump'],
+      capabilities: {
+        webgl2: true,
+        antialias: true,
+        precision: 'mediump',
+      },
+    })
+
+    await manager.init()
+    capabilityManager.setManagedFeatureSupport('environment', {
+      activeBackend: 'webgl',
+      mode: 'native',
+      reason: null,
+    })
+    capabilityManager.setManagedFeatureSupport('postprocessing', {
+      activeBackend: 'webgl',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager re-entered with a runtime-limited configuration during restart validation.',
+    })
+    capabilityManager.setManagedFeatureSupport('shadow', {
+      activeBackend: 'webgl',
+      mode: 'native',
+      reason: null,
+    })
+    context.diagnosticsManager.setRendererState(
+      capabilityManager.toCurrentRendererDiagnosticsState(true)
+    )
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+    const initializedEvents = snapshot.recentEvents.filter(
+      (event) => event.event === 'rendererInitialized'
+    )
+    const disposedEvents = snapshot.recentEvents.filter(
+      (event) => event.event === 'rendererDisposed'
+    )
+
+    expect(snapshot.backend).toBe('webgl')
+    expect(snapshot.features).toContain('backend:webgl')
+    expect(snapshot.features).toContain('precision:mediump')
+    expect(snapshot.features).not.toContain('precision:highp')
+    expect(snapshot.features).toContain('support:environment:native')
+    expect(snapshot.features).toContain('support:postprocessing:degraded')
+    expect(snapshot.features).toContain('support:shadow:native')
+    expect(snapshot.features).not.toContain('support:postprocessing:native')
+    expect(snapshot.features).not.toContain('support:shadow:unsupported')
+    expect(snapshot.capabilities).toMatchObject({
+      resolvedBackend: 'webgl',
+      selectionMode: 'auto-default',
+      selectionReason: 'auto-prefer-webgl-stable-default',
+      fallbackApplied: false,
+      fallbackReason: null,
+      precision: 'mediump',
+    })
+    expect(initializedEvents).toHaveLength(2)
+    expect(disposedEvents).toHaveLength(1)
+    expect(backendSpies.webgl.init).toHaveBeenCalledTimes(2)
+    expect(backendSpies.webgl.dispose).toHaveBeenCalledTimes(1)
+    expect(capabilityManager.state.features).toEqual(snapshot.features)
+  })
+
+  it('deduplicates identical fallback degradations across restart cycles while keeping lifecycle events', async () => {
+    stubBrowserCapabilities({
+      webgl: false,
+      webgl2: false,
+    })
+
+    const context = createContext({
+      backend: 'auto',
+    })
+    const capabilityManager = new CapabilityManager(context)
+    capabilityManager.init()
+    const manager = new RenderBackendManager(context, capabilityManager)
+
+    await manager.init()
+    manager.dispose()
+    await manager.init()
+
+    const snapshot = context.diagnosticsManager.getSnapshot()
+    const fallbackEvents = snapshot.recentEvents.filter(
+      (event) => event.event === 'rendererFallbackApplied'
+    )
+    const fallbackDegradations = snapshot.recentDegradations.filter(
+      (record) => record.target === 'renderer' && record.kind === 'fallback'
+    )
+
+    expect(snapshot.backend).toBe('webgpu')
+    expect(fallbackEvents).toHaveLength(2)
+    expect(fallbackDegradations).toHaveLength(1)
+    expect(fallbackDegradations[0]).toMatchObject({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      reason:
+        'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+    })
+    expect(backendSpies.webgpu.init).toHaveBeenCalledTimes(2)
+    expect(backendSpies.webgpu.dispose).toHaveBeenCalledTimes(1)
   })
 })

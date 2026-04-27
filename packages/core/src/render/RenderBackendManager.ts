@@ -40,13 +40,9 @@ export class RenderBackendManager implements LifecycleParticipant {
       return
     }
 
-    const selection = this.selectBackend()
-    const backend = this.createBackend(selection.backend)
+    const selection = await this.resolveBackendSelection()
+    const runtimeInfo = this.getActiveBackend().getRuntimeInfo()
 
-    await backend.init()
-    this.activeBackend = backend
-
-    const runtimeInfo = backend.getRuntimeInfo()
     this.capabilityManager.resolveBackend({
       backend: runtimeInfo.backend,
       features: runtimeInfo.features,
@@ -86,6 +82,44 @@ export class RenderBackendManager implements LifecycleParticipant {
     })
   }
 
+  private async resolveBackendSelection(): Promise<BackendSelectionResult> {
+    const primarySelection = this.selectBackend()
+
+    try {
+      await this.activateBackend(primarySelection.backend)
+      return primarySelection
+    } catch (error) {
+      const fallbackSelection = this.buildInitFailureFallbackSelection(
+        primarySelection,
+        error
+      )
+
+      if (!fallbackSelection) {
+        throw error
+      }
+
+      await this.activateBackend(fallbackSelection.backend)
+      this.markRecoveredBackendInitializationFailure(
+        primarySelection.backend,
+        fallbackSelection.backend,
+        fallbackSelection.fallbackReason
+      )
+      return fallbackSelection
+    }
+  }
+
+  private async activateBackend(kind: RenderBackendKind): Promise<void> {
+    const backend = this.createBackend(kind)
+
+    try {
+      await backend.init()
+      this.activeBackend = backend
+    } catch (error) {
+      this.safeDisposeBackend(backend)
+      throw error
+    }
+  }
+
   public dispose(): void {
     if (!this.activeBackend) {
       return
@@ -95,6 +129,7 @@ export class RenderBackendManager implements LifecycleParticipant {
 
     this.activeBackend.dispose()
     this.activeBackend = null
+    this.capabilityManager.clearManagedFeatureSupportStates()
     this.capabilityManager.resolveBackend({
       backend: 'unknown',
       features: [],
@@ -228,6 +263,77 @@ export class RenderBackendManager implements LifecycleParticipant {
     }
   }
 
+  private buildInitFailureFallbackSelection(
+    selection: BackendSelectionResult,
+    error: unknown
+  ): BackendSelectionResult | null {
+    if (this.context.configManager.renderer.backend !== 'auto') {
+      return null
+    }
+
+    const fallbackBackend = this.getAlternateSupportedBackend(selection.backend)
+
+    if (!fallbackBackend) {
+      return null
+    }
+
+    if (selection.backend === 'webgl' && fallbackBackend === 'webgpu') {
+      return {
+        backend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        fallbackApplied: true,
+        fallbackReason: this.buildBackendInitFailureFallbackReason(
+          'webgl',
+          'webgpu',
+          error
+        ),
+      }
+    }
+
+    if (selection.backend === 'webgpu' && fallbackBackend === 'webgl') {
+      return {
+        backend: 'webgl',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgl-when-webgpu-init-failed',
+        fallbackApplied: true,
+        fallbackReason: this.buildBackendInitFailureFallbackReason(
+          'webgpu',
+          'webgl',
+          error
+        ),
+      }
+    }
+
+    return null
+  }
+
+  private getAlternateSupportedBackend(
+    backend: RenderBackendKind
+  ): RenderBackendKind | null {
+    const alternateBackend = backend === 'webgl' ? 'webgpu' : 'webgl'
+
+    return this.capabilityManager.supportsBackend(alternateBackend)
+      ? alternateBackend
+      : null
+  }
+
+  private markRecoveredBackendInitializationFailure(
+    failedBackend: RenderBackendKind,
+    fallbackBackend: RenderBackendKind,
+    recoveryReason: string | null
+  ): void {
+    this.context.diagnosticsManager.markMostRecentErrorRecovered({
+      code: RENDER_ERROR_CODES.RENDERER_CREATE_FAILED,
+      module: failedBackend === 'webgl' ? 'WebGLRenderBackend' : 'WebGPURenderBackend',
+      action: 'init',
+      recoveredBy: 'RenderBackendManager',
+      recoveryReason: recoveryReason ?? 'Renderer initialization failure was recovered by fallback.',
+      fallbackApplied: true,
+      fallbackTarget: fallbackBackend,
+    })
+  }
+
   private recordSelectionEvent(
     selection: BackendSelectionResult,
     resolvedBackend: RenderBackendState
@@ -280,6 +386,27 @@ export class RenderBackendManager implements LifecycleParticipant {
           selectionReason: selection.selectionReason,
         },
       })
+    }
+  }
+
+  private buildBackendInitFailureFallbackReason(
+    failedBackend: RenderBackendKind,
+    fallbackBackend: RenderBackendKind,
+    error: unknown
+  ): string {
+    const errorMessage =
+      error instanceof Error && error.message.trim().length > 0
+        ? ` Error: ${error.message}`
+        : ''
+
+    return `The ${failedBackend.toUpperCase()} backend failed during initialization, so the auto strategy falls back to ${fallbackBackend.toUpperCase()}.${errorMessage}`
+  }
+
+  private safeDisposeBackend(backend: IRenderBackend): void {
+    try {
+      backend.dispose()
+    } catch {
+      // Ignore cleanup failures here and keep the original initialization error.
     }
   }
 

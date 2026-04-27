@@ -111,10 +111,51 @@ export class DiagnosticsManager {
     })
   }
 
+  public markMostRecentErrorRecovered(input: {
+    code?: string
+    module?: string
+    action?: string
+    recoveredBy: string
+    recoveryReason: string
+    fallbackApplied?: boolean
+    fallbackTarget?: string
+  }): void {
+    if (!this.options.enabled) {
+      return
+    }
+
+    const errorIndex = findMostRecentRecoverableErrorIndex(this.errors, input)
+
+    if (errorIndex < 0) {
+      return
+    }
+
+    const matchedError = this.errors[errorIndex]
+
+    if (!matchedError) {
+      return
+    }
+
+    this.errors[errorIndex] = {
+      ...matchedError,
+      recovered: true,
+      recoveredBy: input.recoveredBy,
+      recoveryReason: input.recoveryReason,
+      fallbackApplied: input.fallbackApplied ?? matchedError.fallbackApplied,
+      fallbackTarget: input.fallbackTarget ?? matchedError.fallbackTarget,
+    }
+  }
+
   public recordDegradation(
     record: Omit<DiagnosticDegradationRecord, 'timestamp'>
   ): void {
     if (!this.options.enabled) {
+      return
+    }
+
+    const lastRecord = this.degradations[this.degradations.length - 1]
+
+    if (lastRecord && hasSameDegradationSignature(lastRecord, record)) {
       return
     }
 
@@ -264,4 +305,52 @@ function cloneDiagnosticDegradationRecord(
     ...record,
     context: record.context ? { ...record.context } : undefined,
   }
+}
+
+function hasSameDegradationSignature(
+  previous: DiagnosticDegradationRecord,
+  next: Omit<DiagnosticDegradationRecord, 'timestamp'>
+): boolean {
+  return (
+    previous.module === next.module &&
+    previous.target === next.target &&
+    previous.kind === next.kind &&
+    previous.backend === next.backend &&
+    previous.reason === next.reason &&
+    previous.phase === next.phase &&
+    JSON.stringify(previous.context ?? null) === JSON.stringify(next.context ?? null)
+  )
+}
+
+function findMostRecentRecoverableErrorIndex(
+  errors: CerebroErrorPayload[],
+  input: {
+    code?: string
+    module?: string
+    action?: string
+  }
+): number {
+  for (let index = errors.length - 1; index >= 0; index -= 1) {
+    const error = errors[index]
+
+    if (!error) {
+      continue
+    }
+
+    if (input.code && error.code !== input.code) {
+      continue
+    }
+
+    if (input.module && error.module !== input.module) {
+      continue
+    }
+
+    if (input.action && error.action !== input.action) {
+      continue
+    }
+
+    return index
+  }
+
+  return -1
 }

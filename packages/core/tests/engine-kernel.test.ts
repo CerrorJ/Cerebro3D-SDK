@@ -424,6 +424,8 @@ function createCapabilityManagerBoundaryStub(
         | 'explicit-webgpu'
         | 'auto-prefer-webgl-stable-default'
         | 'auto-fallback-webgpu-when-webgl-unavailable'
+        | 'auto-fallback-webgpu-when-webgl-init-failed'
+        | 'auto-fallback-webgl-when-webgpu-init-failed'
         | null
       webgl: boolean | null
       webgpu: boolean | null
@@ -907,6 +909,196 @@ describe('EngineKernel high-risk boundaries', () => {
       'shadow',
       modules.shadowManager.state.support
     )
+  })
+
+  it('surfaces secondary init-failure fallback semantics through capability state and diagnostics', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        webgl: true,
+        webgpu: true,
+        webgl2: true,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+    const capabilityState = kernel.getCapabilityState()
+    const diagnosticsSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(capabilityState.summary).toMatchObject({
+      requestedBackend: 'auto',
+      resolvedBackend: 'webgpu',
+      selectionMode: 'auto-fallback',
+      selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+      fallbackApplied: true,
+    })
+    expect(capabilityState.summary.fallbackReason).toContain('WEBGL')
+    expect(capabilityState.summary.fallbackReason).toContain('WEBGPU')
+    expect(capabilityState.summary.fallbackReason).toContain('webgl context creation failed')
+    expect(diagnosticsSnapshot.capabilities).toMatchObject({
+      requestedBackend: 'auto',
+      resolvedBackend: 'webgpu',
+      selectionMode: 'auto-fallback',
+      selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+      fallbackApplied: true,
+    })
+    expect(diagnosticsSnapshot.capabilities.fallbackReason).toContain(
+      'webgl context creation failed'
+    )
+    expect(diagnosticsSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+      ])
+    )
+  })
+
+  it('refreshes managed support tokens after runtime support transitions before reading diagnostics', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager is running without a resolved WebGL backend, so PMREM preprocessing is unavailable and environment textures stay on the direct texture path.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'ShadowManager is running before a shadow-capable renderer is resolved, so shadow rendering stays disabled.',
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+    const initialSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(initialSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ])
+    )
+
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+
+    const refreshedCapabilityState = kernel.getCapabilityState()
+    const refreshedSnapshot = kernel.getDiagnosticsSnapshot()
+
+    expect(refreshedCapabilityState.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:native',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+      ])
+    )
+    expect(refreshedCapabilityState.features).not.toContain('support:postprocessing:unsupported')
+    expect(refreshedCapabilityState.features).not.toContain('support:shadow:unsupported')
+    expect(refreshedSnapshot.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:native',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+      ])
+    )
+    expect(refreshedSnapshot.features).not.toContain('support:postprocessing:unsupported')
+    expect(refreshedSnapshot.features).not.toContain('support:shadow:unsupported')
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(true)
+    expect(kernel.hasFeature('shadow')).toBe(true)
+    expect(kernel.hasFeature('support:environment:native')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:native')).toBe(true)
   })
 
   it('keeps disabled feature gates aligned with runtime support and diagnostics under the webgpu matrix', async () => {
@@ -1682,6 +1874,361 @@ describe('EngineKernel high-risk boundaries', () => {
         'support:shadow:unsupported',
       ])
     )
+  })
+
+  it('keeps composer-only post-processing fields neutralized in the webgpu degraded runtime state', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+    }) as never
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    }
+    const degradedPostProcessingState = modules.postProcessingManager.state as {
+      passOrder: 'outline-before-bloom' | 'bloom-before-outline'
+      outlineScope: 'all' | 'hover-only' | 'selection-only'
+      bloomStyle: string | null
+      outlineStyle: string | null
+      antiAliasingStyle: string | null
+      outlineEnabled: boolean
+      bloomEnabled: boolean
+      fxaaEnabled: boolean
+      outputStyle: string | null
+      toneMapping: string
+      toneMappingExposure: number
+      outputColorSpace: string
+      resolutionStrategy: string
+      effectiveResolutionScale: number
+    }
+    degradedPostProcessingState.passOrder = 'outline-before-bloom'
+    degradedPostProcessingState.outlineScope = 'all'
+    degradedPostProcessingState.bloomStyle = null
+    degradedPostProcessingState.outlineStyle = null
+    degradedPostProcessingState.antiAliasingStyle = null
+    degradedPostProcessingState.outlineEnabled = false
+    degradedPostProcessingState.bloomEnabled = false
+    degradedPostProcessingState.fxaaEnabled = false
+    degradedPostProcessingState.outputStyle = 'filmic'
+    degradedPostProcessingState.toneMapping = 'aces'
+    degradedPostProcessingState.toneMappingExposure = 1.1
+    degradedPostProcessingState.outputColorSpace = 'srgb'
+    degradedPostProcessingState.resolutionStrategy = 'auto-performance'
+    degradedPostProcessingState.effectiveResolutionScale = 0.525
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+    })
+
+    expect(kernel.getPostProcessingState()).toMatchObject({
+      support: {
+        activeBackend: 'webgpu',
+        mode: 'degraded',
+      },
+      passOrder: 'outline-before-bloom',
+      outlineScope: 'all',
+      bloomStyle: null,
+      outlineStyle: null,
+      antiAliasingStyle: null,
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+      outputStyle: 'filmic',
+      toneMapping: 'aces',
+      toneMappingExposure: 1.1,
+      outputColorSpace: 'srgb',
+      resolutionStrategy: 'auto-performance',
+      effectiveResolutionScale: 0.525,
+    })
+  })
+
+  it('keeps post-processing neutral while the renderer backend remains unresolved', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'unknown',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'unknown',
+        selectionMode: null,
+        selectionReason: null,
+        webgl: null,
+        webgpu: null,
+        webgl2: null,
+        antialias: null,
+        precision: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+    }) as never
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
+    }
+    const unresolvedPostProcessingState = modules.postProcessingManager.state as {
+      enabled: boolean
+      passOrder: 'outline-before-bloom' | 'bloom-before-outline'
+      resolutionStrategy: string
+      resolutionScale: number
+      effectiveResolutionScale: number
+      bloomStyle: string | null
+      outlineStyle: string | null
+      outlineScope: 'all' | 'hover-only' | 'selection-only'
+      outputStyle: string | null
+      antiAliasingStyle: string | null
+      toneMapping: string
+      toneMappingExposure: number
+      outputColorSpace: string
+      outlineEnabled: boolean
+      bloomEnabled: boolean
+      fxaaEnabled: boolean
+      semanticBase: { kind: string; label: string | null }
+      overrideKeys: string[]
+    }
+    unresolvedPostProcessingState.enabled = false
+    unresolvedPostProcessingState.passOrder = 'outline-before-bloom'
+    unresolvedPostProcessingState.resolutionStrategy = 'manual'
+    unresolvedPostProcessingState.resolutionScale = 1
+    unresolvedPostProcessingState.effectiveResolutionScale = 1
+    unresolvedPostProcessingState.bloomStyle = null
+    unresolvedPostProcessingState.outlineStyle = null
+    unresolvedPostProcessingState.outlineScope = 'all'
+    unresolvedPostProcessingState.outputStyle = null
+    unresolvedPostProcessingState.antiAliasingStyle = null
+    unresolvedPostProcessingState.toneMapping = 'none'
+    unresolvedPostProcessingState.toneMappingExposure = 1
+    unresolvedPostProcessingState.outputColorSpace = 'srgb'
+    unresolvedPostProcessingState.outlineEnabled = false
+    unresolvedPostProcessingState.bloomEnabled = false
+    unresolvedPostProcessingState.fxaaEnabled = false
+    unresolvedPostProcessingState.semanticBase = {
+      kind: 'manual',
+      label: null,
+    }
+    unresolvedPostProcessingState.overrideKeys = []
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+    })
+
+    expect(kernel.hasFeature('postprocessing')).toBe(false)
+    expect(kernel.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(kernel.getPostProcessingState()).toMatchObject({
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+      },
+      enabled: false,
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'manual',
+      resolutionScale: 1,
+      effectiveResolutionScale: 1,
+      outlineScope: 'all',
+      bloomStyle: null,
+      outlineStyle: null,
+      outputStyle: null,
+      antiAliasingStyle: null,
+      toneMapping: 'none',
+      toneMappingExposure: 1,
+      outputColorSpace: 'srgb',
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+      semanticBase: {
+        kind: 'manual',
+        label: null,
+      },
+      overrideKeys: [],
+    })
+    expect(kernel.getCapabilityState()).toMatchObject({
+      backend: 'unknown',
+      features: expect.arrayContaining([
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'support:postprocessing:unsupported',
+      ]),
+    })
+    expect(kernel.getDiagnosticsSnapshot().features).toEqual(
+      expect.arrayContaining([
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'support:postprocessing:unsupported',
+      ])
+    )
+  })
+
+  it('keeps unresolved-backend managed feature support aligned across capability state and runtime snapshots', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    modules.capabilityManager = createCapabilityManagerBoundaryStub({
+      backend: 'unknown',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+      ],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'unknown',
+        selectionMode: null,
+        selectionReason: null,
+        webgl: null,
+        webgpu: null,
+        webgl2: null,
+        antialias: null,
+        precision: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+    }) as never
+    ;(modules.environmentManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager is running without a resolved WebGL backend, so PMREM preprocessing is unavailable and environment textures stay on the direct texture path.',
+    }
+    ;(modules.postProcessingManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
+    }
+    ;(modules.shadowManager.state as { support: unknown }).support = {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'ShadowManager is running before a renderer backend is fully resolved, so shadow controls stay disabled.',
+    }
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container, {
+      features: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+    })
+
+    expect(kernel.getCapabilityState()).toMatchObject({
+      backend: 'unknown',
+      features: expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ]),
+    })
+    expect(kernel.hasFeature('environment')).toBe(true)
+    expect(kernel.hasFeature('postprocessing')).toBe(false)
+    expect(kernel.hasFeature('shadow')).toBe(false)
+    expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
+    expect(kernel.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(kernel.hasFeature('support:shadow:unsupported')).toBe(true)
+    expect(kernel.getEnvironmentState()).toMatchObject({
+      support: {
+        activeBackend: 'unknown',
+        mode: 'degraded',
+      },
+    })
+    expect(kernel.getPostProcessingState()).toMatchObject({
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+      },
+    })
+    expect(kernel.getShadowState()).toMatchObject({
+      enabled: false,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+      },
+      quality: 'medium',
+      bias: -0.0006,
+      normalBias: 0.01,
+      coverage: 40,
+      maxDistance: 200,
+    })
+    expect(kernel.getDiagnosticsSnapshot()).toMatchObject({
+      backend: 'unknown',
+      features: expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ]),
+    })
   })
 
   it('bridges semantic multi-channel texture operations through the texture manager', async () => {

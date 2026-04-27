@@ -217,4 +217,148 @@ describe('CapabilityManager', () => {
     expect(diagnosticsState.capabilities).toEqual(manager.state.summary)
     expect(diagnosticsState.initialized).toBe(true)
   })
+
+  it('keeps managed runtime support markers aligned while transitioning from unresolved probe state to a resolved backend', () => {
+    const manager = new CapabilityManager(
+      createContext({
+        renderer: {
+          backend: 'auto',
+        },
+        features: {
+          environment: {
+            enabled: true,
+          },
+          postprocessing: {
+            enabled: true,
+          },
+          shadow: {
+            enabled: true,
+          },
+        },
+      })
+    )
+
+    manager.init()
+    manager.setManagedFeatureSupport('environment', {
+      activeBackend: 'unknown',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager is running without a resolved WebGL backend, so PMREM preprocessing is unavailable and environment textures stay on the direct texture path.',
+    })
+    manager.setManagedFeatureSupport('postprocessing', {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
+    })
+    manager.setManagedFeatureSupport('shadow', {
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+      reason:
+        'ShadowManager is running before a shadow-capable renderer is resolved, so shadow rendering stays disabled.',
+    })
+
+    expect(manager.state).toMatchObject({
+      backend: 'unknown',
+      summary: {
+        resolvedBackend: 'unknown',
+      },
+    })
+    expect(manager.state.features).toEqual(
+      expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ])
+    )
+    expect(manager.hasFeature('environment')).toBe(true)
+    expect(manager.hasFeature('postprocessing')).toBe(false)
+    expect(manager.hasFeature('shadow')).toBe(false)
+    expect(manager.toCurrentRendererDiagnosticsState(false)).toMatchObject({
+      backend: 'unknown',
+      initialized: false,
+      features: expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ]),
+    })
+
+    manager.resolveBackend({
+      backend: 'webgpu',
+      features: ['backend:webgpu', 'webgpu-async-init'],
+      capabilities: {
+        webgl2: null,
+        antialias: true,
+        precision: null,
+      },
+      selectionMode: 'auto-fallback',
+      selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+      fallbackApplied: true,
+      fallbackReason:
+        'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+    })
+    manager.setManagedFeatureSupport('environment', {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.',
+    })
+    manager.setManagedFeatureSupport('postprocessing', {
+      activeBackend: 'webgpu',
+      mode: 'degraded',
+      reason:
+        'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+    })
+    manager.setManagedFeatureSupport('shadow', {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    })
+
+    const resolvedDiagnosticsState = manager.toCurrentRendererDiagnosticsState(true)
+
+    expect(manager.state).toMatchObject({
+      backend: 'webgpu',
+      summary: {
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        fallbackApplied: true,
+      },
+    })
+    expect(manager.state.features).toEqual(
+      expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ])
+    )
+    expect(manager.state.features).not.toContain('support:postprocessing:unsupported')
+    expect(manager.state.features).not.toContain('support:shadow:unsupported')
+    expect(manager.hasFeature('environment')).toBe(true)
+    expect(manager.hasFeature('postprocessing')).toBe(true)
+    expect(manager.hasFeature('shadow')).toBe(true)
+    expect(manager.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(manager.hasFeature('support:shadow:native')).toBe(true)
+    expect(resolvedDiagnosticsState).toMatchObject({
+      backend: 'webgpu',
+      initialized: true,
+      features: expect.arrayContaining([
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+      ]),
+      capabilities: manager.state.summary,
+    })
+  })
 })

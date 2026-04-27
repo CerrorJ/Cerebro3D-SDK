@@ -1272,6 +1272,185 @@ describe('CerebroEngine facade', () => {
     })
   })
 
+  it('exposes secondary init-failure fallback summaries through facade capabilities and diagnostics', () => {
+    const kernel = createKernelStub()
+    const diagnosticsSnapshot: DiagnosticsSnapshot = {
+      sdkVersion: '1.0.0-test',
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'support:environment:degraded',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'support:postprocessing:degraded',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:shadow:native',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      capabilities: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        webgl: true,
+        webgpu: true,
+        webgl2: true,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+      },
+      featureConfig: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+      resources: {
+        started: 0,
+        succeeded: 0,
+        failed: 0,
+        lastResourceUrl: null,
+        lastFailureCode: null,
+      },
+      environment: {
+        language: null,
+        platform: null,
+        userAgent: null,
+      },
+      scene: {
+        rootChildren: 1,
+        totalObjects: 5,
+        loadedModelCount: 1,
+        loadedModelNames: ['robot'],
+      },
+      runtime: {
+        engineState: 'running',
+        rendererInitialized: true,
+        viewport: {
+          width: 800,
+          height: 600,
+          pixelRatio: 2,
+        },
+      },
+      recentDegradations: [
+        {
+          timestamp: 1,
+          module: 'RenderBackendManager',
+          target: 'renderer',
+          kind: 'fallback',
+          backend: 'webgpu',
+          reason:
+            'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+          phase: 'init',
+          context: {
+            requestedBackend: 'auto',
+            resolvedBackend: 'webgpu',
+            selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+          },
+        },
+      ],
+      recentEvents: [
+        {
+          timestamp: 2,
+          level: 'warn',
+          module: 'RenderBackendManager',
+          event: 'rendererFallbackApplied',
+          message:
+            'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+          phase: 'init',
+          context: {
+            requestedBackend: 'auto',
+            resolvedBackend: 'webgpu',
+            selectionMode: 'auto-fallback',
+            selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+            fallbackApplied: true,
+          },
+        },
+      ],
+      recentErrors: [
+        {
+          timestamp: 3,
+          code: 'C3D-RENDER-001',
+          level: 'fatal',
+          module: 'WebGLRenderBackend',
+          message: 'Failed to create WebGL renderer.',
+          phase: 'init',
+          action: 'init',
+        },
+      ],
+    }
+
+    kernel.getCapabilityState.mockReturnValue({
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'support:environment:degraded',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'support:postprocessing:degraded',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:shadow:native',
+        'backend:webgpu',
+      ],
+      summary: diagnosticsSnapshot.capabilities,
+    })
+    kernel.getDiagnosticsSnapshot.mockReturnValue(diagnosticsSnapshot)
+
+    const engine = createEngine(kernel)
+
+    expect(engine.capabilities.state.summary).toMatchObject({
+      requestedBackend: 'auto',
+      resolvedBackend: 'webgpu',
+      selectionMode: 'auto-fallback',
+      selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+      fallbackApplied: true,
+    })
+    expect(engine.capabilities.state.summary.fallbackReason).toContain(
+      'webgl context creation failed'
+    )
+    expect(engine.diagnostics.getSnapshot()).toMatchObject({
+      backend: 'webgpu',
+      capabilities: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-init-failed',
+        fallbackApplied: true,
+      },
+      recentDegradations: [
+        expect.objectContaining({
+          module: 'RenderBackendManager',
+          target: 'renderer',
+          kind: 'fallback',
+          backend: 'webgpu',
+        }),
+      ],
+      recentEvents: [
+        expect.objectContaining({
+          event: 'rendererFallbackApplied',
+        }),
+      ],
+      recentErrors: [
+        expect.objectContaining({
+          module: 'WebGLRenderBackend',
+          action: 'init',
+        }),
+      ],
+    })
+  })
+
   it('keeps disabled feature gates aligned across facade capability, state, and diagnostics under the webgpu matrix', () => {
     const kernel = createKernelStub()
     const diagnosticsSnapshot: DiagnosticsSnapshot = {
@@ -2874,6 +3053,649 @@ describe('CerebroEngine facade', () => {
         'feature:environment:enabled',
         'feature:postprocessing:disabled',
         'feature:shadow:disabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ]),
+    })
+  })
+
+  it('keeps facade post-processing state aligned with the webgpu degraded runtime boundary', () => {
+    const kernel = createKernelStub()
+    const diagnosticsSnapshot: DiagnosticsSnapshot = {
+      sdkVersion: '1.0.0-test',
+      backend: 'webgpu',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:degraded',
+        'support:postprocessing:degraded',
+        'support:shadow:native',
+        'backend:webgpu',
+        'webgpu-async-init',
+      ],
+      capabilities: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        selectionMode: 'auto-fallback',
+        selectionReason: 'auto-fallback-webgpu-when-webgl-unavailable',
+        webgl: false,
+        webgpu: true,
+        webgl2: null,
+        antialias: true,
+        precision: null,
+        fallbackApplied: true,
+        fallbackReason:
+          'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      },
+      featureConfig: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+      resources: {
+        started: 0,
+        succeeded: 0,
+        failed: 0,
+        lastResourceUrl: null,
+        lastFailureCode: null,
+      },
+      environment: {
+        language: null,
+        platform: null,
+        userAgent: null,
+      },
+      scene: {
+        rootChildren: 1,
+        totalObjects: 5,
+        loadedModelCount: 1,
+        loadedModelNames: ['robot'],
+      },
+      runtime: {
+        engineState: 'running',
+        rendererInitialized: true,
+        viewport: {
+          width: 800,
+          height: 600,
+          pixelRatio: 2,
+        },
+      },
+      recentDegradations: [],
+      recentEvents: [],
+      recentErrors: [],
+    }
+
+    kernel.getCapabilityState.mockReturnValue({
+      backend: 'webgpu',
+      features: diagnosticsSnapshot.features,
+      summary: diagnosticsSnapshot.capabilities,
+    })
+    kernel.hasFeature.mockImplementation(
+      (feature: string) =>
+        feature === 'environment' ||
+        feature === 'feature:environment' ||
+        feature === 'feature:environment:enabled' ||
+        feature === 'postprocessing' ||
+        feature === 'feature:postprocessing' ||
+        feature === 'feature:postprocessing:enabled' ||
+        feature === 'shadow' ||
+        feature === 'feature:shadow' ||
+        feature === 'feature:shadow:enabled' ||
+        feature === 'support:environment:degraded' ||
+        feature === 'support:postprocessing:degraded' ||
+        feature === 'support:shadow:native' ||
+        feature === 'backend:webgpu'
+    )
+    kernel.getDiagnosticsSnapshot.mockReturnValue(diagnosticsSnapshot)
+    kernel.getEnvironmentState.mockReturnValue({
+      backgroundColor: '#1a1a1a',
+      backgroundMapUrl: null,
+      environmentMapUrl: null,
+      backgroundIntensity: 1,
+      environmentIntensity: 1,
+      backgroundRotationDegrees: 0,
+      environmentRotationDegrees: 0,
+      support: {
+        activeBackend: 'webgpu',
+        mode: 'degraded',
+        reason:
+          'EnvironmentManager falls back to direct equirectangular environment textures on the WebGPU backend because PMREM generation is not available in the current phase.',
+      },
+      usesPmrem: false,
+      cachedEnvironmentCount: 0,
+    })
+    kernel.getPostProcessingState.mockReturnValue({
+      enabled: true,
+      support: {
+        activeBackend: 'webgpu',
+        mode: 'degraded',
+        reason:
+          'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.',
+      },
+      preset: null,
+      viewMode: null,
+      visualStyle: null,
+      qualityProfile: null,
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'auto-performance',
+      resolutionScale: 0.75,
+      effectiveResolutionScale: 0.525,
+      bloomStyle: null,
+      outlineStyle: null,
+      outlineScope: 'all',
+      outputStyle: 'filmic',
+      antiAliasingStyle: null,
+      toneMapping: 'aces',
+      toneMappingExposure: 1.1,
+      outputColorSpace: 'srgb',
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+      bloomStrength: 0.8,
+      bloomRadius: 0.2,
+      bloomThreshold: 0.85,
+      semanticBase: {
+        kind: 'manual',
+        label: null,
+      },
+      overrideKeys: [],
+    })
+    kernel.getShadowState.mockReturnValue({
+      enabled: true,
+      support: {
+        activeBackend: 'webgpu',
+        mode: 'native',
+        reason: null,
+      },
+      quality: 'medium',
+      bias: -0.0006,
+      normalBias: 0.01,
+      coverage: 40,
+      maxDistance: 200,
+      castObjectCount: 1,
+      receiveObjectCount: 1,
+      objects: [
+        {
+          objectId: 'mesh-1',
+          name: 'robot',
+          castShadow: true,
+          receiveShadow: true,
+        },
+      ],
+    })
+
+    const engine = createEngine(kernel)
+
+    expect(engine.capabilities.state).toMatchObject({
+      backend: 'webgpu',
+      features: expect.arrayContaining([
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'support:postprocessing:degraded',
+      ]),
+      summary: diagnosticsSnapshot.capabilities,
+    })
+    expect(engine.capabilities.hasFeature('postprocessing')).toBe(true)
+    expect(engine.capabilities.hasFeature('support:postprocessing:degraded')).toBe(true)
+    expect(engine.postprocessing.state).toMatchObject({
+      support: {
+        activeBackend: 'webgpu',
+        mode: 'degraded',
+      },
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'auto-performance',
+      effectiveResolutionScale: 0.525,
+      outlineScope: 'all',
+      bloomStyle: null,
+      outlineStyle: null,
+      antiAliasingStyle: null,
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+      outputStyle: 'filmic',
+      toneMapping: 'aces',
+      toneMappingExposure: 1.1,
+      outputColorSpace: 'srgb',
+    })
+    expect(engine.diagnostics.getSnapshot()).toMatchObject({
+      backend: 'webgpu',
+      features: expect.arrayContaining([
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'support:postprocessing:degraded',
+      ]),
+    })
+  })
+
+  it('keeps facade post-processing state neutral while the renderer backend is unresolved', () => {
+    const kernel = createKernelStub()
+    const diagnosticsSnapshot: DiagnosticsSnapshot = {
+      sdkVersion: '1.0.0-test',
+      backend: 'unknown',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:unsupported',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ],
+      capabilities: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'unknown',
+        selectionMode: null,
+        selectionReason: null,
+        webgl: null,
+        webgpu: null,
+        webgl2: null,
+        antialias: null,
+        precision: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+      featureConfig: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+      resources: {
+        started: 0,
+        succeeded: 0,
+        failed: 0,
+        lastResourceUrl: null,
+        lastFailureCode: null,
+      },
+      environment: {
+        language: null,
+        platform: null,
+        userAgent: null,
+      },
+      scene: {
+        rootChildren: 1,
+        totalObjects: 5,
+        loadedModelCount: 1,
+        loadedModelNames: ['robot'],
+      },
+      runtime: {
+        engineState: 'running',
+        rendererInitialized: false,
+        viewport: {
+          width: 0,
+          height: 0,
+          pixelRatio: 1,
+        },
+      },
+      recentDegradations: [],
+      recentEvents: [],
+      recentErrors: [],
+    }
+
+    kernel.getCapabilityState.mockReturnValue({
+      backend: 'unknown',
+      features: diagnosticsSnapshot.features,
+      summary: diagnosticsSnapshot.capabilities,
+    })
+    kernel.hasFeature.mockImplementation(
+      (feature: string) =>
+        feature === 'feature:environment' ||
+        feature === 'feature:environment:enabled' ||
+        feature === 'feature:postprocessing' ||
+        feature === 'feature:postprocessing:enabled' ||
+        feature === 'feature:shadow' ||
+        feature === 'feature:shadow:enabled' ||
+        feature === 'support:environment:unsupported' ||
+        feature === 'support:postprocessing:unsupported' ||
+        feature === 'support:shadow:unsupported'
+    )
+    kernel.getDiagnosticsSnapshot.mockReturnValue(diagnosticsSnapshot)
+    kernel.getEnvironmentState.mockReturnValue({
+      backgroundColor: '#1a1a1a',
+      backgroundMapUrl: null,
+      environmentMapUrl: null,
+      backgroundIntensity: 1,
+      environmentIntensity: 1,
+      backgroundRotationDegrees: 0,
+      environmentRotationDegrees: 0,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+        reason:
+          'EnvironmentManager is running before a renderer backend is fully resolved, so environment textures are deferred.',
+      },
+      usesPmrem: false,
+      cachedEnvironmentCount: 0,
+    })
+    kernel.getPostProcessingState.mockReturnValue({
+      enabled: false,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+        reason:
+          'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
+      },
+      preset: null,
+      viewMode: null,
+      visualStyle: null,
+      qualityProfile: null,
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'manual',
+      resolutionScale: 1,
+      effectiveResolutionScale: 1,
+      bloomStyle: null,
+      outlineStyle: null,
+      outlineScope: 'all',
+      outputStyle: null,
+      antiAliasingStyle: null,
+      toneMapping: 'none',
+      toneMappingExposure: 1,
+      outputColorSpace: 'srgb',
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+      bloomStrength: 0.8,
+      bloomRadius: 0.2,
+      bloomThreshold: 0.85,
+      semanticBase: {
+        kind: 'manual',
+        label: null,
+      },
+      overrideKeys: [],
+    })
+    kernel.getShadowState.mockReturnValue({
+      enabled: false,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+        reason:
+          'ShadowManager is running before a renderer backend is fully resolved, so shadow controls stay disabled.',
+      },
+      quality: 'medium',
+      bias: -0.0006,
+      normalBias: 0.01,
+      coverage: 40,
+      maxDistance: 200,
+      castObjectCount: 0,
+      receiveObjectCount: 0,
+      objects: [],
+    })
+
+    const engine = createEngine(kernel)
+
+    expect(engine.capabilities.state).toMatchObject({
+      backend: 'unknown',
+      features: expect.arrayContaining([
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'support:postprocessing:unsupported',
+      ]),
+      summary: diagnosticsSnapshot.capabilities,
+    })
+    expect(engine.capabilities.hasFeature('postprocessing')).toBe(false)
+    expect(engine.capabilities.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(engine.postprocessing.state).toMatchObject({
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+      },
+      enabled: false,
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'manual',
+      resolutionScale: 1,
+      effectiveResolutionScale: 1,
+      outlineScope: 'all',
+      bloomStyle: null,
+      outlineStyle: null,
+      outputStyle: null,
+      antiAliasingStyle: null,
+      toneMapping: 'none',
+      toneMappingExposure: 1,
+      outputColorSpace: 'srgb',
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+    })
+    expect(engine.diagnostics.getSnapshot()).toMatchObject({
+      backend: 'unknown',
+      features: expect.arrayContaining([
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'support:postprocessing:unsupported',
+      ]),
+    })
+  })
+
+  it('keeps unresolved-backend managed feature semantics aligned in the facade surface', () => {
+    const kernel = createKernelStub()
+    const diagnosticsSnapshot: DiagnosticsSnapshot = {
+      sdkVersion: '1.0.0-test',
+      backend: 'unknown',
+      features: [
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ],
+      capabilities: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'unknown',
+        selectionMode: null,
+        selectionReason: null,
+        webgl: null,
+        webgpu: null,
+        webgl2: null,
+        antialias: null,
+        precision: null,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+      featureConfig: {
+        environment: {
+          enabled: true,
+        },
+        postprocessing: {
+          enabled: true,
+        },
+        shadow: {
+          enabled: true,
+        },
+      },
+      resources: {
+        started: 0,
+        succeeded: 0,
+        failed: 0,
+        lastResourceUrl: null,
+        lastFailureCode: null,
+      },
+      environment: {
+        language: null,
+        platform: null,
+        userAgent: null,
+      },
+      scene: {
+        rootChildren: 1,
+        totalObjects: 5,
+        loadedModelCount: 1,
+        loadedModelNames: ['robot'],
+      },
+      runtime: {
+        engineState: 'running',
+        rendererInitialized: false,
+        viewport: {
+          width: 0,
+          height: 0,
+          pixelRatio: 1,
+        },
+      },
+      recentDegradations: [],
+      recentEvents: [],
+      recentErrors: [],
+    }
+
+    kernel.getCapabilityState.mockReturnValue({
+      backend: 'unknown',
+      features: diagnosticsSnapshot.features,
+      summary: diagnosticsSnapshot.capabilities,
+    })
+    kernel.hasFeature.mockImplementation(
+      (feature: string) =>
+        feature === 'environment' ||
+        feature === 'feature:environment' ||
+        feature === 'feature:environment:enabled' ||
+        feature === 'feature:postprocessing' ||
+        feature === 'feature:postprocessing:enabled' ||
+        feature === 'feature:shadow' ||
+        feature === 'feature:shadow:enabled' ||
+        feature === 'support:environment:degraded' ||
+        feature === 'support:postprocessing:unsupported' ||
+        feature === 'support:shadow:unsupported'
+    )
+    kernel.getDiagnosticsSnapshot.mockReturnValue(diagnosticsSnapshot)
+    kernel.getEnvironmentState.mockReturnValue({
+      backgroundColor: null,
+      backgroundMapUrl: '/env/unresolved-background.hdr',
+      environmentMapUrl: '/env/unresolved-environment.hdr',
+      backgroundIntensity: 1.8,
+      environmentIntensity: 1.35,
+      backgroundRotationDegrees: 22.5,
+      environmentRotationDegrees: -30,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'degraded',
+        reason:
+          'EnvironmentManager is running without a resolved WebGL backend, so PMREM preprocessing is unavailable and environment textures stay on the direct texture path.',
+      },
+      usesPmrem: false,
+      cachedEnvironmentCount: 2,
+    })
+    kernel.getPostProcessingState.mockReturnValue({
+      enabled: false,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+        reason:
+          'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
+      },
+      preset: null,
+      viewMode: null,
+      visualStyle: null,
+      qualityProfile: null,
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'manual',
+      resolutionScale: 1,
+      effectiveResolutionScale: 1,
+      bloomStyle: null,
+      outlineStyle: null,
+      outlineScope: 'all',
+      outputStyle: null,
+      antiAliasingStyle: null,
+      toneMapping: 'none',
+      toneMappingExposure: 1,
+      outputColorSpace: 'srgb',
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+      bloomStrength: 0.8,
+      bloomRadius: 0.2,
+      bloomThreshold: 0.85,
+      semanticBase: {
+        kind: 'manual',
+        label: null,
+      },
+      overrideKeys: [],
+    })
+    kernel.getShadowState.mockReturnValue({
+      enabled: false,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+        reason:
+          'ShadowManager is running before a renderer backend is fully resolved, so shadow controls stay disabled.',
+      },
+      quality: 'medium',
+      bias: -0.0006,
+      normalBias: 0.01,
+      coverage: 40,
+      maxDistance: 200,
+      castObjectCount: 0,
+      receiveObjectCount: 0,
+      objects: [],
+    })
+
+    const engine = createEngine(kernel)
+
+    expect(engine.capabilities.state).toMatchObject({
+      backend: 'unknown',
+      features: expect.arrayContaining([
+        'feature:environment',
+        'feature:environment:enabled',
+        'feature:postprocessing',
+        'feature:postprocessing:enabled',
+        'feature:shadow',
+        'feature:shadow:enabled',
+        'support:environment:degraded',
+        'support:postprocessing:unsupported',
+        'support:shadow:unsupported',
+      ]),
+      summary: diagnosticsSnapshot.capabilities,
+    })
+    expect(engine.capabilities.hasFeature('environment')).toBe(true)
+    expect(engine.capabilities.hasFeature('postprocessing')).toBe(false)
+    expect(engine.capabilities.hasFeature('shadow')).toBe(false)
+    expect(engine.capabilities.hasFeature('support:environment:degraded')).toBe(true)
+    expect(engine.capabilities.hasFeature('support:postprocessing:unsupported')).toBe(true)
+    expect(engine.capabilities.hasFeature('support:shadow:unsupported')).toBe(true)
+    expect(engine.environment.state).toMatchObject({
+      support: {
+        activeBackend: 'unknown',
+        mode: 'degraded',
+      },
+      backgroundMapUrl: '/env/unresolved-background.hdr',
+      environmentMapUrl: '/env/unresolved-environment.hdr',
+      usesPmrem: false,
+    })
+    expect(engine.postprocessing.state.support).toMatchObject({
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+    })
+    expect(engine.shadow.state.support).toMatchObject({
+      activeBackend: 'unknown',
+      mode: 'unsupported',
+    })
+    expect(engine.shadow.state).toMatchObject({
+      enabled: false,
+      quality: 'medium',
+      bias: -0.0006,
+      normalBias: 0.01,
+      coverage: 40,
+      maxDistance: 200,
+    })
+    expect(engine.diagnostics.getSnapshot()).toMatchObject({
+      backend: 'unknown',
+      features: expect.arrayContaining([
         'support:environment:degraded',
         'support:postprocessing:unsupported',
         'support:shadow:unsupported',

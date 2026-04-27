@@ -398,6 +398,187 @@ describe('EnvironmentManager', () => {
       }),
     })
   })
+
+  it('keeps supported background and tuning actions mutation-safe on the webgpu degraded path without extra runtime degradation', async () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager(),
+      eventBus,
+      diagnosticsManager
+    )
+    const scene = new Scene()
+    const backgroundTexture = new Texture()
+    const hdrLoader = {
+      loadAsync: vi.fn(async () => backgroundTexture),
+    }
+    const manager = new EnvironmentManager(
+      context,
+      {
+        sceneGraph: scene,
+      } as never,
+      new AssetCacheManager(),
+      {
+        backendKind: 'webgpu',
+        instance: {} as never,
+      } as never,
+      {
+        hdrLoader,
+        createPmremGenerator: vi.fn(() => ({
+          compileEquirectangularShader: () => undefined,
+          fromEquirectangular: () => ({
+            texture: new Texture(),
+            dispose: () => undefined,
+          }) as never,
+          dispose: () => undefined,
+        })),
+      }
+    )
+
+    manager.init()
+    await manager.setBackgroundMapFromURL('/env/background.hdr')
+    manager.setBackgroundIntensity(2.25)
+    manager.setEnvironmentIntensity(1.5)
+    manager.setBackgroundRotationDegrees(30)
+    manager.setEnvironmentRotationDegrees(-45)
+
+    const runtimeDegradations = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.filter(
+        (record) => record.target === 'environment' && record.phase === 'runtime'
+      )
+
+    expect(manager.state).toMatchObject({
+      backgroundMapUrl: '/env/background.hdr',
+      environmentMapUrl: null,
+      backgroundIntensity: 2.25,
+      environmentIntensity: 1.5,
+      backgroundRotationDegrees: 30,
+      environmentRotationDegrees: -45,
+      support: {
+        activeBackend: 'webgpu',
+        mode: 'degraded',
+      },
+      pmremSupported: false,
+      usesPmrem: false,
+    })
+    expect(scene.background).toBe(backgroundTexture)
+    expect(runtimeDegradations).toEqual([])
+  })
+
+  it('keeps environment actions available on the unresolved backend direct-texture path', async () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager(),
+      eventBus,
+      diagnosticsManager
+    )
+    const scene = new Scene()
+    const backgroundTexture = new Texture()
+    const environmentTexture = new Texture()
+    const hdrLoader = {
+      loadAsync: vi
+        .fn()
+        .mockResolvedValueOnce(backgroundTexture)
+        .mockResolvedValueOnce(environmentTexture),
+    }
+    const createPmremGenerator = vi.fn(() => ({
+      compileEquirectangularShader: () => undefined,
+      fromEquirectangular: () => ({
+        texture: new Texture(),
+        dispose: () => undefined,
+      }) as never,
+      dispose: () => undefined,
+    }))
+    const manager = new EnvironmentManager(
+      context,
+      {
+        sceneGraph: scene,
+      } as never,
+      new AssetCacheManager(),
+      {
+        render: vi.fn(),
+      } as never,
+      {
+        hdrLoader,
+        createPmremGenerator,
+      }
+    )
+
+    manager.init()
+    await manager.setBackgroundMapFromURL('/env/unresolved-background.hdr')
+    await manager.setEnvironmentMapFromURL('/env/unresolved-environment.hdr')
+    manager.setBackgroundIntensity(1.8)
+    manager.setEnvironmentIntensity(1.35)
+    manager.setBackgroundRotationDegrees(22.5)
+    manager.setEnvironmentRotationDegrees(-30)
+
+    const degradationSummary = diagnosticsManager.getSnapshot().recentDegradations.find(
+      (record) =>
+        record.target === 'environment' &&
+        record.kind === 'degraded' &&
+        record.phase === 'init'
+    )
+    const runtimeDegradations = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.filter(
+        (record) => record.target === 'environment' && record.phase === 'runtime'
+      )
+
+    expect(createPmremGenerator).not.toHaveBeenCalled()
+    expect(manager.state).toMatchObject({
+      backgroundMapUrl: '/env/unresolved-background.hdr',
+      environmentMapUrl: '/env/unresolved-environment.hdr',
+      backgroundIntensity: 1.8,
+      environmentIntensity: 1.35,
+      backgroundRotationDegrees: 22.5,
+      environmentRotationDegrees: -30,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'degraded',
+        reason:
+          'EnvironmentManager is running without a resolved WebGL backend, so PMREM preprocessing is unavailable and environment textures stay on the direct texture path.',
+      },
+      pmremSupported: false,
+      usesPmrem: false,
+    })
+    expect(scene.background).toBe(backgroundTexture)
+    expect(scene.environment).toBe(environmentTexture)
+    expect(degradationSummary).toMatchObject({
+      module: 'EnvironmentManager',
+      target: 'environment',
+      kind: 'degraded',
+      backend: 'unknown',
+    })
+    expect(runtimeDegradations).toEqual([
+      expect.objectContaining({
+        module: 'EnvironmentManager',
+        target: 'environment',
+        kind: 'degraded',
+        phase: 'runtime',
+        context: expect.objectContaining({
+          action: 'setEnvironmentMapFromURL',
+          backend: 'unknown',
+          usesPmrem: false,
+          url: '/env/unresolved-environment.hdr',
+        }),
+      }),
+    ])
+  })
+
   it('keeps environment capabilities disabled when the feature switch is off', async () => {
     const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
       enabled: true,

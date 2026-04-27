@@ -1878,6 +1878,254 @@ describe('PostProcessingManager', () => {
       }),
     })
   })
+
+  it('keeps composer-only ordering and outline scope neutralized on the webgpu degraded path', () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const eventBus = new EventBus(diagnosticsManager)
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        backendKind: 'webgpu',
+        nativeInstance: {
+          getPixelRatio: () => 1,
+          toneMapping: NoToneMapping,
+          toneMappingExposure: 1,
+          outputColorSpace: SRGBColorSpace,
+        },
+        render: vi.fn(),
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        diagnosticsRecorder: diagnosticsManager,
+        createComposer: () => ({
+          addPass: vi.fn(),
+          render: vi.fn(),
+          setSize: vi.fn(),
+          setPixelRatio: vi.fn(),
+          dispose: vi.fn(),
+        }),
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.setEnabled(true)
+    manager.setPassOrder('bloom-before-outline')
+    manager.setOutlineScope('selection-only')
+
+    const runtimeDegradations = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.filter(
+        (record) => record.target === 'postprocessing' && record.phase === 'runtime'
+      )
+
+    expect(manager.state).toMatchObject({
+      support: {
+        activeBackend: 'webgpu',
+        mode: 'degraded',
+      },
+      enabled: true,
+      passOrder: 'outline-before-bloom',
+      outlineScope: 'all',
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+    })
+    expect(runtimeDegradations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          module: 'PostProcessingManager',
+          target: 'postprocessing',
+          kind: 'degraded',
+          phase: 'runtime',
+          context: expect.objectContaining({
+            action: 'state-update',
+            limitedFields: ['passOrder'],
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PostProcessingManager',
+          target: 'postprocessing',
+          kind: 'degraded',
+          phase: 'runtime',
+          context: expect.objectContaining({
+            action: 'state-update',
+            limitedFields: ['outlineScope'],
+          }),
+        }),
+      ])
+    )
+  })
+
+  it('keeps post-processing neutral while the renderer backend is still unresolved', () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const eventBus = new EventBus(diagnosticsManager)
+    const rawRender = vi.fn()
+    const createComposer = vi.fn(() => ({
+      addPass: vi.fn(),
+      render: vi.fn(),
+      setSize: vi.fn(),
+      setPixelRatio: vi.fn(),
+      dispose: vi.fn(),
+    }))
+    const manager = new PostProcessingManager(
+      eventBus,
+      {
+        render: rawRender,
+      } as never,
+      new Scene(),
+      new PerspectiveCamera(),
+      {
+        findById: vi.fn(() => null),
+      } as never,
+      () => ({
+        hoverEnabled: true,
+        selectionEnabled: true,
+        hoverColor: '#66ccff',
+        selectionColor: '#ffaa22',
+        hoveredObjectId: null,
+        selectedObjectId: null,
+      }),
+      {
+        diagnosticsRecorder: diagnosticsManager,
+        createComposer,
+        createRenderPass: (scene, camera) => ({
+          scene,
+          camera,
+        }),
+        createOutlinePass: () => ({
+          enabled: false,
+          selectedObjects: [],
+          visibleEdgeColor: new Color('#000000'),
+          hiddenEdgeColor: new Color('#000000'),
+          edgeStrength: 0,
+        }),
+        createBloomPass: () => ({
+          enabled: false,
+          strength: 0.8,
+          radius: 0.2,
+          threshold: 0.85,
+        }),
+        createFxaaPass: () => ({
+          enabled: false,
+          setSize: vi.fn(),
+        }),
+      }
+    )
+
+    manager.init()
+    manager.applyPreset('cinematic')
+    manager.render()
+
+    const degradationSummary = diagnosticsManager.getSnapshot().recentDegradations.find(
+      (record) =>
+        record.target === 'postprocessing' &&
+        record.kind === 'unsupported' &&
+        record.phase === 'init'
+    )
+    const runtimeDegradationSummary = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.find(
+        (record) =>
+          record.target === 'postprocessing' &&
+          record.kind === 'unsupported' &&
+          record.phase === 'runtime' &&
+          record.context?.action === 'semantic-base-update'
+      )
+
+    expect(createComposer).not.toHaveBeenCalled()
+    expect(manager.state).toMatchObject({
+      enabled: false,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+        reason:
+          'PostProcessingManager is running before a renderer backend is fully resolved, so it falls back to the raw renderer.',
+      },
+      preset: null,
+      viewMode: null,
+      visualStyle: null,
+      qualityProfile: null,
+      passOrder: 'outline-before-bloom',
+      resolutionStrategy: 'manual',
+      resolutionScale: 1,
+      effectiveResolutionScale: 1,
+      bloomStyle: null,
+      outlineStyle: null,
+      outlineScope: 'all',
+      outputStyle: null,
+      antiAliasingStyle: null,
+      toneMapping: 'none',
+      toneMappingExposure: 1,
+      outputColorSpace: 'srgb',
+      outlineEnabled: false,
+      bloomEnabled: false,
+      fxaaEnabled: false,
+      semanticBase: {
+        kind: 'manual',
+        label: null,
+      },
+      overrideKeys: [],
+    })
+    expect(rawRender).toHaveBeenCalledTimes(1)
+    expect(degradationSummary).toMatchObject({
+      module: 'PostProcessingManager',
+      target: 'postprocessing',
+      kind: 'unsupported',
+      backend: 'unknown',
+    })
+    expect(runtimeDegradationSummary).toMatchObject({
+      module: 'PostProcessingManager',
+      target: 'postprocessing',
+      kind: 'unsupported',
+      phase: 'runtime',
+      context: expect.objectContaining({
+        action: 'semantic-base-update',
+        limitedFields: expect.arrayContaining([
+          'enabled',
+          'visualStyle',
+          'qualityProfile',
+          'resolutionStrategy',
+          'outputStyle',
+          'toneMapping',
+          'toneMappingExposure',
+        ]),
+      }),
+    })
+  })
+
   it('keeps post-processing disabled when the feature switch is off', () => {
     const diagnosticsManager = createDiagnosticsManager()
     const eventBus = new EventBus(diagnosticsManager)

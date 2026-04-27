@@ -110,6 +110,18 @@ export class CapabilityManager implements LifecycleParticipant {
     }
   }
 
+  public clearManagedFeatureSupportStates(): void {
+    this.managedFeatureSupportStates = {}
+    this.stateValue = {
+      ...this.stateValue,
+      features: this.composeFeatures(
+        this.stateValue.summary,
+        this.stateValue.backend,
+        this.runtimeFeatures
+      ),
+    }
+  }
+
   public toCurrentRendererDiagnosticsState(
     initialized: boolean
   ): RendererDiagnosticsStateInput {

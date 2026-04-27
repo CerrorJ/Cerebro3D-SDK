@@ -272,6 +272,111 @@ describe('ShadowManager', () => {
     ).toBeUndefined()
   })
 
+  it('keeps shadow controls neutral while a shadow-capable renderer is still unresolved', () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const light = new DirectionalLight()
+    const object = new Object3D()
+    const mesh = new Mesh(undefined, new MeshStandardMaterial())
+
+    object.name = 'robot'
+    object.add(mesh)
+
+    const manager = new ShadowManager(
+      {
+        render: vi.fn(),
+      } as never,
+      {
+        mainDirectionalLight: light,
+      } as never,
+      {
+        findByName: vi.fn((name: string) => (name === 'robot' ? object : null)),
+        findById: vi.fn((objectId: string) => (objectId === object.uuid ? object : null)),
+      } as never,
+      {
+        diagnosticsRecorder: diagnosticsManager,
+      }
+    )
+
+    manager.init()
+    manager.setEnabled(true)
+    manager.setQuality('high')
+    manager.setBias(-0.003)
+    manager.setNormalBias(0.4)
+    manager.setCoverage(72)
+    manager.setMaxDistance(320)
+
+    const initDegradationSummary = diagnosticsManager.getSnapshot().recentDegradations.find(
+      (record) =>
+        record.target === 'shadow' &&
+        record.kind === 'unsupported' &&
+        record.phase === 'init'
+    )
+    const runtimeDegradations = diagnosticsManager
+      .getSnapshot()
+      .recentDegradations.filter(
+        (record) => record.target === 'shadow' && record.phase === 'runtime'
+      )
+
+    expect(manager.state).toMatchObject({
+      enabled: false,
+      quality: 'medium',
+      bias: -0.0006,
+      normalBias: 0.01,
+      coverage: 40,
+      maxDistance: 200,
+      support: {
+        activeBackend: 'unknown',
+        mode: 'unsupported',
+        reason:
+          'ShadowManager is running before a shadow-capable renderer is resolved, so shadow rendering stays disabled.',
+      },
+    })
+    expect(light.castShadow).toBe(false)
+    expect(manager.setCastShadowByName('robot', true)).toBe(false)
+    expect(mesh.castShadow).toBe(false)
+    expect(mesh.receiveShadow).toBe(false)
+    expect(initDegradationSummary).toMatchObject({
+      module: 'ShadowManager',
+      target: 'shadow',
+      kind: 'unsupported',
+      backend: 'unknown',
+    })
+    expect(runtimeDegradations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          module: 'ShadowManager',
+          target: 'shadow',
+          kind: 'unsupported',
+          phase: 'runtime',
+          context: expect.objectContaining({
+            action: 'setEnabled',
+            enabled: true,
+          }),
+        }),
+        expect.objectContaining({
+          module: 'ShadowManager',
+          target: 'shadow',
+          kind: 'unsupported',
+          phase: 'runtime',
+          context: expect.objectContaining({
+            action: 'setQuality',
+            quality: 'high',
+          }),
+        }),
+        expect.objectContaining({
+          module: 'ShadowManager',
+          target: 'shadow',
+          kind: 'unsupported',
+          phase: 'runtime',
+          context: expect.objectContaining({
+            action: 'setBias',
+            bias: -0.003,
+          }),
+        }),
+      ])
+    )
+  })
+
   it('keeps shadows disabled when the feature switch is off', () => {
     const diagnosticsManager = createDiagnosticsManager()
     const renderer = {

@@ -28,6 +28,8 @@ export type RenderBackendSelectionReason =
   | 'explicit-webgpu'
   | 'auto-prefer-webgl-stable-default'
   | 'auto-fallback-webgpu-when-webgl-unavailable'
+  | 'auto-fallback-webgpu-when-webgl-init-failed'
+  | 'auto-fallback-webgl-when-webgpu-init-failed'
 
 /**
  * 渲染相关能力在当前后端下的支持模式。

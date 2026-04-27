@@ -724,3 +724,422 @@
 
 - `features.*.enabled` 的 WebGPU 八种开关矩阵虽已在 capability / kernel / facade 层补齐，但仍需继续向 manager 运行时动作层扩展，更细化验证 feature-disabled / degraded 场景下的 no-op、状态保持与 degradation 记录边界
 - `environment / postprocessing` 在 WebGPU 下的正式能力边界仍需继续文档化、细化并与 diagnostics 对齐
+
+#### D 阶段增量推进记录（2026-04-24 Environment Runtime Boundary）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `EnvironmentManager` 的 WebGPU `degraded` runtime degradation 语义已继续收紧到“仅在真实发生能力受限时写入”
+- 当前已明确收口：
+  - `setEnvironmentMapFromURL(...)` 在 WebGPU / unresolved backend 下走无 PMREM 的直通环境贴图路径时，继续写入 `degraded` runtime degradation
+  - `setBackgroundColor(...)`
+  - `setBackgroundMapFromURL(...)`
+  - `setBackgroundIntensity(...)`
+  - `setEnvironmentIntensity(...)`
+  - `setBackgroundRotationDegrees(...)`
+  - `setEnvironmentRotationDegrees(...)`
+  - 上述已纳入 WebGPU `degraded` 子集的动作，不再因为“后端整体为 degraded”而额外写入多余 runtime degradation
+- `EnvironmentManager` 测试已继续补齐 manager 运行时边界验证：
+  - WebGPU `degraded` 下背景贴图与强度 / 旋转调节会正常生效
+  - 不会因为这些已支持动作而产生额外 runtime degradation
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `postprocessing` 在 WebGPU 下的正式能力边界仍需继续文档化、细化并与 diagnostics 对齐，进一步明确 composer-only 受限子集与稳定 output/resolution 子集
+- manager 运行时动作层仍可继续扩展更多 no-op / state-retention 验证，尤其是 `postprocessing` 与后续潜在的 backend fallback feature gate
+
+#### D 阶段增量推进记录（2026-04-24 PostProcessing Runtime Boundary）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `PostProcessingManager` 的 WebGPU `degraded` 运行时边界已进一步显式化：
+  - `passOrder`
+  - `outlineScope`
+  - 以上与 `bloom / outline / FXAA` 一样，正式归入 composer-only 受限子集，不再在 WebGPU `degraded` 快照里伪装成已生效状态
+- `PostProcessingManager` 在 WebGPU `degraded` 下的 runtime limited 字段集合已继续补齐：
+  - `passOrder`
+  - `outlineScope`
+  - diagnostics 现在会把这两类 composer-only 受限动作显式写入 `limitedFields`
+- `PostProcessingManager` degradation 去重签名已继续细化到包含 context：
+  - 避免不同 runtime 受限动作因为共用 `state-update` action 被误合并
+  - 使 `passOrder` 与 `outlineScope` 等不同受限动作都能各自留下独立 diagnostics 记录
+- `PostProcessingManager` 测试已继续补齐 manager 运行时边界验证：
+  - WebGPU `degraded` 下请求 `bloom-before-outline`
+  - WebGPU `degraded` 下请求 `selection-only` outline scope
+  - 状态会回落到当前可用边界，且 diagnostics 会分别暴露对应 `limitedFields`
+- `EngineKernel` 与 `CerebroEngine` facade 已继续补齐上层契约验证：
+  - WebGPU `degraded` 下 `postprocessing.state` 不再对外暴露 composer-only `passOrder / outlineScope` 的伪生效状态
+  - 同时保留 `outputStyle / toneMapping / resolution` 这类 stable subset 状态，确保上层门面与 manager runtime boundary 对齐
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `postprocessing` 的 WebGPU 正式能力边界虽已继续收紧，但仍需把 remaining stable subset 与禁用子集进一步系统化文档化
+- manager 运行时动作层仍可继续扩展更多 state retention / diagnostics 去噪测试，尤其是 facade 与 kernel 侧对这些 runtime boundary 的联动覆盖
+#### D 阶段增量推进记录（2026-04-24 PostProcessing Unknown Backend Boundary）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `PostProcessingManager` 在 `unknown` backend 下的 `unsupported` 运行时边界已收紧为真正的 neutral / no-op 语义
+  - 不再只回落 `enabled = false`
+  - 现在会整体回落到中性默认快照，避免 backend 未解析时继续对外暴露伪生效的 output / resolution / composer-only 状态
+- `PostProcessingManager` 默认状态已统一抽成单一工厂，避免初始状态与 unsupported 回落状态出现双份默认值来源
+- `PostProcessingManager` 在 unknown backend 下的 runtime degradation 语义已继续细化
+  - preset / output / resolution 等动作在 backend 未解析时会显式写入 `unsupported` degradation
+  - `limitedFields` 会覆盖未实际生效的稳定字段，而不再只覆盖 composer-only 子集
+- `EngineKernel` 与 `CerebroEngine` facade 已补齐对应联动验证
+  - unknown backend 下 `postprocessing.state` 保持 neutral
+  - bare feature 查询 `hasFeature('postprocessing')` 返回 `false`
+  - `support:postprocessing:unsupported` 与 diagnostics snapshot 保持一致
+
+当前验证结论：
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/post-processing-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/engine-kernel.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/cerebro-engine.test.ts` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`132` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `postprocessing` 的 stable subset / disabled subset / unsupported subset 仍需进一步整理成统一对外约束说明
+- `environment / postprocessing / shadow` 三个 manager 仍可继续沿 runtime state-retention 与 diagnostics 去噪边界补齐 backend 切换与 future fallback 场景
+#### D 阶段增量推进记录（2026-04-24 Unresolved Backend Managed Boundary）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- 已补齐 unresolved backend 下三类 managed feature 的混合边界联动：
+  - `environment = degraded`
+  - `postprocessing = unsupported`
+  - `shadow = unsupported`
+- `EnvironmentManager` 已补齐 manager 层运行时验证
+  - backend 未解析时，背景图、环境图与强度/旋转等稳定动作仍可生效
+  - `environmentMap` 继续走 direct texture path
+  - runtime degradation 仅在真实受限的 `setEnvironmentMapFromURL(...)` 上记录
+- `EngineKernel` 与 `CerebroEngine` facade 已补齐 unresolved backend 上层契约验证
+  - bare feature 查询、`support:*` token 与 diagnostics snapshot 已保持一致
+  - 其中 `environment` 继续表达可用 degraded 子集，`postprocessing / shadow` 保持 unsupported/no-op 语义
+
+当前验证结论：
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/environment-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/engine-kernel.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/cerebro-engine.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`135` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `environment / postprocessing / shadow` 在 `native / degraded / unsupported` 三类边界上的稳定子集仍需整理成统一对外约束说明
+- backend 解析中途切换、future fallback 与 runtime diagnostics 去噪边界仍可继续补齐
+#### D 阶段增量推进记录（2026-04-24 Shadow Unknown Backend Boundary）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `ShadowManager` 在 `unknown` backend 下的 `unsupported` 运行时边界已继续收紧为统一 no-op 语义
+- 之前对象级 `cast/receive` 操作已是 no-op，本轮继续补齐全局调参 no-op 约束：
+  - `setQuality(...)`
+  - `setBias(...)`
+  - `setNormalBias(...)`
+  - `setCoverage(...)`
+  - `setMaxDistance(...)`
+- 这样在 shadow-capable renderer 尚未解析完成时，不会继续对外暴露伪生效的阴影全局调参状态
+- `ShadowManager` 已补齐 manager 层 unknown backend 验证
+  - 状态会保持默认中性值
+  - runtime diagnostics 继续记录 `unsupported` degradation
+
+当前验证结论：
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/shadow-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/engine-kernel.test.ts tests/cerebro-engine.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`136` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `environment / postprocessing / shadow` 在 `native / degraded / unsupported` 三类边界上的稳定子集仍需整理成统一对外约束说明
+- backend 解析中途切换、future fallback 与 runtime diagnostics 去噪边界仍可继续补齐
+#### D 阶段统一运行时边界矩阵（2026-04-24）
+
+当前 `environment / postprocessing / shadow` 三类 managed feature 已可整理为统一运行时边界：
+
+- `environment`
+  - `native`
+    - `webgl` 下背景图、环境图、PMREM、强度、旋转等语义全部按稳定路径生效
+  - `degraded`
+    - `webgpu / unknown` 下保留背景图、环境图、强度、旋转等稳定子集
+    - `environmentMap` 继续走 direct texture path
+    - `PMREM` 不可用
+  - `unsupported`
+    - 当前仅在 `feature-disabled` 下出现
+
+- `postprocessing`
+  - `native`
+    - `webgl` 下 composer 与 output / resolution 全部按稳定路径生效
+  - `degraded`
+    - `webgpu` 下仅保留 `output / resolution` 稳定子集
+    - composer-only 子集统一回落到 neutral：
+      - `passOrder = 'outline-before-bloom'`
+      - `outlineScope = 'all'`
+      - `bloom / outline / FXAA` 相关状态保持关闭
+  - `unsupported`
+    - `unknown backend` 与 `feature-disabled` 下统一回落到 neutral 默认快照
+
+- `shadow`
+  - `native`
+    - `webgl / webgpu` 下只要 active renderer 暴露稳定 `shadowMap` 能力，即按稳定路径生效
+  - `degraded`
+    - 当前无正式 degraded 子集
+  - `unsupported`
+    - `unknown backend` 与 `feature-disabled` 下统一保持 neutral 默认状态
+    - 对象级与全局调参统一 no-op
+
+当前已明确的阶段目标：
+
+- `manager / kernel / facade / diagnostics` 四层都应继续对齐到这张边界矩阵
+- D 阶段剩余重点已收口到：
+  - backend 解析中途切换
+  - future fallback
+  - diagnostics 去噪 / 去重一致性
+#### D 阶段增量推进记录（2026-04-24 Capability Transition Semantics）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `CapabilityManager` 已补齐 managed support 从 unresolved probe state 过渡到 resolved backend 的状态迁移测试
+- 当前已明确保证：
+  - unresolved 阶段写入的 `support:*` 标记会参与 bare feature 语义判断
+  - backend 解析完成后，新的 managed support 会覆盖旧 support 状态
+  - 旧的 `support:*:unsupported` 标记不会在 capability state / diagnostics 投影中残留
+- 这意味着当前 `CapabilityManager` 已可稳定承接：
+  - `unknown -> webgpu`
+  - 先 mixed support，再 resolve，再二次 support sync
+  - bare feature / `support:*` / diagnostics state 三者联动切换
+
+当前验证结论：
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/capability-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/engine-kernel.test.ts tests/cerebro-engine.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`137` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- backend 解析中途切换语义仍需继续向更贴近真实启动链路的 `RenderBackendManager + EngineKernel` 联动场景推进
+- future fallback 与 runtime diagnostics 去噪边界仍可继续补齐
+#### D 阶段增量推进记录（2026-04-24 Managed Support Cleanup Semantics）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- 已补齐 resolved renderer backend 在 `dispose()` 后的 managed support 清理语义
+- `CapabilityManager` 新增统一清理入口，用于在 renderer backend 已失效时移除旧的 `support:*` 状态
+- `RenderBackendManager.dispose()` 现在会先清理 managed support，再把 diagnostics 回落到 probe-only 状态
+
+当前已明确保证：
+
+- backend dispose 后不会在 diagnostics snapshot 中残留旧的
+  - `support:environment:*`
+  - `support:postprocessing:*`
+  - `support:shadow:*`
+- dispose 后 diagnostics 会回到
+  - `backend = 'unknown'`
+  - 保留 probe features
+  - 清空 resolved runtime backend features
+  - 清空 managed runtime support markers
+
+当前验证结论：
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/capability-manager.test.ts tests/render-backend-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/engine-kernel.test.ts tests/cerebro-engine.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`138` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- backend 解析 / 回退 / dispose 三段链路仍需继续整理成统一状态机说明
+- future fallback 与 runtime diagnostics 去噪边界仍可继续补齐
+#### D 阶段增量推进记录（2026-04-24 Backend Lifecycle State Machine）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- 已补齐 `RenderBackendManager` 的 `dispose -> re-init` 生命周期回归测试。
+- 当前已明确保证：
+  - `dispose()` 会先清空 managed support，再让 diagnostics 回落到 `backend = unknown` 的 probe-only 状态。
+  - 后续再次 `init()` 时，runtime feature 与 `support:*` token 都会按新的 resolved backend 快照重建，不会串留上一次运行的旧状态。
+  - 这意味着 backend 生命周期现在至少可以稳定表达为：`probe -> resolved -> disposed -> re-init`。
+- 已补齐 `EngineKernel` 联动回归测试：
+  - 当 manager 层 `support` 从 unresolved / unsupported 切换到 resolved runtime state 时，
+  - 下一次 `getCapabilityState()` 与 `getDiagnosticsSnapshot()` 会同步刷新，
+  - 旧 `support:*` token 不会继续残留在 capability state / diagnostics snapshot 中。
+
+当前 D 阶段已进一步明确的统一状态机语义：
+
+- `probe`
+  - 只保留环境探测 capability 与 `feature:*` 配置门控标记。
+- `resolved`
+  - resolved backend runtime features 进入 capability state；
+  - `EngineKernel.syncManagedCapabilityDiagnostics()` 再把 manager support 投影为 `support:*`。
+- `disposed`
+  - managed support 必须先清空；
+  - diagnostics 必须回落到 probe-only snapshot；
+  - 不允许残留旧 resolved backend runtime features。
+- `re-init`
+  - 必须完全基于新一轮 runtime info 与 manager support 重建 capability / diagnostics；
+  - 不允许复用上一次运行残留的 `support:*` 或旧 runtime feature token。
+
+当前验证结论：
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/render-backend-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core exec vitest run tests/engine-kernel.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`139` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `future fallback` 相关 secondary fallback / restart diagnostics 边界仍需继续补齐
+- backend lifecycle state machine 仍需继续整理成更正式的开发规范说明，避免规则只散落在测试与交接文档中
+#### D 阶段增量推进记录（2026-04-24 Fallback Diagnostics Denoise）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `DiagnosticsManager.recordDegradation()` 现已增加连续同签名 degradation 去重语义。
+- 当前规则明确为：
+  - 如果相邻 degradation 的 `module / target / kind / backend / reason / phase / context` 完全一致，则后一条不再重复写入；
+  - 生命周期事件 `recordEvent()` 继续完整保留，不做这类去重。
+- 已补齐对应验证：
+  - `tests/diagnostics-manager.test.ts` 验证 diagnostics 层连续重复 degradation 只保留一条，但事件仍保留；
+  - `tests/render-backend-manager.test.ts` 验证 auto fallback 在 `dispose -> re-init` 周期里，即使重复命中同一个 fallback，`recentEvents` 仍保留两次 `rendererFallbackApplied`，而 `recentDegradations` 中的 fallback degradation 只保留一条。
+
+当前 D 阶段已进一步明确的 diagnostics 约束：
+
+- `recentEvents`
+  - 负责保留真实生命周期时序。
+- `recentDegradations`
+  - 负责保留对外更可读的降级摘要轨迹；
+  - 连续完全相同的 degradation 不再重复堆叠。
+- 这样 backend restart / fallback 相关排查时：
+  - 要看“发生了几次”应优先读取事件；
+  - 要看“当前有哪些有效降级轨迹”应优先读取 degradation 摘要。
+
+当前验证结论：
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/diagnostics-manager.test.ts tests/render-backend-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`142` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- `secondary fallback / future fallback` 的更多生命周期切换场景仍需继续补齐
+- diagnostics 去噪规则已初步成型，但仍需继续确认是否还有其他 runtime degradation 需要按相同思路收口，而不误吞真实生命周期事件
+#### D 阶段增量推进记录（2026-04-24 Secondary Init Failure Fallback）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- `RenderBackendManager` 已从“仅 capability/selection 阶段 fallback”推进到“`auto` 模式下 backend `init()` 失败后的 secondary fallback”。
+- 当前规则已明确为：
+  - `renderer.backend = 'auto'` 时，如果主选 backend 初始化失败，且另一后端仍被 capability probe 判定为可用，则允许自动回退。
+  - `renderer.backend = 'webgl' | 'webgpu'` 的显式请求仍保持失败即失败，不自动切换到其他 backend。
+- 当前已新增 selection reason：
+  - `auto-fallback-webgpu-when-webgl-init-failed`
+  - `auto-fallback-webgl-when-webgpu-init-failed`
+- fallback reason 已进一步结构化：
+  - 会明确记录失败 backend、回退 backend 与原始初始化错误消息。
+
+当前 D 阶段已进一步明确的 fallback 约束：
+
+- 选择阶段 fallback
+  - 仍负责 capability probe 后的首轮 backend 选择回退。
+- 初始化阶段 secondary fallback
+  - 负责 `auto` 模式下主选 backend 在 `init()` 时失败后的恢复路径。
+- 显式请求语义
+  - 继续遵守“explicit request 不说谎”的原则；
+  - 显式 backend 初始化失败时直接抛错，不伪造 fallback 成功。
+
+当前验证结论：
+
+- `tests/render-backend-manager.test.ts` 已补：
+  - `auto` 下 `webgl init failed -> webgpu fallback`
+  - 显式 `webgl init failed -> no fallback`
+- `pnpm --filter @cerebro3d/core exec vitest run tests/render-backend-manager.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`144` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- secondary fallback 目前主要覆盖 `RenderBackendManager`，仍可继续向 `EngineKernel` / facade diagnostics 联动场景扩展
+- “已恢复的 init failure” 在 diagnostics error / event / degradation 三条通道中的更细粒度 recovered 语义仍可继续收口
+#### D 阶段增量推进记录（2026-04-24 Secondary Fallback Kernel Facade Alignment）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- secondary init-failure fallback 已从 `RenderBackendManager` 继续扩展到 `EngineKernel` / `CerebroEngine` 外部可见性验证。
+- 当前已明确保证：
+  - `EngineKernel.getCapabilityState()` 会稳定暴露 secondary fallback 的
+    - `selectionMode`
+    - `selectionReason`
+    - `fallbackApplied`
+    - `fallbackReason`
+  - `EngineKernel.getDiagnosticsSnapshot()` 不会在 kernel 投影层丢失这组 fallback 摘要。
+  - `CerebroEngine` facade 侧通过
+    - `engine.capabilities.state.summary`
+    - `engine.diagnostics.getSnapshot()`
+    也能读到同一组 secondary fallback 语义。
+- facade 侧 diagnostics 三条通道已补齐验证：
+  - `recentDegradations` 中的 renderer fallback 摘要
+  - `recentEvents` 中的 `rendererFallbackApplied`
+  - `recentErrors` 中的初始失败 backend 错误记录
+
+当前 D 阶段已进一步明确的上层契约：
+
+- manager 层负责决定 secondary fallback 是否发生以及 fallback reason 的构造。
+- kernel 层负责把 fallback summary 与 runtime support 一起投影为稳定 capability / diagnostics。
+- facade 层不得丢失 fallback summary、event、degradation、error 四类关键诊断线索。
+
+当前验证结论：
+
+- `pnpm --filter @cerebro3d/core exec vitest run tests/engine-kernel.test.ts tests/cerebro-engine.test.ts` 通过
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`146` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- recovered init failure 的更细粒度 diagnostics 语义仍可继续收口，例如“失败已恢复”的标识方式
+- secondary fallback 与 managed support 切换同时出现时的真实启动链路联动验证仍可继续补齐
+#### D 阶段增量推进记录（2026-04-27 Recovered Init Failure Diagnostics）
+
+当前代码已继续完成以下 D 阶段配套收口：
+
+- 已补 `DiagnosticsManager.markMostRecentErrorRecovered(...)`，用于在 secondary fallback 成功后，把最近匹配的一条 backend init failure 错误标记为 recovered。
+- `CerebroErrorPayload` 当前已增加：
+  - `recovered`
+  - `recoveredBy`
+  - `recoveryReason`
+- 当前规则已明确为：
+  - backend 初始化失败时仍保留原始错误；
+  - 若后续 `RenderBackendManager` 通过 secondary fallback 恢复成功，则对应 init error 会被标记为“失败已恢复”，而不是被静默移除。
+
+当前 D 阶段已进一步明确的 diagnostics 约束：
+
+- `recentErrors`
+  - 负责表达“失败是否发生过”以及“是否后来被恢复接住”。
+- `recentEvents`
+  - 负责表达生命周期事件时序，例如 fallback 是否真的发生。
+- `recentDegradations`
+  - 负责表达更稳定的 fallback / degradation 摘要。
+
+当前验证结论：
+
+- `tests/diagnostics-manager.test.ts` 已补 recovered error 标记验证
+- `pnpm --filter @cerebro3d/core run typecheck` 通过
+- `pnpm --filter @cerebro3d/core test` 通过
+- 当前 `packages/core` 测试结果为 `21` 个测试文件、`147` 个测试全部通过
+
+当前 D 阶段仍未完成的差距收敛为：
+
+- recovered init failure 的 facade 级 diagnostics 契约验证仍可继续补齐
+- 是否需要增加更显式的 recovered event 仍可继续收口，以便平台侧更容易区分“失败未恢复”和“失败已恢复”

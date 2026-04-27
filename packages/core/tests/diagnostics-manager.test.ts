@@ -241,4 +241,141 @@ describe('DiagnosticsManager', () => {
       'C3D-TEST-003',
     ])
   })
+
+  it('deduplicates consecutive degradations with the same signature while preserving events', () => {
+    const manager = createDiagnosticsManager()
+
+    manager.recordDegradation({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      reason: 'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      phase: 'init',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+      },
+    })
+    manager.recordDegradation({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      reason: 'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      phase: 'init',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+      },
+    })
+    manager.recordEvent({
+      level: 'warn',
+      module: 'RenderBackendManager',
+      event: 'rendererFallbackApplied',
+      message: 'Renderer fallback applied.',
+      phase: 'init',
+    })
+    manager.recordEvent({
+      level: 'warn',
+      module: 'RenderBackendManager',
+      event: 'rendererFallbackApplied',
+      message: 'Renderer fallback applied.',
+      phase: 'init',
+    })
+    manager.recordDegradation({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      reason: 'WebGL is not available in the current environment, so the auto strategy falls back to WebGPU.',
+      phase: 'init',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        cycle: 'restart',
+      },
+    })
+
+    const snapshot = manager.getSnapshot()
+
+    expect(snapshot.recentDegradations).toHaveLength(2)
+    expect(snapshot.recentDegradations[0]).toMatchObject({
+      module: 'RenderBackendManager',
+      target: 'renderer',
+      kind: 'fallback',
+      backend: 'webgpu',
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+      },
+    })
+    expect(snapshot.recentDegradations[1]).toMatchObject({
+      context: {
+        requestedBackend: 'auto',
+        resolvedBackend: 'webgpu',
+        cycle: 'restart',
+      },
+    })
+    expect(snapshot.recentEvents).toHaveLength(2)
+    expect(snapshot.recentEvents.map((record) => record.event)).toEqual([
+      'rendererFallbackApplied',
+      'rendererFallbackApplied',
+    ])
+  })
+
+  it('marks the most recent matching error as recovered when fallback succeeds later', () => {
+    const manager = createDiagnosticsManager()
+
+    manager.recordError({
+      code: 'C3D-RENDER-001',
+      level: 'fatal',
+      module: 'WebGLRenderBackend',
+      message: 'Failed to create WebGL renderer.',
+      phase: 'init',
+      action: 'init',
+    })
+    manager.recordError({
+      code: 'C3D-TEXTURE-001',
+      level: 'error',
+      module: 'TextureManager',
+      message: 'Texture load failed.',
+      phase: 'runtime',
+      action: 'loadTexture',
+    })
+    manager.markMostRecentErrorRecovered({
+      code: 'C3D-RENDER-001',
+      module: 'WebGLRenderBackend',
+      action: 'init',
+      recoveredBy: 'RenderBackendManager',
+      recoveryReason:
+        'The WEBGL backend failed during initialization, so the auto strategy falls back to WEBGPU. Error: webgl context creation failed',
+      fallbackApplied: true,
+      fallbackTarget: 'webgpu',
+    })
+
+    const snapshot = manager.getSnapshot()
+    const recoveredRendererError = snapshot.recentErrors.find(
+      (error) => error.module === 'WebGLRenderBackend'
+    )
+    const textureError = snapshot.recentErrors.find(
+      (error) => error.module === 'TextureManager'
+    )
+
+    expect(recoveredRendererError).toMatchObject({
+      code: 'C3D-RENDER-001',
+      module: 'WebGLRenderBackend',
+      action: 'init',
+      recovered: true,
+      recoveredBy: 'RenderBackendManager',
+      fallbackApplied: true,
+      fallbackTarget: 'webgpu',
+    })
+    expect(recoveredRendererError?.recoveryReason).toContain('WEBGL')
+    expect(recoveredRendererError?.recoveryReason).toContain('WEBGPU')
+    expect(textureError?.code).toBe('C3D-TEXTURE-001')
+    expect(textureError).not.toHaveProperty('recovered')
+    expect(textureError).not.toHaveProperty('recoveredBy')
+    expect(textureError).not.toHaveProperty('recoveryReason')
+  })
 })

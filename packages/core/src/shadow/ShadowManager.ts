@@ -132,7 +132,7 @@ export class ShadowManager implements LifecycleParticipant {
     this.recordRuntimeSupportDegradation('setQuality', this.getSupportState(), {
       quality,
     })
-    if (!this.featureEnabled) {
+    if (!this.supportsRuntimeShadow()) {
       return
     }
 
@@ -144,7 +144,7 @@ export class ShadowManager implements LifecycleParticipant {
     this.recordRuntimeSupportDegradation('setBias', this.getSupportState(), {
       bias,
     })
-    if (!this.featureEnabled) {
+    if (!this.supportsRuntimeShadow()) {
       return
     }
 
@@ -156,7 +156,7 @@ export class ShadowManager implements LifecycleParticipant {
     this.recordRuntimeSupportDegradation('setNormalBias', this.getSupportState(), {
       normalBias,
     })
-    if (!this.featureEnabled) {
+    if (!this.supportsRuntimeShadow()) {
       return
     }
 
@@ -168,7 +168,7 @@ export class ShadowManager implements LifecycleParticipant {
     this.recordRuntimeSupportDegradation('setCoverage', this.getSupportState(), {
       coverage,
     })
-    if (!this.featureEnabled) {
+    if (!this.supportsRuntimeShadow()) {
       return
     }
 
@@ -180,7 +180,7 @@ export class ShadowManager implements LifecycleParticipant {
     this.recordRuntimeSupportDegradation('setMaxDistance', this.getSupportState(), {
       maxDistance,
     })
-    if (!this.featureEnabled) {
+    if (!this.supportsRuntimeShadow()) {
       return
     }
 

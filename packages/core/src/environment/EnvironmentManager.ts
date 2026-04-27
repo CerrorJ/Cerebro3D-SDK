@@ -491,6 +491,10 @@ export class EnvironmentManager {
       return
     }
 
+    if (!this.shouldRecordRuntimeEnvironmentSupport(action, support, context)) {
+      return
+    }
+
     const kind: 'feature-disabled' | 'degraded' =
       support.mode === 'unsupported' ? 'feature-disabled' : 'degraded'
     const signature = `runtime:${kind}:${action}:${support.activeBackend}:${support.reason}:${JSON.stringify(context ?? {})}`
@@ -530,6 +534,25 @@ export class EnvironmentManager {
         ...context,
       },
     })
+  }
+
+  private shouldRecordRuntimeEnvironmentSupport(
+    action: string,
+    support: RenderFeatureSupportState,
+    context?: Record<string, unknown>
+  ): boolean {
+    if (support.mode === 'unsupported') {
+      return true
+    }
+
+    if (support.mode !== 'degraded') {
+      return false
+    }
+
+    return (
+      action === 'setEnvironmentMapFromURL' &&
+      context?.usesPmrem === false
+    )
   }
 
   private isFeatureEnabled(): boolean {

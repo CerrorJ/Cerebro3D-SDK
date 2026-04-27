@@ -33,6 +33,9 @@ export interface CerebroErrorPayload {
   context?: DiagnosticContext
   fallbackApplied?: boolean
   fallbackTarget?: string
+  recovered?: boolean
+  recoveredBy?: string | null
+  recoveryReason?: string | null
   suggestion?: string
   timestamp: number
 }

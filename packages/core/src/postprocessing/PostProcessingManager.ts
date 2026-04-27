@@ -114,37 +114,7 @@ type PostProcessingBaseSnapshot = Omit<PostProcessingState, 'semanticBase' | 'ov
  * 当前阶段先接入 composer、RenderPass、Bloom 与 FXAA。
  */
 export class PostProcessingManager implements LifecycleParticipant {
-  private stateValue: PostProcessingState = {
-    enabled: false,
-    support: createPostProcessingSupportState('unknown'),
-    preset: null,
-    viewMode: null,
-    visualStyle: null,
-    qualityProfile: null,
-    passOrder: 'outline-before-bloom',
-    resolutionStrategy: 'manual',
-    resolutionScale: 1,
-    effectiveResolutionScale: 1,
-    bloomStyle: null,
-    outlineStyle: null,
-    outlineScope: 'all',
-    outputStyle: null,
-    antiAliasingStyle: null,
-    toneMapping: 'none',
-    toneMappingExposure: 1,
-    outputColorSpace: 'srgb',
-    outlineEnabled: false,
-    bloomEnabled: false,
-    fxaaEnabled: false,
-    bloomStrength: 0.8,
-    bloomRadius: 0.2,
-    bloomThreshold: 0.85,
-    semanticBase: {
-      kind: 'manual',
-      label: null,
-    },
-    overrideKeys: [],
-  }
+  private stateValue: PostProcessingState = createDefaultPostProcessingState()
   private semanticBaseSnapshot: PostProcessingBaseSnapshot | null = null
   private preferredQualityProfile: PostProcessingQualityProfile | null = null
   private preferredBloomStyle: PostProcessingBloomStyle | null = null
@@ -549,7 +519,7 @@ export class PostProcessingManager implements LifecycleParticipant {
       : support.mode === 'degraded'
         ? 'degraded'
         : 'unsupported'
-    const signature = `${phase}:${action}:${kind}:${support.activeBackend}:${support.reason}`
+    const signature = `${phase}:${action}:${kind}:${support.activeBackend}:${support.reason}:${JSON.stringify(context ?? {})}`
 
     if (this.lastDegradationSignature === signature) {
       return
@@ -722,11 +692,11 @@ export class PostProcessingManager implements LifecycleParticipant {
       })
     }
     this.semanticBaseSnapshot =
-      semanticBase.kind === 'manual' ? null : toBaseSnapshot(enforcedNextState)
-    this.preferredQualityProfile = nextState.qualityProfile
-    this.preferredBloomStyle = nextState.bloomStyle
-    this.preferredOutputStyle = nextState.outputStyle
-    this.preferredAntiAliasingStyle = nextState.antiAliasingStyle
+      enforcedNextState.semanticBase.kind === 'manual' ? null : toBaseSnapshot(enforcedNextState)
+    this.preferredQualityProfile = enforcedNextState.qualityProfile
+    this.preferredBloomStyle = enforcedNextState.bloomStyle
+    this.preferredOutputStyle = enforcedNextState.outputStyle
+    this.preferredAntiAliasingStyle = enforcedNextState.antiAliasingStyle
     this.stateValue = this.normalizeSemanticState(enforcedNextState, [])
     this.syncResolvedResolutionScale()
     this.syncPassSettings()
@@ -746,8 +716,10 @@ export class PostProcessingManager implements LifecycleParticipant {
       return {
         ...state,
         support,
+        passOrder: 'outline-before-bloom',
         bloomStyle: null,
         outlineStyle: null,
+        outlineScope: 'all',
         antiAliasingStyle: null,
         outlineEnabled: false,
         bloomEnabled: false,
@@ -756,8 +728,7 @@ export class PostProcessingManager implements LifecycleParticipant {
     }
 
     return {
-      ...state,
-      enabled: false,
+      ...createDefaultPostProcessingState(),
       support,
     }
   }
@@ -1097,19 +1068,82 @@ function createPostProcessingSupportState(
   }
 }
 
+function createDefaultPostProcessingState(): PostProcessingState {
+  return {
+    enabled: false,
+    support: createPostProcessingSupportState('unknown'),
+    preset: null,
+    viewMode: null,
+    visualStyle: null,
+    qualityProfile: null,
+    passOrder: 'outline-before-bloom',
+    resolutionStrategy: 'manual',
+    resolutionScale: 1,
+    effectiveResolutionScale: 1,
+    bloomStyle: null,
+    outlineStyle: null,
+    outlineScope: 'all',
+    outputStyle: null,
+    antiAliasingStyle: null,
+    toneMapping: 'none',
+    toneMappingExposure: 1,
+    outputColorSpace: 'srgb',
+    outlineEnabled: false,
+    bloomEnabled: false,
+    fxaaEnabled: false,
+    bloomStrength: 0.8,
+    bloomRadius: 0.2,
+    bloomThreshold: 0.85,
+    semanticBase: {
+      kind: 'manual',
+      label: null,
+    },
+    overrideKeys: [],
+  }
+}
+
 function getRuntimeLimitedPostProcessingFields(
   requestedState: PostProcessingState,
   resolvedState: PostProcessingState
 ): string[] {
-  const limitedFields: Array<keyof PostProcessingState> = [
-    'enabled',
-    'bloomStyle',
-    'outlineStyle',
-    'antiAliasingStyle',
-    'outlineEnabled',
-    'bloomEnabled',
-    'fxaaEnabled',
-  ]
+  const limitedFields: Array<keyof PostProcessingState> =
+    resolvedState.support.mode === 'unsupported'
+      ? [
+          'enabled',
+          'preset',
+          'viewMode',
+          'visualStyle',
+          'qualityProfile',
+          'passOrder',
+          'resolutionStrategy',
+          'resolutionScale',
+          'effectiveResolutionScale',
+          'bloomStyle',
+          'outlineStyle',
+          'outlineScope',
+          'outputStyle',
+          'antiAliasingStyle',
+          'toneMapping',
+          'toneMappingExposure',
+          'outputColorSpace',
+          'outlineEnabled',
+          'bloomEnabled',
+          'fxaaEnabled',
+          'bloomStrength',
+          'bloomRadius',
+          'bloomThreshold',
+        ]
+      : [
+          'enabled',
+          'passOrder',
+          'bloomStyle',
+          'outlineStyle',
+          'outlineScope',
+          'antiAliasingStyle',
+          'outlineEnabled',
+          'bloomEnabled',
+          'fxaaEnabled',
+        ]
 
   return limitedFields.filter((field) => requestedState[field] !== resolvedState[field])
 }
