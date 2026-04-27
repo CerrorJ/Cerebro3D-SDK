@@ -16,6 +16,7 @@ export type {
   CameraState,
   CapabilityFacade,
   CapabilityState,
+  ComputeFacade,
   EnvironmentFacade,
   EventFacade,
   GizmoFacade,
@@ -30,9 +31,12 @@ export type {
   SceneSummary,
   SelectionFacade,
   ShadowFacade,
+  TSLFacade,
   TextureFacade,
   TimeFacade,
   TransformFacade,
+  WebGPUPostFXFacade,
+  XRFacade,
 } from './core/facades'
 export type {
   CameraConfig,
@@ -48,6 +52,22 @@ export type {
  */
 export type { SupportedModelExtension } from './assets/types'
 export type {
+  ComputeState,
+  ComputeTaskBackend,
+  ComputeTaskDefinition,
+  ComputeTaskRunContext,
+  ComputeTaskSnapshot,
+  ComputeTaskStatus,
+} from './compute/types'
+export type {
+  TSLGraphActivationContext,
+  TSLGraphBackend,
+  TSLGraphDefinition,
+  TSLGraphSnapshot,
+  TSLGraphStatus,
+  TSLState,
+} from './tsl/types'
+export type {
   DiagnosticEventPayload,
   EngineEventMap,
   ModelBoundsPayload,
@@ -61,6 +81,22 @@ export type { GizmoMode, GizmoSpace, GizmoState } from './gizmo/types'
 export type { HighlightState } from './highlight/types'
 export type { InteractionHitSnapshot, SelectionSnapshot } from './interaction/types'
 export type { MaterialOverrideSnapshot, MaterialState } from './materials/types'
+export type {
+  WebGPUPostFXBackend,
+  WebGPUPostFXEffectDefinition,
+  WebGPUPostFXEffectEnableContext,
+  WebGPUPostFXEffectSnapshot,
+  WebGPUPostFXEffectStatus,
+  WebGPUPostFXState,
+} from './postfx/types'
+export type {
+  XRSessionDefinition,
+  XRSessionMode,
+  XRSessionSnapshot,
+  XRSessionStartContext,
+  XRSessionStatus,
+  XRState,
+} from './xr/types'
 export type {
   PostProcessingAntiAliasingStyle,
   PostProcessingBloomStyle,

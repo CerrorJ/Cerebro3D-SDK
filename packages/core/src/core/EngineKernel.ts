@@ -8,6 +8,7 @@ import type {
   AnimationTransitionOptions,
 } from '../animation/types'
 import type { Object3D } from 'three'
+import type { ComputeState, ComputeTaskDefinition } from '../compute/types'
 import { ConfigManager } from '../config/ConfigManager'
 import type { EngineOptions } from '../config/types'
 import { createEngineModules, registerEngineLifecycle } from './EngineModules'
@@ -35,6 +36,10 @@ import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
 import type {
+  WebGPUPostFXEffectDefinition,
+  WebGPUPostFXState,
+} from '../postfx/types'
+import type {
   PostProcessingAntiAliasingStyle,
   PostProcessingBloomStyle,
   PostProcessingOutlineScope,
@@ -54,6 +59,8 @@ import type { ViewportState } from '../render/types'
 import type { TransformInput } from '../scene/types'
 import type { TextureChannel, TextureState } from '../textures/types'
 import type { TimeState } from '../time/types'
+import type { TSLGraphDefinition, TSLState } from '../tsl/types'
+import type { XRSessionDefinition, XRState } from '../xr/types'
 import type {
   CameraState,
   CapabilityState,
@@ -478,6 +485,103 @@ export class EngineKernel {
   public getAnimationState(): Readonly<AnimationState> {
     this.assertRunning('getAnimationState')
     return this.modules.animationManager.state
+  }
+
+  public getComputeState(): Readonly<ComputeState> {
+    this.assertRunning('getComputeState')
+    return this.modules.computeManager.state
+  }
+
+  public getWebGPUPostFXState(): Readonly<WebGPUPostFXState> {
+    this.assertRunning('getWebGPUPostFXState')
+    return this.modules.webgpuPostFXManager.state
+  }
+
+  public getXRState(): Readonly<XRState> {
+    this.assertRunning('getXRState')
+    return this.modules.xrManager.state
+  }
+
+  public registerComputeTask(definition: ComputeTaskDefinition): boolean {
+    this.assertRunning('registerComputeTask')
+    return this.modules.computeManager.registerTask(definition)
+  }
+
+  public registerWebGPUPostFXEffect(
+    definition: WebGPUPostFXEffectDefinition
+  ): boolean {
+    this.assertRunning('registerWebGPUPostFXEffect')
+    return this.modules.webgpuPostFXManager.registerEffect(definition)
+  }
+
+  public registerXRSession(definition: XRSessionDefinition): boolean {
+    this.assertRunning('registerXRSession')
+    return this.modules.xrManager.registerSession(definition)
+  }
+
+  public unregisterComputeTask(taskId: string): boolean {
+    this.assertRunning('unregisterComputeTask')
+    return this.modules.computeManager.unregisterTask(taskId)
+  }
+
+  public unregisterWebGPUPostFXEffect(effectId: string): boolean {
+    this.assertRunning('unregisterWebGPUPostFXEffect')
+    return this.modules.webgpuPostFXManager.unregisterEffect(effectId)
+  }
+
+  public unregisterXRSession(sessionId: string): boolean {
+    this.assertRunning('unregisterXRSession')
+    return this.modules.xrManager.unregisterSession(sessionId)
+  }
+
+  public async runComputeTask(taskId: string): Promise<void> {
+    this.assertRunning('runComputeTask')
+    await this.modules.computeManager.runTask(taskId)
+  }
+
+  public async enableWebGPUPostFXEffect(effectId: string): Promise<void> {
+    this.assertRunning('enableWebGPUPostFXEffect')
+    await this.modules.webgpuPostFXManager.enableEffect(effectId)
+  }
+
+  public async disableWebGPUPostFXEffect(effectId: string): Promise<boolean> {
+    this.assertRunning('disableWebGPUPostFXEffect')
+    return this.modules.webgpuPostFXManager.disableEffect(effectId)
+  }
+
+  public async startXRSession(sessionId: string): Promise<void> {
+    this.assertRunning('startXRSession')
+    await this.modules.xrManager.startSession(sessionId)
+  }
+
+  public async stopXRSession(sessionId: string): Promise<boolean> {
+    this.assertRunning('stopXRSession')
+    return this.modules.xrManager.stopSession(sessionId)
+  }
+
+  public getTSLState(): Readonly<TSLState> {
+    this.assertRunning('getTSLState')
+    return this.modules.tslManager.state
+  }
+
+  public registerTSLGraph(definition: TSLGraphDefinition): boolean {
+    this.assertRunning('registerTSLGraph')
+    return this.modules.tslManager.registerGraph(definition)
+  }
+
+  public unregisterTSLGraph(graphId: string): boolean {
+    this.assertRunning('unregisterTSLGraph')
+    return this.modules.tslManager.unregisterGraph(graphId)
+  }
+
+  public async activateTSLGraph(graphId: string): Promise<void> {
+    this.assertRunning('activateTSLGraph')
+    await this.modules.tslManager.activateGraph(graphId)
+  }
+
+  public async deactivateTSLGraph(graphId: string): Promise<boolean> {
+    this.assertRunning('deactivateTSLGraph')
+    return this.modules.tslManager.deactivateGraph(graphId)
   }
 
   public listAnimationClipsByName(name: string): AnimationClipSnapshot[] {
@@ -1304,6 +1408,14 @@ export class EngineKernel {
     this.modules.capabilityManager.setManagedFeatureSupport(
       'shadow',
       this.modules.shadowManager.state.support
+    )
+    this.modules.capabilityManager.setManagedFeatureSupport(
+      'webgpuPostfx',
+      this.modules.webgpuPostFXManager.state.support
+    )
+    this.modules.capabilityManager.setManagedFeatureSupport(
+      'xr',
+      this.modules.xrManager.state.support
     )
     this.context.diagnosticsManager.setRendererState(
       this.modules.capabilityManager.toCurrentRendererDiagnosticsState(

@@ -295,6 +295,12 @@ function cloneFeatureConfigSummary(summary: FeatureConfigSummary): FeatureConfig
     shadow: {
       ...summary.shadow,
     },
+    webgpuPostfx: {
+      ...summary.webgpuPostfx,
+    },
+    xr: {
+      ...summary.xr,
+    },
   }
 }
 

@@ -7,6 +7,7 @@ import type {
   AnimationTransitionOptions,
 } from '../animation/types'
 import type { SupportedModelExtension } from '../assets/types'
+import type { ComputeState, ComputeTaskDefinition } from '../compute/types'
 import type { CapabilitySummary } from '../diagnostics/types'
 import type { EnvironmentState } from '../environment/types'
 import type { EngineEventMap } from '../events/event-map'
@@ -15,6 +16,10 @@ import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
 import type { HighlightState } from '../highlight/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
+import type {
+  WebGPUPostFXEffectDefinition,
+  WebGPUPostFXState,
+} from '../postfx/types'
 import type {
   PostProcessingAntiAliasingStyle,
   PostProcessingBloomStyle,
@@ -36,6 +41,8 @@ import type { RenderBackendState, ViewportState } from '../render/types'
 import type { TransformInput } from '../scene/types'
 import type { ShadowQualityPreset, ShadowState } from '../shadow/types'
 import type { TimeState } from '../time/types'
+import type { TSLGraphDefinition, TSLState } from '../tsl/types'
+import type { XRSessionDefinition, XRState } from '../xr/types'
 
 /**
  * 资源门面。
@@ -813,6 +820,109 @@ export interface AnimationFacade {
    * 停止全部动画。
    */
   stopAll(): void
+}
+
+export interface ComputeFacade {
+  /**
+   * 当前 compute 任务状态快照。
+   */
+  readonly state: Readonly<ComputeState>
+
+  /**
+   * 注册一个最小 compute 任务定义。
+   */
+  registerTask(definition: ComputeTaskDefinition): boolean
+
+  /**
+   * 注销一个已注册的 compute 任务。
+   */
+  unregisterTask(taskId: string): boolean
+
+  /**
+   * 执行指定 compute 任务。
+   */
+  runTask(taskId: string): Promise<void>
+}
+
+export interface TSLFacade {
+  /**
+   * 当前 TSL 图状态快照。
+   */
+  readonly state: Readonly<TSLState>
+
+  /**
+   * 注册一个最小 TSL 图定义。
+   */
+  registerGraph(definition: TSLGraphDefinition): boolean
+
+  /**
+   * 注销一个已注册的 TSL 图。
+   */
+  unregisterGraph(graphId: string): boolean
+
+  /**
+   * 激活指定 TSL 图。
+   */
+  activateGraph(graphId: string): Promise<void>
+
+  /**
+   * 停用指定 TSL 图。
+   */
+  deactivateGraph(graphId: string): Promise<boolean>
+}
+
+export interface WebGPUPostFXFacade {
+  /**
+   * 当前 WebGPU post-FX 状态快照。
+   */
+  readonly state: Readonly<WebGPUPostFXState>
+
+  /**
+   * 注册一个最小 WebGPU post-FX effect 定义。
+   */
+  registerEffect(definition: WebGPUPostFXEffectDefinition): boolean
+
+  /**
+   * 注销一个已注册的 WebGPU post-FX effect。
+   */
+  unregisterEffect(effectId: string): boolean
+
+  /**
+   * 启用指定 WebGPU post-FX effect。
+   */
+  enableEffect(effectId: string): Promise<void>
+
+  /**
+   * 停用指定 WebGPU post-FX effect。
+   */
+  disableEffect(effectId: string): Promise<boolean>
+}
+
+export interface XRFacade {
+  /**
+   * 当前 XR 状态快照。
+   */
+  readonly state: Readonly<XRState>
+
+  /**
+   * 注册一个最小 XR session 定义。
+   */
+  registerSession(definition: XRSessionDefinition): boolean
+
+  /**
+   * 注销一个已注册的 XR session。
+   */
+  unregisterSession(sessionId: string): boolean
+
+  /**
+   * 启动指定 XR session。
+   */
+  startSession(sessionId: string): Promise<void>
+
+  /**
+   * 停止指定 XR session。
+   */
+  stopSession(sessionId: string): Promise<boolean>
 }
 
 /**

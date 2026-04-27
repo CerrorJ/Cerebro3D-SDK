@@ -19,6 +19,7 @@
 - [cerebro3d-phase-b-checklist.md](./cerebro3d-phase-b-checklist.md)
 - [cerebro3d-phase-c-checklist.md](./cerebro3d-phase-c-checklist.md)
 - [cerebro3d-phase-d-checklist.md](./cerebro3d-phase-d-checklist.md)
+- [cerebro3d-phase-e-checklist.md](./cerebro3d-phase-e-checklist.md)
 
 ### 二、规范与标准
 
@@ -58,6 +59,7 @@
 7. [cerebro3d-phase-b-checklist.md](./cerebro3d-phase-b-checklist.md)
 8. [cerebro3d-phase-c-checklist.md](./cerebro3d-phase-c-checklist.md)
 9. [cerebro3d-phase-d-checklist.md](./cerebro3d-phase-d-checklist.md)
+10. [cerebro3d-phase-e-checklist.md](./cerebro3d-phase-e-checklist.md)
 
 ### 如果你要处理错误、日志或诊断
 

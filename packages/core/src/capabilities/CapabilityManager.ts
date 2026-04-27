@@ -339,6 +339,8 @@ const MANAGED_FEATURE_NAMES: FeatureName[] = [
   'environment',
   'postprocessing',
   'shadow',
+  'webgpuPostfx',
+  'xr',
 ]
 
 function parseManagedFeatureQuery(

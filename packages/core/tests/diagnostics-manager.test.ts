@@ -60,6 +60,12 @@ describe('DiagnosticsManager', () => {
       shadow: {
         enabled: true,
       },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
+        enabled: true,
+      },
     })
     manager.setViewportState({
       width: 1280,
@@ -114,6 +120,12 @@ describe('DiagnosticsManager', () => {
         enabled: false,
       },
       shadow: {
+        enabled: true,
+      },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
         enabled: true,
       },
     })

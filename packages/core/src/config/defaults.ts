@@ -40,5 +40,11 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
     shadow: {
       enabled: true,
     },
+    webgpuPostfx: {
+      enabled: true,
+    },
+    xr: {
+      enabled: true,
+    },
   },
 }

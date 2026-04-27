@@ -1,9 +1,13 @@
 import type {
   AnimationFacade,
+  ComputeFacade,
   GizmoFacade,
   PostProcessingFacade,
   ShadowFacade,
+  TSLFacade,
   TimeFacade,
+  WebGPUPostFXFacade,
+  XRFacade,
 } from './facades'
 import type { SupportedModelExtension } from '../assets/types'
 import type {
@@ -12,6 +16,7 @@ import type {
   AnimationSequenceOptions,
   AnimationTransitionOptions,
 } from '../animation/types'
+import type { ComputeTaskDefinition } from '../compute/types'
 import type { EngineOptions } from '../config/types'
 import type { DiagnosticsFacade, DiagnosticsSnapshot } from '../diagnostics/types'
 import type { EngineEventMap } from '../events/event-map'
@@ -36,6 +41,9 @@ import type {
 import type { EngineContainer, EngineRuntimeState } from './types'
 import type { TransformInput } from '../scene/types'
 import type { TextureChannel } from '../textures/types'
+import type { TSLGraphDefinition } from '../tsl/types'
+import type { WebGPUPostFXEffectDefinition } from '../postfx/types'
+import type { XRSessionDefinition } from '../xr/types'
 
 /**
  * `packages/core` 提供给业务侧的主入口。
@@ -131,6 +139,26 @@ export class CerebroEngine {
    * 动画相关稳定门面。
    */
   public readonly animation: AnimationFacade
+
+  /**
+   * Compute 任务相关稳定门面。
+   */
+  public readonly compute: ComputeFacade
+
+  /**
+   * TSL 图相关稳定门面。
+   */
+  public readonly tsl: TSLFacade
+
+  /**
+   * WebGPU post-FX 相关稳定门面。
+   */
+  public readonly webgpuPostfx: WebGPUPostFXFacade
+
+  /**
+   * XR 相关稳定门面。
+   */
+  public readonly xr: XRFacade
 
   /**
    * 渲染相关稳定门面。
@@ -426,6 +454,56 @@ export class CerebroEngine {
       stopByName: (name: string): boolean => kernel.stopAnimationByName(name),
       stopSelection: (): boolean => kernel.stopSelectionAnimation(),
       stopAll: (): void => kernel.stopAllAnimations(),
+    }
+
+    this.compute = {
+      get state() {
+        return kernel.getComputeState()
+      },
+      registerTask: (definition: ComputeTaskDefinition): boolean =>
+        kernel.registerComputeTask(definition),
+      unregisterTask: (taskId: string): boolean => kernel.unregisterComputeTask(taskId),
+      runTask: async (taskId: string): Promise<void> => kernel.runComputeTask(taskId),
+    }
+
+    this.tsl = {
+      get state() {
+        return kernel.getTSLState()
+      },
+      registerGraph: (definition: TSLGraphDefinition): boolean =>
+        kernel.registerTSLGraph(definition),
+      unregisterGraph: (graphId: string): boolean => kernel.unregisterTSLGraph(graphId),
+      activateGraph: async (graphId: string): Promise<void> => kernel.activateTSLGraph(graphId),
+      deactivateGraph: async (graphId: string): Promise<boolean> =>
+        kernel.deactivateTSLGraph(graphId),
+    }
+
+    this.webgpuPostfx = {
+      get state() {
+        return kernel.getWebGPUPostFXState()
+      },
+      registerEffect: (definition: WebGPUPostFXEffectDefinition): boolean =>
+        kernel.registerWebGPUPostFXEffect(definition),
+      unregisterEffect: (effectId: string): boolean =>
+        kernel.unregisterWebGPUPostFXEffect(effectId),
+      enableEffect: async (effectId: string): Promise<void> =>
+        kernel.enableWebGPUPostFXEffect(effectId),
+      disableEffect: async (effectId: string): Promise<boolean> =>
+        kernel.disableWebGPUPostFXEffect(effectId),
+    }
+
+    this.xr = {
+      get state() {
+        return kernel.getXRState()
+      },
+      registerSession: (definition: XRSessionDefinition): boolean =>
+        kernel.registerXRSession(definition),
+      unregisterSession: (sessionId: string): boolean =>
+        kernel.unregisterXRSession(sessionId),
+      startSession: async (sessionId: string): Promise<void> =>
+        kernel.startXRSession(sessionId),
+      stopSession: async (sessionId: string): Promise<boolean> =>
+        kernel.stopXRSession(sessionId),
     }
 
     this.render = {

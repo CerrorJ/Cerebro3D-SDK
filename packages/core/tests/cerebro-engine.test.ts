@@ -147,6 +147,25 @@ interface EngineKernelStub {
   stopAnimationByName: ReturnType<typeof vi.fn>
   stopSelectionAnimation: ReturnType<typeof vi.fn>
   stopAllAnimations: ReturnType<typeof vi.fn>
+  getComputeState: ReturnType<typeof vi.fn>
+  registerComputeTask: ReturnType<typeof vi.fn>
+  unregisterComputeTask: ReturnType<typeof vi.fn>
+  runComputeTask: ReturnType<typeof vi.fn>
+  getTSLState: ReturnType<typeof vi.fn>
+  registerTSLGraph: ReturnType<typeof vi.fn>
+  unregisterTSLGraph: ReturnType<typeof vi.fn>
+  activateTSLGraph: ReturnType<typeof vi.fn>
+  deactivateTSLGraph: ReturnType<typeof vi.fn>
+  getWebGPUPostFXState: ReturnType<typeof vi.fn>
+  registerWebGPUPostFXEffect: ReturnType<typeof vi.fn>
+  unregisterWebGPUPostFXEffect: ReturnType<typeof vi.fn>
+  enableWebGPUPostFXEffect: ReturnType<typeof vi.fn>
+  disableWebGPUPostFXEffect: ReturnType<typeof vi.fn>
+  getXRState: ReturnType<typeof vi.fn>
+  registerXRSession: ReturnType<typeof vi.fn>
+  unregisterXRSession: ReturnType<typeof vi.fn>
+  startXRSession: ReturnType<typeof vi.fn>
+  stopXRSession: ReturnType<typeof vi.fn>
   getCanvasElement: ReturnType<typeof vi.fn>
   getViewportState: ReturnType<typeof vi.fn>
   resize: ReturnType<typeof vi.fn>
@@ -168,6 +187,12 @@ function createKernelStub(): EngineKernelStub {
       'feature:postprocessing',
       'feature:postprocessing:enabled',
       'feature:shadow:disabled',
+      'feature:webgpuPostfx',
+      'feature:webgpuPostfx:enabled',
+      'support:webgpuPostfx:unsupported',
+      'feature:xr',
+      'feature:xr:enabled',
+      'support:xr:unsupported',
     ],
     capabilities: {
       requestedBackend: 'auto',
@@ -190,6 +215,12 @@ function createKernelStub(): EngineKernelStub {
         enabled: true,
       },
       shadow: {
+        enabled: true,
+      },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
         enabled: true,
       },
     },
@@ -243,6 +274,12 @@ function createKernelStub(): EngineKernelStub {
         'support:postprocessing:native',
         'feature:shadow:disabled',
         'support:shadow:unsupported',
+        'feature:webgpuPostfx',
+        'feature:webgpuPostfx:enabled',
+        'support:webgpuPostfx:unsupported',
+        'feature:xr',
+        'feature:xr:enabled',
+        'support:xr:unsupported',
       ],
       summary: snapshot.capabilities,
     })),
@@ -259,7 +296,13 @@ function createKernelStub(): EngineKernelStub {
         feature === 'support:postprocessing:native' ||
         feature === 'shadow' ||
         feature === 'feature:shadow:disabled' ||
-        feature === 'support:shadow:unsupported'
+        feature === 'support:shadow:unsupported' ||
+        feature === 'feature:webgpuPostfx' ||
+        feature === 'feature:webgpuPostfx:enabled' ||
+        feature === 'support:webgpuPostfx:unsupported' ||
+        feature === 'feature:xr' ||
+        feature === 'feature:xr:enabled' ||
+        feature === 'support:xr:unsupported'
     ),
     getSceneSummary: vi.fn(() => snapshot.scene),
     findSceneObjectByName: vi.fn((name: string) => ({
@@ -570,6 +613,111 @@ function createKernelStub(): EngineKernelStub {
     stopAnimationByName: vi.fn(() => true),
     stopSelectionAnimation: vi.fn(() => true),
     stopAllAnimations: vi.fn(),
+    getComputeState: vi.fn(() => ({
+      activeBackend: 'webgl',
+      computeSupported: false,
+      registeredTaskCount: 1,
+      runningTaskCount: 0,
+      tasks: [
+        {
+          id: 'simulate-cloth',
+          label: 'Simulate Cloth',
+          backend: 'webgpu',
+          status: 'idle',
+          runCount: 0,
+          lastStartedAt: null,
+          lastCompletedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    })),
+    registerComputeTask: vi.fn(() => true),
+    unregisterComputeTask: vi.fn(() => true),
+    runComputeTask: vi.fn(async () => undefined),
+    getTSLState: vi.fn(() => ({
+      activeBackend: 'webgl',
+      tslSupported: false,
+      registeredGraphCount: 1,
+      activeGraphCount: 0,
+      graphs: [
+        {
+          id: 'toon-surface',
+          label: 'Toon Surface',
+          backend: 'webgpu',
+          status: 'idle',
+          activationCount: 0,
+          lastActivatedAt: null,
+          lastDeactivatedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    })),
+    registerTSLGraph: vi.fn(() => true),
+    unregisterTSLGraph: vi.fn(() => true),
+    activateTSLGraph: vi.fn(async () => undefined),
+    deactivateTSLGraph: vi.fn(async () => true),
+    getWebGPUPostFXState: vi.fn(() => ({
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason:
+          'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
+      },
+      webgpuPostFXSupported: false,
+      registeredEffectCount: 1,
+      enabledEffectCount: 0,
+      effects: [
+        {
+          id: 'webgpu-bloom',
+          label: 'WebGPU Bloom',
+          backend: 'webgpu',
+          status: 'idle',
+          enableCount: 0,
+          lastEnabledAt: null,
+          lastDisabledAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    })),
+    registerWebGPUPostFXEffect: vi.fn(() => true),
+    unregisterWebGPUPostFXEffect: vi.fn(() => true),
+    enableWebGPUPostFXEffect: vi.fn(async () => undefined),
+    disableWebGPUPostFXEffect: vi.fn(async () => true),
+    getXRState: vi.fn(() => ({
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason:
+          'XRManager cannot start WebXR sessions because the WebXR API is not available in the current runtime.',
+      },
+      xrApiAvailable: false,
+      xrSupported: false,
+      registeredSessionCount: 1,
+      activeSessionId: null,
+      activeSessionMode: null,
+      sessions: [
+        {
+          id: 'showroom-vr',
+          label: 'Showroom VR',
+          mode: 'immersive-vr',
+          status: 'idle',
+          startCount: 0,
+          lastStartedAt: null,
+          lastStoppedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    })),
+    registerXRSession: vi.fn(() => true),
+    unregisterXRSession: vi.fn(() => true),
+    startXRSession: vi.fn(async () => undefined),
+    stopXRSession: vi.fn(async () => true),
     getCanvasElement: vi.fn(() => ({ id: 'canvas' }) as HTMLCanvasElement),
     getViewportState: vi.fn(() => ({
       width: 800,
@@ -611,6 +759,12 @@ describe('CerebroEngine facade', () => {
       'support:postprocessing:native',
       'feature:shadow:disabled',
       'support:shadow:unsupported',
+      'feature:webgpuPostfx',
+      'feature:webgpuPostfx:enabled',
+      'support:webgpuPostfx:unsupported',
+      'feature:xr',
+      'feature:xr:enabled',
+      'support:xr:unsupported',
     ])
     expect(engine.capabilities.hasFeature('baseline-webgl')).toBe(true)
     expect(engine.capabilities.hasFeature('environment')).toBe(true)
@@ -1130,6 +1284,12 @@ describe('CerebroEngine facade', () => {
         shadow: {
           enabled: true,
         },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
+        },
       },
       resources: {
         started: 0,
@@ -1263,6 +1423,12 @@ describe('CerebroEngine facade', () => {
         shadow: {
           enabled: true,
         },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
+        },
       },
       features: expect.arrayContaining([
         'support:environment:degraded',
@@ -1312,6 +1478,12 @@ describe('CerebroEngine facade', () => {
           enabled: true,
         },
         shadow: {
+          enabled: true,
+        },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
           enabled: true,
         },
       },
@@ -1541,6 +1713,12 @@ describe('CerebroEngine facade', () => {
           enabled: true,
         },
         shadow: {
+          enabled: true,
+        },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
           enabled: true,
         },
       },
@@ -1806,6 +1984,12 @@ describe('CerebroEngine facade', () => {
           enabled: true,
         },
         shadow: {
+          enabled: true,
+        },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
           enabled: true,
         },
       },
@@ -2218,6 +2402,12 @@ describe('CerebroEngine facade', () => {
         shadow: {
           enabled: true,
         },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
+        },
       },
       resources: {
         started: 0,
@@ -2444,6 +2634,12 @@ describe('CerebroEngine facade', () => {
           enabled: true,
         },
         shadow: {
+          enabled: true,
+        },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
           enabled: true,
         },
       },
@@ -2678,6 +2874,12 @@ describe('CerebroEngine facade', () => {
         shadow: {
           enabled: true,
         },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
+        },
       },
       resources: {
         started: 0,
@@ -2909,6 +3111,12 @@ describe('CerebroEngine facade', () => {
         },
         shadow: {
           enabled: false,
+        },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
         },
       },
       resources: {
@@ -3142,6 +3350,12 @@ describe('CerebroEngine facade', () => {
         shadow: {
           enabled: false,
         },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
+        },
       },
       resources: {
         started: 0,
@@ -3367,6 +3581,12 @@ describe('CerebroEngine facade', () => {
         },
         shadow: {
           enabled: false,
+        },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
         },
       },
       resources: {
@@ -3597,6 +3817,12 @@ describe('CerebroEngine facade', () => {
         },
         shadow: {
           enabled: false,
+        },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
         },
       },
       resources: {
@@ -3830,6 +4056,12 @@ describe('CerebroEngine facade', () => {
         shadow: {
           enabled: true,
         },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
+        },
       },
       resources: {
         started: 0,
@@ -4044,6 +4276,12 @@ describe('CerebroEngine facade', () => {
         shadow: {
           enabled: true,
         },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
+        },
       },
       resources: {
         started: 0,
@@ -4250,6 +4488,12 @@ describe('CerebroEngine facade', () => {
         shadow: {
           enabled: true,
         },
+        webgpuPostfx: {
+          enabled: true,
+        },
+        xr: {
+          enabled: true,
+        },
       },
       resources: {
         started: 0,
@@ -4429,5 +4673,184 @@ describe('CerebroEngine facade', () => {
         'support:shadow:unsupported',
       ]),
     })
+  })
+
+  it('bridges compute task operations through the stable facade', async () => {
+    const kernel = createKernelStub()
+    const engine = createEngine(kernel)
+    const definition = {
+      id: 'simulate-cloth',
+      label: 'Simulate Cloth',
+      backend: 'webgpu' as const,
+      run: vi.fn(),
+    }
+
+    expect(engine.compute.state).toEqual({
+      activeBackend: 'webgl',
+      computeSupported: false,
+      registeredTaskCount: 1,
+      runningTaskCount: 0,
+      tasks: [
+        {
+          id: 'simulate-cloth',
+          label: 'Simulate Cloth',
+          backend: 'webgpu',
+          status: 'idle',
+          runCount: 0,
+          lastStartedAt: null,
+          lastCompletedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    })
+    expect(engine.compute.registerTask(definition)).toBe(true)
+    expect(engine.compute.unregisterTask('simulate-cloth')).toBe(true)
+    await expect(engine.compute.runTask('simulate-cloth')).resolves.toBeUndefined()
+
+    expect(kernel.getComputeState).toHaveBeenCalled()
+    expect(kernel.registerComputeTask).toHaveBeenCalledWith(definition)
+    expect(kernel.unregisterComputeTask).toHaveBeenCalledWith('simulate-cloth')
+    expect(kernel.runComputeTask).toHaveBeenCalledWith('simulate-cloth')
+  })
+
+  it('bridges tsl graph operations through the stable facade', async () => {
+    const kernel = createKernelStub()
+    const engine = createEngine(kernel)
+    const definition = {
+      id: 'toon-surface',
+      label: 'Toon Surface',
+      backend: 'webgpu' as const,
+      activate: vi.fn(),
+      deactivate: vi.fn(),
+    }
+
+    expect(engine.tsl.state).toEqual({
+      activeBackend: 'webgl',
+      tslSupported: false,
+      registeredGraphCount: 1,
+      activeGraphCount: 0,
+      graphs: [
+        {
+          id: 'toon-surface',
+          label: 'Toon Surface',
+          backend: 'webgpu',
+          status: 'idle',
+          activationCount: 0,
+          lastActivatedAt: null,
+          lastDeactivatedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    })
+    expect(engine.tsl.registerGraph(definition)).toBe(true)
+    expect(engine.tsl.unregisterGraph('toon-surface')).toBe(true)
+    await expect(engine.tsl.activateGraph('toon-surface')).resolves.toBeUndefined()
+    await expect(engine.tsl.deactivateGraph('toon-surface')).resolves.toBe(true)
+
+    expect(kernel.getTSLState).toHaveBeenCalled()
+    expect(kernel.registerTSLGraph).toHaveBeenCalledWith(definition)
+    expect(kernel.unregisterTSLGraph).toHaveBeenCalledWith('toon-surface')
+    expect(kernel.activateTSLGraph).toHaveBeenCalledWith('toon-surface')
+    expect(kernel.deactivateTSLGraph).toHaveBeenCalledWith('toon-surface')
+  })
+
+  it('bridges webgpu post-fx effect operations through the stable facade', async () => {
+    const kernel = createKernelStub()
+    const engine = createEngine(kernel)
+    const definition = {
+      id: 'webgpu-bloom',
+      label: 'WebGPU Bloom',
+      backend: 'webgpu' as const,
+      enable: vi.fn(),
+      disable: vi.fn(),
+    }
+
+    expect(engine.webgpuPostfx.state).toEqual({
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason:
+          'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
+      },
+      webgpuPostFXSupported: false,
+      registeredEffectCount: 1,
+      enabledEffectCount: 0,
+      effects: [
+        {
+          id: 'webgpu-bloom',
+          label: 'WebGPU Bloom',
+          backend: 'webgpu',
+          status: 'idle',
+          enableCount: 0,
+          lastEnabledAt: null,
+          lastDisabledAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    })
+    expect(engine.webgpuPostfx.registerEffect(definition)).toBe(true)
+    expect(engine.webgpuPostfx.unregisterEffect('webgpu-bloom')).toBe(true)
+    await expect(engine.webgpuPostfx.enableEffect('webgpu-bloom')).resolves.toBeUndefined()
+    await expect(engine.webgpuPostfx.disableEffect('webgpu-bloom')).resolves.toBe(true)
+
+    expect(kernel.getWebGPUPostFXState).toHaveBeenCalled()
+    expect(kernel.registerWebGPUPostFXEffect).toHaveBeenCalledWith(definition)
+    expect(kernel.unregisterWebGPUPostFXEffect).toHaveBeenCalledWith('webgpu-bloom')
+    expect(kernel.enableWebGPUPostFXEffect).toHaveBeenCalledWith('webgpu-bloom')
+    expect(kernel.disableWebGPUPostFXEffect).toHaveBeenCalledWith('webgpu-bloom')
+  })
+
+  it('bridges xr session operations through the stable facade', async () => {
+    const kernel = createKernelStub()
+    const engine = createEngine(kernel)
+    const definition = {
+      id: 'showroom-vr',
+      label: 'Showroom VR',
+      mode: 'immersive-vr' as const,
+      start: vi.fn(),
+      stop: vi.fn(),
+    }
+
+    expect(engine.xr.state).toEqual({
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason:
+          'XRManager cannot start WebXR sessions because the WebXR API is not available in the current runtime.',
+      },
+      xrApiAvailable: false,
+      xrSupported: false,
+      registeredSessionCount: 1,
+      activeSessionId: null,
+      activeSessionMode: null,
+      sessions: [
+        {
+          id: 'showroom-vr',
+          label: 'Showroom VR',
+          mode: 'immersive-vr',
+          status: 'idle',
+          startCount: 0,
+          lastStartedAt: null,
+          lastStoppedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    })
+    expect(engine.xr.registerSession(definition)).toBe(true)
+    expect(engine.xr.unregisterSession('showroom-vr')).toBe(true)
+    await expect(engine.xr.startSession('showroom-vr')).resolves.toBeUndefined()
+    await expect(engine.xr.stopSession('showroom-vr')).resolves.toBe(true)
+
+    expect(kernel.getXRState).toHaveBeenCalled()
+    expect(kernel.registerXRSession).toHaveBeenCalledWith(definition)
+    expect(kernel.unregisterXRSession).toHaveBeenCalledWith('showroom-vr')
+    expect(kernel.startXRSession).toHaveBeenCalledWith('showroom-vr')
+    expect(kernel.stopXRSession).toHaveBeenCalledWith('showroom-vr')
   })
 })

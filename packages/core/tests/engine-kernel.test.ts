@@ -76,6 +76,12 @@ function createMockModules() {
           'support:postprocessing:native',
           'feature:shadow:disabled',
           'support:shadow:unsupported',
+          'feature:webgpuPostfx',
+          'feature:webgpuPostfx:enabled',
+          'support:webgpuPostfx:unsupported',
+          'feature:xr',
+          'feature:xr:enabled',
+          'support:xr:unsupported',
           'backend:webgl',
         ],
         summary: {
@@ -103,6 +109,12 @@ function createMockModules() {
         feature === 'support:postprocessing:native' ||
         feature === 'feature:shadow:disabled' ||
         feature === 'support:shadow:unsupported' ||
+        feature === 'feature:webgpuPostfx' ||
+        feature === 'feature:webgpuPostfx:enabled' ||
+        feature === 'support:webgpuPostfx:unsupported' ||
+        feature === 'feature:xr' ||
+        feature === 'feature:xr:enabled' ||
+        feature === 'support:xr:unsupported' ||
         feature === 'backend:webgl'
       ),
       toCurrentRendererDiagnosticsState: vi.fn(function (
@@ -142,6 +154,29 @@ function createMockModules() {
       },
     },
     controlsManager: {},
+    computeManager: {
+      state: {
+        activeBackend: 'webgl',
+        computeSupported: false,
+        registeredTaskCount: 0,
+        runningTaskCount: 0,
+        tasks: [] as Array<{
+          id: string
+          label: string | null
+          backend: 'webgpu'
+          status: 'idle' | 'running' | 'completed' | 'failed'
+          runCount: number
+          lastStartedAt: number | null
+          lastCompletedAt: number | null
+          lastDurationMs: number | null
+          lastErrorMessage: string | null
+        }>,
+      },
+      registerTask: vi.fn(() => false),
+      unregisterTask: vi.fn(() => false),
+      runTask: vi.fn(async () => undefined),
+      dispose: vi.fn(),
+    },
     environmentManager: {
       state: {
         backgroundColor: '#1a1a1a',
@@ -296,6 +331,68 @@ function createMockModules() {
       render: vi.fn(),
       dispose: vi.fn(),
     },
+    webgpuPostFXManager: {
+      state: {
+        activeBackend: 'webgl',
+        support: {
+          activeBackend: 'webgl',
+          mode: 'unsupported',
+          reason:
+            'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
+        },
+        webgpuPostFXSupported: false,
+        registeredEffectCount: 0,
+        enabledEffectCount: 0,
+        effects: [] as Array<{
+          id: string
+          label: string | null
+          backend: 'webgpu'
+          status: 'idle' | 'enabling' | 'enabled' | 'failed'
+          enableCount: number
+          lastEnabledAt: number | null
+          lastDisabledAt: number | null
+          lastDurationMs: number | null
+          lastErrorMessage: string | null
+        }>,
+      },
+      registerEffect: vi.fn(() => false),
+      unregisterEffect: vi.fn(() => false),
+      enableEffect: vi.fn(async () => undefined),
+      disableEffect: vi.fn(async () => false),
+      dispose: vi.fn(async () => undefined),
+    },
+    xrManager: {
+      state: {
+        activeBackend: 'webgl',
+        support: {
+          activeBackend: 'webgl',
+          mode: 'unsupported',
+          reason:
+            'XRManager cannot start WebXR sessions because the WebXR API is not available in the current runtime.',
+        },
+        xrApiAvailable: false,
+        xrSupported: false,
+        registeredSessionCount: 0,
+        activeSessionId: null,
+        activeSessionMode: null,
+        sessions: [] as Array<{
+          id: string
+          label: string | null
+          mode: 'inline' | 'immersive-vr' | 'immersive-ar'
+          status: 'idle' | 'starting' | 'active' | 'failed'
+          startCount: number
+          lastStartedAt: number | null
+          lastStoppedAt: number | null
+          lastDurationMs: number | null
+          lastErrorMessage: string | null
+        }>,
+      },
+      registerSession: vi.fn(() => false),
+      unregisterSession: vi.fn(() => false),
+      startSession: vi.fn(async () => undefined),
+      stopSession: vi.fn(async () => false),
+      dispose: vi.fn(async () => undefined),
+    },
     selectionManager: {
       current: null,
       clear: vi.fn(),
@@ -383,6 +480,30 @@ function createMockModules() {
       })),
       dispose: vi.fn(),
     },
+    tslManager: {
+      state: {
+        activeBackend: 'webgl',
+        tslSupported: false,
+        registeredGraphCount: 0,
+        activeGraphCount: 0,
+        graphs: [] as Array<{
+          id: string
+          label: string | null
+          backend: 'webgpu'
+          status: 'idle' | 'activating' | 'active' | 'failed'
+          activationCount: number
+          lastActivatedAt: number | null
+          lastDeactivatedAt: number | null
+          lastDurationMs: number | null
+          lastErrorMessage: string | null
+        }>,
+      },
+      registerGraph: vi.fn(() => false),
+      unregisterGraph: vi.fn(() => false),
+      activateGraph: vi.fn(async () => undefined),
+      deactivateGraph: vi.fn(async () => false),
+      dispose: vi.fn(async () => undefined),
+    },
     renderLoopManager: {},
     rendererManager: {
       domElement: { id: 'canvas' } as HTMLCanvasElement,
@@ -457,7 +578,7 @@ function createCapabilityManagerBoundaryStub(
     state,
     setManagedFeatureSupport: vi.fn(
       (
-        featureName: 'environment' | 'postprocessing' | 'shadow',
+        featureName: 'environment' | 'postprocessing' | 'shadow' | 'webgpuPostfx' | 'xr',
         supportState: {
           activeBackend: 'webgl' | 'webgpu' | 'unknown'
           mode: 'native' | 'degraded' | 'unsupported'
@@ -479,6 +600,14 @@ function createCapabilityManagerBoundaryStub(
 
       if (feature === 'shadow') {
         return managedSupportStates.get('shadow')?.mode !== 'unsupported'
+      }
+
+      if (feature === 'webgpuPostfx') {
+        return managedSupportStates.get('webgpuPostfx')?.mode !== 'unsupported'
+      }
+
+      if (feature === 'xr') {
+        return managedSupportStates.get('xr')?.mode !== 'unsupported'
       }
 
       return state.features.includes(feature)
@@ -859,6 +988,8 @@ describe('EngineKernel high-risk boundaries', () => {
         'support:postprocessing:native',
         'feature:shadow:disabled',
         'support:shadow:unsupported',
+        'feature:webgpuPostfx',
+        'support:webgpuPostfx:unsupported',
       ])
     )
     expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
@@ -872,6 +1003,10 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
       'shadow',
       modules.shadowManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'webgpuPostfx',
+      modules.webgpuPostFXManager.state.support
     )
     expect(modules.capabilityManager.hasFeature).toHaveBeenNthCalledWith(1, 'environment')
     expect(modules.capabilityManager.hasFeature).toHaveBeenNthCalledWith(2, 'shadow')
@@ -889,6 +1024,8 @@ describe('EngineKernel high-risk boundaries', () => {
         'feature:postprocessing:enabled',
         'feature:shadow',
         'feature:shadow:enabled',
+        'feature:webgpuPostfx',
+        'feature:webgpuPostfx:enabled',
         'backend:webgpu',
         'webgpu-async-init',
       ],
@@ -924,6 +1061,13 @@ describe('EngineKernel high-risk boundaries', () => {
       mode: 'native',
       reason: null,
     }
+    ;(modules.webgpuPostFXManager.state as { support: unknown }).support = {
+      activeBackend: 'webgpu',
+      mode: 'native',
+      reason: null,
+    }
+    ;(modules.webgpuPostFXManager.state as { webgpuPostFXSupported: boolean }).webgpuPostFXSupported =
+      true
     mockCreateEngineModules.mockImplementation(() => modules)
 
     const kernel = await EngineKernel.create(container)
@@ -936,24 +1080,29 @@ describe('EngineKernel high-risk boundaries', () => {
         'feature:environment',
         'feature:postprocessing',
         'feature:shadow',
+        'feature:webgpuPostfx',
         'support:environment:degraded',
         'support:postprocessing:degraded',
         'support:shadow:native',
+        'support:webgpuPostfx:native',
         'backend:webgpu',
       ])
     )
     expect(kernel.hasFeature('environment')).toBe(true)
     expect(kernel.hasFeature('postprocessing')).toBe(true)
     expect(kernel.hasFeature('shadow')).toBe(true)
+    expect(kernel.hasFeature('webgpuPostfx')).toBe(true)
     expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
     expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
     expect(kernel.hasFeature('support:shadow:native')).toBe(true)
+    expect(kernel.hasFeature('support:webgpuPostfx:native')).toBe(true)
     expect(diagnosticsSnapshot.backend).toBe('webgpu')
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
         'support:environment:degraded',
         'support:postprocessing:degraded',
         'support:shadow:native',
+        'support:webgpuPostfx:native',
       ])
     )
     expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
@@ -967,6 +1116,10 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
       'shadow',
       modules.shadowManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'webgpuPostfx',
+      modules.webgpuPostFXManager.state.support
     )
   })
 
@@ -1657,6 +1810,12 @@ describe('EngineKernel high-risk boundaries', () => {
       shadow: {
         enabled: true,
       },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
+        enabled: true,
+      },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -1766,6 +1925,12 @@ describe('EngineKernel high-risk boundaries', () => {
         enabled: true,
       },
       shadow: {
+        enabled: true,
+      },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
         enabled: true,
       },
     })
@@ -1878,6 +2043,12 @@ describe('EngineKernel high-risk boundaries', () => {
         enabled: false,
       },
       shadow: {
+        enabled: true,
+      },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
         enabled: true,
       },
     })
@@ -1993,6 +2164,12 @@ describe('EngineKernel high-risk boundaries', () => {
       shadow: {
         enabled: false,
       },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
+        enabled: true,
+      },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -2100,6 +2277,12 @@ describe('EngineKernel high-risk boundaries', () => {
       },
       shadow: {
         enabled: false,
+      },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
+        enabled: true,
       },
     })
     expect(diagnosticsSnapshot.features).toEqual(
@@ -2210,6 +2393,12 @@ describe('EngineKernel high-risk boundaries', () => {
       shadow: {
         enabled: false,
       },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
+        enabled: true,
+      },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -2319,6 +2508,12 @@ describe('EngineKernel high-risk boundaries', () => {
       },
       shadow: {
         enabled: false,
+      },
+      webgpuPostfx: {
+        enabled: true,
+      },
+      xr: {
+        enabled: true,
       },
     })
     expect(diagnosticsSnapshot.features).toEqual(
@@ -2991,6 +3186,102 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.postProcessingManager.setBloomStrength).toHaveBeenCalledWith(1.5)
     expect(modules.postProcessingManager.setBloomRadius).toHaveBeenCalledWith(0.4)
     expect(modules.postProcessingManager.setBloomThreshold).toHaveBeenCalledWith(0.7)
+  })
+
+  it('bridges compute task operations through the compute manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const definition = {
+      id: 'simulate-cloth',
+      label: 'Simulate Cloth',
+      backend: 'webgpu' as const,
+      run: vi.fn(),
+    }
+
+    modules.computeManager.state = {
+      activeBackend: 'webgl',
+      computeSupported: false,
+      registeredTaskCount: 1,
+      runningTaskCount: 0,
+      tasks: [
+        {
+          id: 'simulate-cloth',
+          label: 'Simulate Cloth',
+          backend: 'webgpu',
+          status: 'idle',
+          runCount: 0,
+          lastStartedAt: null,
+          lastCompletedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    }
+    modules.computeManager.registerTask = vi.fn(() => true)
+    modules.computeManager.unregisterTask = vi.fn(() => true)
+    modules.computeManager.runTask = vi.fn(async () => undefined)
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getComputeState()).toEqual(modules.computeManager.state)
+    expect(kernel.registerComputeTask(definition)).toBe(true)
+    expect(kernel.unregisterComputeTask('simulate-cloth')).toBe(true)
+    await expect(kernel.runComputeTask('simulate-cloth')).resolves.toBeUndefined()
+
+    expect(modules.computeManager.registerTask).toHaveBeenCalledWith(definition)
+    expect(modules.computeManager.unregisterTask).toHaveBeenCalledWith('simulate-cloth')
+    expect(modules.computeManager.runTask).toHaveBeenCalledWith('simulate-cloth')
+  })
+
+  it('bridges tsl graph operations through the tsl manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const definition = {
+      id: 'toon-surface',
+      label: 'Toon Surface',
+      backend: 'webgpu' as const,
+      activate: vi.fn(),
+      deactivate: vi.fn(),
+    }
+
+    modules.tslManager.state = {
+      activeBackend: 'webgl',
+      tslSupported: false,
+      registeredGraphCount: 1,
+      activeGraphCount: 0,
+      graphs: [
+        {
+          id: 'toon-surface',
+          label: 'Toon Surface',
+          backend: 'webgpu',
+          status: 'idle',
+          activationCount: 0,
+          lastActivatedAt: null,
+          lastDeactivatedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+        },
+      ],
+    }
+    modules.tslManager.registerGraph = vi.fn(() => true)
+    modules.tslManager.unregisterGraph = vi.fn(() => true)
+    modules.tslManager.activateGraph = vi.fn(async () => undefined)
+    modules.tslManager.deactivateGraph = vi.fn(async () => true)
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getTSLState()).toEqual(modules.tslManager.state)
+    expect(kernel.registerTSLGraph(definition)).toBe(true)
+    expect(kernel.unregisterTSLGraph('toon-surface')).toBe(true)
+    await expect(kernel.activateTSLGraph('toon-surface')).resolves.toBeUndefined()
+    await expect(kernel.deactivateTSLGraph('toon-surface')).resolves.toBe(true)
+
+    expect(modules.tslManager.registerGraph).toHaveBeenCalledWith(definition)
+    expect(modules.tslManager.unregisterGraph).toHaveBeenCalledWith('toon-surface')
+    expect(modules.tslManager.activateGraph).toHaveBeenCalledWith('toon-surface')
+    expect(modules.tslManager.deactivateGraph).toHaveBeenCalledWith('toon-surface')
   })
 
   it('bridges time and animation operations through dedicated managers', async () => {
