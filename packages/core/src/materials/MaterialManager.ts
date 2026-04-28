@@ -10,6 +10,7 @@ import type { MaterialOverrideSnapshot, MaterialState } from './types'
 import type { TextureChannel } from '../textures/types'
 
 export type MaterialOverrideScope =
+  | `tsl:graph:${string}`
   | 'manual'
   | 'texture:manual'
   | 'highlight:hover'
@@ -49,13 +50,6 @@ interface ResolvedMaterialOverrideState {
   metalnessMap: Texture | null
   wireframe: boolean | null
 }
-
-const MATERIAL_OVERRIDE_PRIORITY: MaterialOverrideScope[] = [
-  'manual',
-  'texture:manual',
-  'highlight:hover',
-  'highlight:selection',
-]
 
 /**
  * 提供最小材质覆盖能力。
@@ -408,23 +402,26 @@ export class MaterialManager {
   private resolveMaterialState(
     layers: Map<MaterialOverrideScope, MaterialOverrideLayer>
   ): ResolvedMaterialOverrideState {
-    return MATERIAL_OVERRIDE_PRIORITY.reduce<ResolvedMaterialOverrideState>(
-      (resolvedState, scope) => {
-        const layer = layers.get(scope)
+    const orderedLayers = [...layers.entries()].sort((left, right) => {
+      const leftPriority = this.getScopePriority(left[0])
+      const rightPriority = this.getScopePriority(right[0])
 
-        if (!layer) {
-          return resolvedState
-        }
+      if (leftPriority !== rightPriority) {
+        return leftPriority - rightPriority
+      }
 
-        return {
-          color: layer.color ?? resolvedState.color,
-          colorMap: layer.colorMap ?? resolvedState.colorMap,
-          normalMap: layer.normalMap ?? resolvedState.normalMap,
-          roughnessMap: layer.roughnessMap ?? resolvedState.roughnessMap,
-          metalnessMap: layer.metalnessMap ?? resolvedState.metalnessMap,
-          wireframe: layer.wireframe ?? resolvedState.wireframe,
-        }
-      },
+      return left[0].localeCompare(right[0])
+    })
+
+    return orderedLayers.reduce<ResolvedMaterialOverrideState>(
+      (resolvedState, [, layer]) => ({
+        color: layer.color ?? resolvedState.color,
+        colorMap: layer.colorMap ?? resolvedState.colorMap,
+        normalMap: layer.normalMap ?? resolvedState.normalMap,
+        roughnessMap: layer.roughnessMap ?? resolvedState.roughnessMap,
+        metalnessMap: layer.metalnessMap ?? resolvedState.metalnessMap,
+        wireframe: layer.wireframe ?? resolvedState.wireframe,
+      }),
       {
         color: null,
         colorMap: null,
@@ -434,6 +431,25 @@ export class MaterialManager {
         wireframe: null,
       }
     )
+  }
+
+  private getScopePriority(scope: MaterialOverrideScope): number {
+    if (scope.startsWith('tsl:graph:')) {
+      return 10
+    }
+
+    switch (scope) {
+      case 'manual':
+        return 20
+      case 'texture:manual':
+        return 30
+      case 'highlight:hover':
+        return 40
+      case 'highlight:selection':
+        return 50
+      default:
+        return 100
+    }
   }
 
   private restoreOriginalMaterials(objectId: string): void {

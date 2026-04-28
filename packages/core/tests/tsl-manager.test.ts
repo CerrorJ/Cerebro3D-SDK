@@ -1,8 +1,12 @@
+import { BoxGeometry, Mesh, MeshStandardMaterial } from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
 import { Logger } from '../src/diagnostics/Logger'
 import { TSL_ERROR_CODES } from '../src/diagnostics/error-codes'
+import { MaterialManager } from '../src/materials/MaterialManager'
 import type { RenderBackendState } from '../src/render/types'
+import { ObjectManager } from '../src/scene/ObjectManager'
+import { SceneManager } from '../src/scene/SceneManager'
 import { TSLManager } from '../src/tsl/TSLManager'
 
 function createDiagnosticsManager(): DiagnosticsManager {
@@ -19,6 +23,20 @@ function createTSLManager(activeBackend: RenderBackendState) {
   const capabilityManager = {
     state: {
       backend: activeBackend,
+      features: [],
+      summary: {
+        requestedBackend: 'auto',
+        resolvedBackend: activeBackend,
+        selectionMode: 'auto-default',
+        selectionReason: 'test-backend',
+        webgl: activeBackend === 'webgl',
+        webgpu: activeBackend === 'webgpu',
+        webgl2: true,
+        antialias: true,
+        precision: 'highp',
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
     },
   }
 
@@ -26,6 +44,28 @@ function createTSLManager(activeBackend: RenderBackendState) {
     diagnosticsManager,
     capabilityManager,
     manager: new TSLManager(capabilityManager as never, diagnosticsManager),
+  }
+}
+
+function createCapabilityStub(activeBackend: RenderBackendState) {
+  return {
+    state: {
+      backend: activeBackend,
+      features: [],
+      summary: {
+        requestedBackend: 'auto' as const,
+        resolvedBackend: activeBackend,
+        selectionMode: 'auto-default' as const,
+        selectionReason: 'auto-prefer-webgl-stable-default',
+        webgl: activeBackend === 'webgl',
+        webgpu: activeBackend === 'webgpu',
+        webgl2: true,
+        antialias: true,
+        precision: 'highp' as const,
+        fallbackApplied: false,
+        fallbackReason: null,
+      },
+    },
   }
 }
 
@@ -63,6 +103,8 @@ describe('TSLManager', () => {
       tslSupported: true,
       registeredGraphCount: 1,
       activeGraphCount: 0,
+      totalBoundObjectCount: 0,
+      activeRuntimeBindingCount: 0,
       graphs: [
         {
           id: 'toon-surface',
@@ -74,6 +116,10 @@ describe('TSLManager', () => {
           lastDeactivatedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundObjectCount: 0,
+          boundObjects: [],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })
@@ -84,6 +130,8 @@ describe('TSLManager', () => {
       tslSupported: true,
       registeredGraphCount: 0,
       activeGraphCount: 0,
+      totalBoundObjectCount: 0,
+      activeRuntimeBindingCount: 0,
       graphs: [],
     })
     expect(diagnosticsManager.getSnapshot().recentEvents).toEqual([
@@ -130,7 +178,9 @@ describe('TSLManager', () => {
       lastErrorMessage: null,
     })
 
-    expect(resolveActivation).not.toBeNull()
+    await vi.waitFor(() => {
+      expect(resolveActivation).not.toBeNull()
+    })
     resolveActivation!()
     await expect(pendingActivation).resolves.toBeUndefined()
     await expect(manager.deactivateGraph('toon-surface')).resolves.toBe(true)
@@ -140,6 +190,8 @@ describe('TSLManager', () => {
       tslSupported: true,
       registeredGraphCount: 1,
       activeGraphCount: 0,
+      totalBoundObjectCount: 0,
+      activeRuntimeBindingCount: 0,
     })
     expect(manager.state.graphs[0]).toMatchObject({
       id: 'toon-surface',
@@ -210,6 +262,8 @@ describe('TSLManager', () => {
       tslSupported: false,
       registeredGraphCount: 1,
       activeGraphCount: 0,
+      totalBoundObjectCount: 0,
+      activeRuntimeBindingCount: 0,
       graphs: [
         {
           id: 'toon-surface',
@@ -221,6 +275,10 @@ describe('TSLManager', () => {
           lastDeactivatedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundObjectCount: 0,
+          boundObjects: [],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })
@@ -296,5 +354,300 @@ describe('TSLManager', () => {
         }),
       }),
     ])
+  })
+
+  it('binds named material targets through resolved object ids and restores them on deactivate', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({
+        color: '#224466',
+      })
+    )
+    const originalMaterial = mesh.material
+    mesh.name = 'robot'
+    objectManager.add(mesh)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      materialBindings: [
+        {
+          objectName: 'robot',
+          color: '#ff8800',
+          wireframe: true,
+        },
+      ],
+      activate: vi.fn(),
+      deactivate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).resolves.toBeUndefined()
+
+    expect((mesh.material as MeshStandardMaterial).color.getHexString()).toBe('ff8800')
+    expect((mesh.material as MeshStandardMaterial).wireframe).toBe(true)
+    expect(manager.state).toMatchObject({
+      activeGraphCount: 1,
+      totalBoundObjectCount: 1,
+      activeRuntimeBindingCount: 0,
+      graphs: [
+        {
+          id: 'toon-surface',
+          status: 'active',
+          boundObjectCount: 1,
+          boundObjects: [
+            {
+              objectId: mesh.uuid,
+              objectName: 'robot',
+              resolvedObjectName: 'robot',
+              transform: {
+                position: [0, 0, 0],
+                rotation: [0, 0, 0],
+                scale: [1, 1, 1],
+              },
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
+        },
+      ],
+    })
+
+    await expect(manager.deactivateGraph('toon-surface')).resolves.toBe(true)
+
+    expect(mesh.material).toBe(originalMaterial)
+    expect((mesh.material as MeshStandardMaterial).color.getHexString()).toBe('224466')
+    expect((mesh.material as MeshStandardMaterial).wireframe).toBe(false)
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('rolls back partially applied bindings and blocks cross-graph conflicts by resolved object id', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({
+        color: '#335577',
+      })
+    )
+    const originalMaterial = mesh.material
+    mesh.name = 'robot'
+    objectManager.add(mesh)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'broken-graph',
+      materialBindings: [
+        {
+          objectName: 'robot',
+          color: '#ffaa00',
+        },
+        {
+          objectName: 'missing',
+          wireframe: true,
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('broken-graph')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+      },
+    })
+    expect(mesh.material).toBe(originalMaterial)
+    expect((mesh.material as MeshStandardMaterial).color.getHexString()).toBe('335577')
+    expect(manager.state.totalBoundObjectCount).toBe(0)
+    expect(manager.state.graphs[0]).toMatchObject({
+      id: 'broken-graph',
+      status: 'failed',
+      boundObjectCount: 0,
+      boundObjects: [],
+    })
+
+    manager.registerGraph({
+      id: 'primary-graph',
+      materialBindings: [
+        {
+          objectName: 'robot',
+          color: '#44aaee',
+        },
+      ],
+      activate: vi.fn(),
+    })
+    manager.registerGraph({
+      id: 'conflict-graph',
+      materialBindings: [
+        {
+          objectId: mesh.uuid,
+          wireframe: true,
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('primary-graph')).resolves.toBeUndefined()
+    await expect(manager.activateGraph('conflict-graph')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        context: expect.objectContaining({
+          objectId: mesh.uuid,
+          ownerGraphId: 'primary-graph',
+        }),
+      },
+    })
+    expect(manager.state.totalBoundObjectCount).toBe(1)
+    expect((mesh.material as MeshStandardMaterial).color.getHexString()).toBe('44aaee')
+
+    await expect(manager.deactivateGraph('primary-graph')).resolves.toBe(true)
+    expect(mesh.material).toBe(originalMaterial)
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('coordinates graph runtime bindings through resolved object snapshots and clears them on deactivate', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({
+        color: '#447799',
+      })
+    )
+    mesh.name = 'robot'
+    mesh.position.set(1, 2, 3)
+    mesh.rotation.set(0.1, 0.2, 0.3)
+    objectManager.add(mesh)
+    const coordinate = vi.fn(async () => undefined)
+    const deactivate = vi.fn(async () => undefined)
+    const decoordinate = vi.fn(async () => undefined)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      runtimeBindings: [
+        {
+          id: 'hero-object',
+          objectName: 'robot',
+          alias: 'hero',
+        },
+      ],
+      coordinate,
+      activate: vi.fn(async () => undefined),
+      deactivate,
+      decoordinate,
+    })
+
+    await expect(manager.activateGraph('toon-surface')).resolves.toBeUndefined()
+
+    expect(coordinate).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      activation: 1,
+      runtimeBindings: [
+        {
+          id: 'hero-object',
+          objectId: mesh.uuid,
+          objectName: 'robot',
+          resolvedObjectName: 'robot',
+          alias: 'hero',
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+    })
+    expect(manager.state).toMatchObject({
+      activeGraphCount: 1,
+      activeRuntimeBindingCount: 1,
+      graphs: [
+        {
+          id: 'toon-surface',
+          status: 'active',
+          boundRuntimeBindingCount: 1,
+          boundRuntimeBindings: [
+            {
+              id: 'hero-object',
+              objectId: mesh.uuid,
+              objectName: 'robot',
+              resolvedObjectName: 'robot',
+              alias: 'hero',
+              transform: {
+                position: [1, 2, 3],
+                rotation: [0.1, 0.2, 0.3],
+                scale: [1, 1, 1],
+              },
+            },
+          ],
+        },
+      ],
+    })
+
+    await expect(manager.deactivateGraph('toon-surface')).resolves.toBe(true)
+
+    expect(deactivate).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      activation: 1,
+      materialBindings: [],
+      runtimeBindings: [
+        {
+          id: 'hero-object',
+          objectId: mesh.uuid,
+          objectName: 'robot',
+          resolvedObjectName: 'robot',
+          alias: 'hero',
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+    })
+    expect(decoordinate).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      activation: 1,
+      runtimeBindings: [
+        {
+          id: 'hero-object',
+          objectId: mesh.uuid,
+          objectName: 'robot',
+          resolvedObjectName: 'robot',
+          alias: 'hero',
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+    })
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+
+    objectManager.disposeObject(mesh)
   })
 })

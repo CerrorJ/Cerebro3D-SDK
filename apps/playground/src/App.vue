@@ -27,6 +27,44 @@ import {
   type PostProcessingViewMode,
   type TextureChannel,
 } from '@cerebro3d/core'
+import {
+  ensurePhaseEDogfoodBaseRegistrations,
+  formatPhaseEDogfoodComputeLabel,
+  formatPhaseEDogfoodPhysicsLabel,
+  formatPhaseEDogfoodPostFXLabel,
+  formatPhaseEDogfoodTSLLabel,
+  formatPhaseEDogfoodXRLabel,
+  PHASE_E_DOGFOOD_IDS,
+  preparePhaseEDogfoodPhysicsBody,
+  preparePhaseEDogfoodTSLGraph,
+} from './phase-e-dogfood'
+import {
+  PHASE_E_SCENARIO_DEFINITIONS,
+  runPhaseESelectionSweepScenario,
+  runPhaseERepeatabilitySweepScenario,
+  runPhaseEUnsupportedSweepScenario,
+  type PhaseEScenarioDefinition,
+  type PhaseEScenarioRunResult,
+  type PhaseEScenarioStepResult,
+  type PhaseEScenarioSummary,
+} from './phase-e-scenarios'
+
+interface PhaseEDogfoodCard {
+  id: string
+  title: string
+  tone: 'ready' | 'running' | 'blocked'
+  status: string
+  summary: string
+  detail: string
+}
+
+interface PhaseEDiagnosticEntry {
+  id: string
+  tone: 'info' | 'warn' | 'error'
+  title: string
+  detail: string
+  timestampLabel: string
+}
 
 const engineRef = shallowRef<CerebroEngine | null>(null)
 const cleanupCallbacks: Array<() => void> = []
@@ -52,6 +90,21 @@ const gizmoLabel = ref('-')
 const postprocessingLabel = ref('-')
 const timeLabel = ref('-')
 const animationLabel = ref('-')
+const tslRuntimeLabel = ref('-')
+const computeRuntimeLabel = ref('-')
+const webgpuPostfxRuntimeLabel = ref('-')
+const xrRuntimeLabel = ref('-')
+const physicsRuntimeLabel = ref('-')
+const phaseEDogfoodCards = ref<PhaseEDogfoodCard[]>([])
+const phaseERecentIssueEntries = ref<PhaseEDiagnosticEntry[]>([])
+const phaseERecentEventEntries = ref<PhaseEDiagnosticEntry[]>([])
+const phaseEScenarioDefinitions = PHASE_E_SCENARIO_DEFINITIONS
+const phaseEScenarioLabel = ref('idle')
+const phaseEScenarioSteps = ref<PhaseEScenarioStepResult[]>([])
+const phaseEScenarioExpectation = ref(
+  'Use a scenario to verify whether the current runtime reaches a supported path, an expected blocked path, or an unexpected failure.'
+)
+const phaseEScenarioSummary = ref<PhaseEScenarioSummary | null>(null)
 const useAltBackground = ref(false)
 const backgroundIntensity = ref(1)
 const environmentIntensity = ref(1)
@@ -258,6 +311,7 @@ const bootstrapEngine = async (): Promise<void> => {
     })
 
     engineRef.value = engine
+    ensurePhaseEDogfoodBaseRegistrations(engine)
     engine.helpers.setGridVisible(showGrid.value)
     engine.helpers.setAxesVisible(showAxes.value)
     registerEngineSubscriptions(engine)
@@ -1321,6 +1375,499 @@ const transitionToRandomSelectionAnimation = () => {
   syncRuntimeSnapshot(engine)
 }
 
+const activatePhaseEDogfoodTSL = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    const prepared = await preparePhaseEDogfoodTSLGraph(engine, engine.selection.current)
+
+    if (!prepared) {
+      statusMessage.value = 'Select an object before activating the Phase E TSL graph'
+      syncRuntimeSnapshot(engine)
+      return
+    }
+
+    await engine.tsl.activateGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+    statusMessage.value = 'Activated the Phase E TSL sample graph'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const deactivatePhaseEDogfoodTSL = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    const deactivated = await engine.tsl.deactivateGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+    statusMessage.value = deactivated
+      ? 'Deactivated the Phase E TSL sample graph'
+      : 'Phase E TSL sample graph is already idle'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const runPhaseEDogfoodCompute = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    await engine.compute.runTask(PHASE_E_DOGFOOD_IDS.computeTask)
+    statusMessage.value = 'Ran the Phase E compute sample task'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const enablePhaseEDogfoodWebGPUPostFX = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    await engine.webgpuPostfx.enableEffect(PHASE_E_DOGFOOD_IDS.webgpuEffect)
+    statusMessage.value = 'Enabled the Phase E WebGPU post-FX sample effect'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const disablePhaseEDogfoodWebGPUPostFX = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    const disabled = await engine.webgpuPostfx.disableEffect(
+      PHASE_E_DOGFOOD_IDS.webgpuEffect
+    )
+    statusMessage.value = disabled
+      ? 'Disabled the Phase E WebGPU post-FX sample effect'
+      : 'Phase E WebGPU post-FX sample effect is already idle'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const startPhaseEDogfoodXR = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    await engine.xr.startSession(PHASE_E_DOGFOOD_IDS.xrSession)
+    statusMessage.value = 'Started the Phase E XR sample session'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const stopPhaseEDogfoodXR = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    const stopped = await engine.xr.stopSession(PHASE_E_DOGFOOD_IDS.xrSession)
+    statusMessage.value = stopped
+      ? 'Stopped the Phase E XR sample session'
+      : 'Phase E XR sample session is already idle'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const startPhaseEDogfoodPhysics = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  const prepared = preparePhaseEDogfoodPhysicsBody(engine, engine.selection.current)
+
+  if (!prepared.ok) {
+    statusMessage.value = prepared.reason ?? 'Unable to prepare the Phase E physics sample'
+    syncRuntimeSnapshot(engine)
+    return
+  }
+
+  try {
+    await engine.physics.startWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)
+    statusMessage.value = 'Started the Phase E physics sample world'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const stepPhaseEDogfoodPhysics = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    await engine.physics.stepWorld(PHASE_E_DOGFOOD_IDS.physicsWorld, 1 / 60)
+    statusMessage.value = 'Stepped the Phase E physics sample world'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const stopPhaseEDogfoodPhysics = async () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  try {
+    const stopped = await engine.physics.stopWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)
+    statusMessage.value = stopped
+      ? 'Stopped the Phase E physics sample world'
+      : 'Phase E physics sample world is already idle'
+  } catch (error) {
+    statusMessage.value = resolveErrorMessage(error)
+  }
+
+  syncRuntimeSnapshot(engine)
+}
+
+const applyPhaseEScenarioResult = (result: PhaseEScenarioRunResult) => {
+  phaseEScenarioLabel.value = result.label
+  phaseEScenarioExpectation.value = result.expectation
+  phaseEScenarioSteps.value = result.steps
+  phaseEScenarioSummary.value = result.summary
+  statusMessage.value = result.statusMessage
+}
+
+const preparePhaseEScenarioRun = (
+  label: string,
+  expectation: string
+) => {
+  phaseEScenarioLabel.value = label
+  phaseEScenarioSteps.value = []
+  phaseEScenarioExpectation.value = expectation
+  phaseEScenarioSummary.value = null
+}
+
+const runPhaseEScenario = async (scenarioId: PhaseEScenarioDefinition['id']) => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return
+  }
+
+  if (scenarioId === 'unsupported-sweep') {
+    preparePhaseEScenarioRun(
+      'unsupported sweep running',
+      'Blocked results are expected on WebGL, on missing WebXR APIs, or when feature gates disable a capability. Only unexpected failures require investigation.'
+    )
+  } else if (scenarioId === 'selection-lifecycle-sweep') {
+    preparePhaseEScenarioRun(
+      'selection sweep running',
+      'This flow requires a current selection. TSL and Physics may still report blocked when support or lifecycle preconditions are not satisfied; that is an expected result, not a regression by itself.'
+    )
+  } else {
+    preparePhaseEScenarioRun(
+      'repeatability sweep running',
+      'This flow verifies that Phase E sample coordination can be entered, cleaned up, and entered again. Blocked is acceptable when selection or support preconditions are not satisfied; unexpected failures indicate cleanup asymmetry or re-entry regressions.'
+    )
+  }
+
+  try {
+    const result =
+      scenarioId === 'unsupported-sweep'
+        ? await runPhaseEUnsupportedSweepScenario(engine)
+        : scenarioId === 'selection-lifecycle-sweep'
+          ? await runPhaseESelectionSweepScenario(engine)
+          : await runPhaseERepeatabilitySweepScenario(engine)
+
+    applyPhaseEScenarioResult(result)
+  } finally {
+    syncRuntimeSnapshot(engine)
+  }
+}
+
+const toPhaseEDogfoodCardTone = (
+  status: string,
+  reason?: string | null
+): PhaseEDogfoodCard['tone'] => {
+  if (reason) {
+    return 'blocked'
+  }
+
+  if (
+    status.includes('active') ||
+    status.includes('enabled') ||
+    status.includes('running') ||
+    status.includes('completed')
+  ) {
+    return 'running'
+  }
+
+  return 'ready'
+}
+
+const formatPhaseESupportLabel = (
+  mode: 'native' | 'degraded' | 'unsupported',
+  reason: string | null
+): string => {
+  if (mode === 'native') {
+    return 'native'
+  }
+
+  return reason ? `${mode}: ${reason}` : mode
+}
+
+const buildPhaseEDogfoodCards = (engine: CerebroEngine): PhaseEDogfoodCard[] => {
+  const tslState = engine.tsl.state
+  const computeState = engine.compute.state
+  const webgpuPostfxState = engine.webgpuPostfx.state
+  const xrState = engine.xr.state
+  const physicsState = engine.physics.state
+  const sampleGraph =
+    tslState.graphs.find((graph) => graph.id === PHASE_E_DOGFOOD_IDS.tslGraph) ?? null
+  const sampleTask =
+    computeState.tasks.find((task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask) ?? null
+  const sampleEffect =
+    webgpuPostfxState.effects.find(
+      (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
+    ) ?? null
+  const sampleSession =
+    xrState.sessions.find((session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession) ?? null
+  const sampleWorld =
+    physicsState.worlds.find(
+      (world) => world.id === PHASE_E_DOGFOOD_IDS.physicsWorld
+    ) ?? null
+  const sampleBody =
+    physicsState.bodies.find((body) => body.id === PHASE_E_DOGFOOD_IDS.physicsBody) ?? null
+
+  return [
+    {
+      id: 'tsl',
+      title: 'TSL',
+      tone: toPhaseEDogfoodCardTone(
+        sampleGraph?.status ?? 'idle',
+        tslState.tslSupported ? null : `requires webgpu backend, current ${tslState.activeBackend}`
+      ),
+      status: sampleGraph?.status ?? 'idle',
+      summary: sampleGraph
+        ? `${sampleGraph.boundRuntimeBindingCount} runtime bindings / ${sampleGraph.boundObjectCount} material bindings`
+        : 'sample graph registered on demand from current selection',
+      detail: sampleGraph
+        ? sampleGraph.lastErrorMessage ??
+          `support ${tslState.tslSupported ? 'native' : `blocked by ${tslState.activeBackend}`}`
+        : `support ${tslState.tslSupported ? 'native' : `blocked by ${tslState.activeBackend}`}`,
+    },
+    {
+      id: 'compute',
+      title: 'Compute',
+      tone: toPhaseEDogfoodCardTone(
+        sampleTask?.status ?? 'idle',
+        computeState.computeSupported
+          ? null
+          : `requires webgpu backend, current ${computeState.activeBackend}`
+      ),
+      status: sampleTask?.status ?? 'idle',
+      summary: sampleTask
+        ? `${sampleTask.boundResourceCount} resources / ${sampleTask.boundRuntimeBindingCount} runtime bindings`
+        : `${computeState.registeredResourceCount} resources / ${computeState.registeredTaskCount} tasks`,
+      detail: sampleTask?.lastErrorMessage ??
+        `support ${computeState.computeSupported ? 'native' : `blocked by ${computeState.activeBackend}`}`,
+    },
+    {
+      id: 'webgpu-postfx',
+      title: 'WebGPU PostFX',
+      tone: toPhaseEDogfoodCardTone(
+        sampleEffect?.status ?? 'idle',
+        webgpuPostfxState.support.reason
+      ),
+      status: sampleEffect?.status ?? 'idle',
+      summary: sampleEffect
+        ? `${sampleEffect.boundPipelineCount} pipelines / ${sampleEffect.boundPostProcessingCount} post bindings`
+        : `${webgpuPostfxState.registeredPipelineCount} pipelines / ${webgpuPostfxState.registeredEffectCount} effects`,
+      detail:
+        sampleEffect?.lastErrorMessage ??
+        formatPhaseESupportLabel(
+          webgpuPostfxState.support.mode,
+          webgpuPostfxState.support.reason
+        ),
+    },
+    {
+      id: 'xr',
+      title: 'XR',
+      tone: toPhaseEDogfoodCardTone(sampleSession?.status ?? 'idle', xrState.support.reason),
+      status: sampleSession?.status ?? 'idle',
+      summary: sampleSession
+        ? `${sampleSession.boundCapabilityCount} capabilities / ${sampleSession.boundRuntimeBindingCount} runtime bindings`
+        : `${xrState.registeredCapabilityCount} capabilities / ${xrState.registeredSessionCount} sessions`,
+      detail:
+        sampleSession?.lastErrorMessage ??
+        `${formatPhaseESupportLabel(xrState.support.mode, xrState.support.reason)} / webxr api ${xrState.xrApiAvailable ? 'available' : 'missing'}`,
+    },
+    {
+      id: 'physics',
+      title: 'Physics',
+      tone: toPhaseEDogfoodCardTone(sampleWorld?.status ?? 'idle', physicsState.support.reason),
+      status: sampleWorld?.status ?? 'idle',
+      summary: sampleWorld
+        ? `${sampleWorld.boundBackendCount} backends / ${sampleWorld.boundRuntimeBindingCount} runtime bindings / ${sampleWorld.stepCount} steps`
+        : `${physicsState.registeredBackendCount} backends / ${physicsState.registeredWorldCount} worlds`,
+      detail:
+        sampleWorld?.lastErrorMessage ??
+        sampleBody?.resolvedObjectName ??
+        sampleBody?.objectName ??
+        formatPhaseESupportLabel(
+          physicsState.support.mode,
+          physicsState.support.reason
+        ),
+    },
+  ]
+}
+
+const PHASE_E_DIAGNOSTIC_MODULES = new Set([
+  'TSLManager',
+  'ComputeManager',
+  'WebGPUPostFXManager',
+  'XRManager',
+  'PhysicsManager',
+])
+
+const formatDiagnosticTime = (timestamp: number): string =>
+  new Date(timestamp).toLocaleTimeString('zh-CN', {
+    hour12: false,
+  })
+
+const formatDiagnosticContext = (context: Record<string, unknown> | undefined): string => {
+  if (!context) {
+    return ''
+  }
+
+  const entries = Object.entries(context).slice(0, 3)
+
+  if (entries.length === 0) {
+    return ''
+  }
+
+  return entries
+    .map(([key, value]) => {
+      if (Array.isArray(value)) {
+        return `${key}=${value.join(',')}`
+      }
+
+      if (value === null || value === undefined) {
+        return `${key}=null`
+      }
+
+      if (typeof value === 'object') {
+        return `${key}=[object]`
+      }
+
+      return `${key}=${String(value)}`
+    })
+    .join(' / ')
+}
+
+const buildPhaseERecentIssueEntries = (
+  diagnosticsSnapshot: ReturnType<CerebroEngine['diagnostics']['getSnapshot']>
+): PhaseEDiagnosticEntry[] => {
+  const degradationEntries = diagnosticsSnapshot.recentDegradations
+    .filter((entry) => PHASE_E_DIAGNOSTIC_MODULES.has(entry.module))
+    .map((entry) => ({
+      id: `degradation-${entry.timestamp}-${entry.module}-${entry.target}`,
+      tone:
+        entry.kind === 'fallback' || entry.kind === 'degraded'
+          ? ('warn' as const)
+          : ('error' as const),
+      title: `${entry.module} / ${entry.kind}`,
+      detail: [entry.reason, formatDiagnosticContext(entry.context)]
+        .filter((item) => item.length > 0)
+        .join(' / '),
+      timestampLabel: formatDiagnosticTime(entry.timestamp),
+      timestamp: entry.timestamp,
+    }))
+
+  const errorEntries = diagnosticsSnapshot.recentErrors
+    .filter((entry) => PHASE_E_DIAGNOSTIC_MODULES.has(entry.module))
+    .map((entry) => ({
+      id: `error-${entry.timestamp}-${entry.code}`,
+      tone: 'error' as const,
+      title: `${entry.module} / ${entry.code}`,
+      detail: [entry.message, formatDiagnosticContext(entry.context)]
+        .filter((item) => item.length > 0)
+        .join(' / '),
+      timestampLabel: formatDiagnosticTime(entry.timestamp),
+      timestamp: entry.timestamp,
+    }))
+
+  return [...degradationEntries, ...errorEntries]
+    .sort((left, right) => right.timestamp - left.timestamp)
+    .slice(0, 6)
+    .map(({ timestamp, ...entry }) => entry)
+}
+
+const buildPhaseERecentEventEntries = (
+  diagnosticsSnapshot: ReturnType<CerebroEngine['diagnostics']['getSnapshot']>
+): PhaseEDiagnosticEntry[] =>
+  diagnosticsSnapshot.recentEvents
+    .filter((entry) => PHASE_E_DIAGNOSTIC_MODULES.has(entry.module))
+    .slice()
+    .reverse()
+    .slice(0, 6)
+    .map((entry) => ({
+      id: `event-${entry.timestamp}-${entry.event}`,
+      tone:
+        entry.level === 'error' || entry.level === 'fatal'
+          ? 'error'
+          : entry.level === 'warn'
+            ? 'warn'
+            : 'info',
+      title: `${entry.module} / ${entry.event}`,
+      detail: [entry.message, formatDiagnosticContext(entry.context)]
+        .filter((item) => item.length > 0)
+        .join(' / '),
+      timestampLabel: formatDiagnosticTime(entry.timestamp),
+    }))
+
 const cleanupSubscriptions = () => {
   while (cleanupCallbacks.length > 0) {
     const cleanup = cleanupCallbacks.pop()
@@ -1471,6 +2018,18 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
     `radius:${postProcessingState.bloomRadius.toFixed(2)}`,
     `threshold:${postProcessingState.bloomThreshold.toFixed(2)}`,
   ].join(' / ')
+  tslRuntimeLabel.value = formatPhaseEDogfoodTSLLabel(engine.tsl.state)
+  computeRuntimeLabel.value = formatPhaseEDogfoodComputeLabel(engine.compute.state)
+  webgpuPostfxRuntimeLabel.value = formatPhaseEDogfoodPostFXLabel(
+    engine.webgpuPostfx.state
+  )
+  xrRuntimeLabel.value = formatPhaseEDogfoodXRLabel(engine.xr.state)
+  physicsRuntimeLabel.value = formatPhaseEDogfoodPhysicsLabel(engine.physics.state)
+  phaseEDogfoodCards.value = buildPhaseEDogfoodCards(engine)
+  phaseERecentIssueEntries.value =
+    buildPhaseERecentIssueEntries(diagnosticsSnapshot)
+  phaseERecentEventEntries.value =
+    buildPhaseERecentEventEntries(diagnosticsSnapshot)
   timePaused.value = timeState.paused
   timeLabel.value = `${timeState.paused ? 'paused' : 'running'} / ${timeState.elapsedSeconds.toFixed(2)}s`
   const firstActiveClip = animationState.activeClips[0]
@@ -1595,7 +2154,7 @@ const resolveErrorMessage = (error: unknown): string => {
       </header>
 
       <p class="description">
-        该示例只使用稳定 facade：assets、helpers、scene、capabilities、render、events、camera、selection、environment、materials、highlight、textures、transform、shadow、postprocessing、time、animation。
+        该示例只使用稳定 facade：assets、helpers、scene、capabilities、render、events、camera、selection、environment、materials、highlight、textures、transform、shadow、postprocessing、time、animation、tsl、compute、webgpuPostfx、xr 和 physics。
       </p>
 
       <div class="input-section">
@@ -1865,6 +2424,152 @@ const resolveErrorMessage = (error: unknown): string => {
         <button class="secondary-button" type="button" @click="pauseSelectionAnimation">暂停当前选中动画</button>
         <button class="secondary-button" type="button" @click="resumeSelectionAnimation">恢复当前选中动画</button>
         <button class="secondary-button" type="button" @click="stopAllAnimations">停止全部动画</button>
+        <div class="subsection-title">Phase E Dogfood</div>
+        <p class="subsection-description">
+          用这组按钮在 playground 里直接消费 `TSL`、`Compute`、`WebGPU PostFX`、`XR` 和 `Physics` facade。选中对象后可以试 `TSL` 和 `Physics`，其余能力会根据 backend 和 feature gate 给出可观察的成功或退化结果。
+        </p>
+        <div class="phase-e-card-list">
+          <article
+            v-for="card in phaseEDogfoodCards"
+            :key="card.id"
+            class="phase-e-card"
+            :data-tone="card.tone"
+          >
+            <div class="phase-e-card-header">
+              <span class="phase-e-card-title">{{ card.title }}</span>
+              <span class="phase-e-card-status">{{ card.status }}</span>
+            </div>
+            <p class="phase-e-card-summary">{{ card.summary }}</p>
+            <p class="phase-e-card-detail">{{ card.detail }}</p>
+          </article>
+        </div>
+        <div class="subsection-title">Phase E Diagnostics</div>
+        <div class="phase-e-diagnostic-guide">
+          <article class="phase-e-diagnostic-note" data-tone="info">
+            <div class="phase-e-diagnostic-note-title">blocked</div>
+            <p class="phase-e-diagnostic-note-detail">
+              Precondition, backend, API, or feature gate is not satisfied. This is often an expected result on the current runtime.
+            </p>
+          </article>
+          <article class="phase-e-diagnostic-note" data-tone="warn">
+            <div class="phase-e-diagnostic-note-title">degraded</div>
+            <p class="phase-e-diagnostic-note-detail">
+              The manager stayed on a structured fallback path. Check Recent Issues and Recent Events to understand which capability was reduced.
+            </p>
+          </article>
+          <article class="phase-e-diagnostic-note" data-tone="error">
+            <div class="phase-e-diagnostic-note-title">failed</div>
+            <p class="phase-e-diagnostic-note-detail">
+              An unexpected runtime or contract failure occurred. This path needs investigation rather than simple capability interpretation.
+            </p>
+          </article>
+        </div>
+        <div class="phase-e-log-grid">
+          <section class="phase-e-log-panel">
+            <div class="phase-e-log-header">
+              <span>Recent Issues</span>
+              <span>{{ phaseERecentIssueEntries.length }}</span>
+            </div>
+            <div v-if="phaseERecentIssueEntries.length === 0" class="phase-e-log-empty">
+              No recent Phase E degradations or errors.
+            </div>
+            <article
+              v-for="entry in phaseERecentIssueEntries"
+              :key="entry.id"
+              class="phase-e-log-entry"
+              :data-tone="entry.tone"
+            >
+              <div class="phase-e-log-meta">
+                <span class="phase-e-log-title">{{ entry.title }}</span>
+                <span class="phase-e-log-time">{{ entry.timestampLabel }}</span>
+              </div>
+              <p class="phase-e-log-detail">{{ entry.detail }}</p>
+            </article>
+          </section>
+          <section class="phase-e-log-panel">
+            <div class="phase-e-log-header">
+              <span>Recent Events</span>
+              <span>{{ phaseERecentEventEntries.length }}</span>
+            </div>
+            <div v-if="phaseERecentEventEntries.length === 0" class="phase-e-log-empty">
+              No recent Phase E runtime events yet.
+            </div>
+            <article
+              v-for="entry in phaseERecentEventEntries"
+              :key="entry.id"
+              class="phase-e-log-entry"
+              :data-tone="entry.tone"
+            >
+              <div class="phase-e-log-meta">
+                <span class="phase-e-log-title">{{ entry.title }}</span>
+                <span class="phase-e-log-time">{{ entry.timestampLabel }}</span>
+              </div>
+              <p class="phase-e-log-detail">{{ entry.detail }}</p>
+            </article>
+          </section>
+        </div>
+        <div class="subsection-title">Phase E Scenarios</div>
+        <p class="subsection-description">
+          用预设流快速复现阶段 E 的两类核心状态：一类是 WebGL / API 不满足时的退化路径，一类是选中对象参与的 runtime lifecycle。
+        </p>
+        <div class="phase-e-scenario-header">
+          <span class="phase-e-scenario-label">{{ phaseEScenarioLabel }}</span>
+          <span class="phase-e-scenario-count">{{ phaseEScenarioSteps.length }} steps</span>
+        </div>
+        <article class="phase-e-scenario-summary" data-tone="info">
+          <div class="phase-e-scenario-summary-title">Scenario expectation</div>
+          <p class="phase-e-scenario-summary-detail">{{ phaseEScenarioExpectation }}</p>
+        </article>
+        <article
+          v-if="phaseEScenarioSummary"
+          class="phase-e-scenario-summary"
+          :data-tone="phaseEScenarioSummary.tone"
+        >
+          <div class="phase-e-scenario-summary-title">{{ phaseEScenarioSummary.title }}</div>
+          <p class="phase-e-scenario-summary-detail">{{ phaseEScenarioSummary.detail }}</p>
+        </article>
+        <div class="phase-e-scenario-actions">
+          <article
+            v-for="scenario in phaseEScenarioDefinitions"
+            :key="scenario.id"
+            class="phase-e-scenario-action-card"
+          >
+            <div class="phase-e-scenario-action-title">{{ scenario.title }}</div>
+            <p class="phase-e-scenario-action-detail">{{ scenario.description }}</p>
+            <button
+              class="action-button"
+              type="button"
+              @click="runPhaseEScenario(scenario.id)"
+            >
+              {{ scenario.buttonLabel }}
+            </button>
+          </article>
+        </div>
+        <div v-if="phaseEScenarioSteps.length > 0" class="phase-e-scenario-list">
+          <article
+            v-for="step in phaseEScenarioSteps"
+            :key="step.id"
+            class="phase-e-scenario-step"
+            :data-outcome="step.outcome"
+          >
+            <div class="phase-e-scenario-step-header">
+              <span class="phase-e-scenario-step-label">{{ step.label }}</span>
+              <span class="phase-e-scenario-step-outcome">{{ step.outcome }}</span>
+            </div>
+            <p class="phase-e-scenario-step-detail">{{ step.detail }}</p>
+            <p class="phase-e-scenario-step-expectation">{{ step.expectation }}</p>
+          </article>
+        </div>
+        <button class="action-button" type="button" @click="activatePhaseEDogfoodTSL">Activate Phase E TSL Graph</button>
+        <button class="secondary-button" type="button" @click="deactivatePhaseEDogfoodTSL">Deactivate Phase E TSL Graph</button>
+        <button class="action-button" type="button" @click="runPhaseEDogfoodCompute">Run Phase E Compute Task</button>
+        <button class="action-button" type="button" @click="enablePhaseEDogfoodWebGPUPostFX">Enable Phase E WebGPU PostFX</button>
+        <button class="secondary-button" type="button" @click="disablePhaseEDogfoodWebGPUPostFX">Disable Phase E WebGPU PostFX</button>
+        <button class="action-button" type="button" @click="startPhaseEDogfoodXR">Start Phase E XR Session</button>
+        <button class="secondary-button" type="button" @click="stopPhaseEDogfoodXR">Stop Phase E XR Session</button>
+        <button class="action-button" type="button" @click="startPhaseEDogfoodPhysics">Start Phase E Physics World</button>
+        <button class="secondary-button" type="button" @click="stepPhaseEDogfoodPhysics">Step Phase E Physics World</button>
+        <button class="secondary-button" type="button" @click="stopPhaseEDogfoodPhysics">Stop Phase E Physics World</button>
       </div>
 
       <div class="telemetry-card">
@@ -1883,6 +2588,11 @@ const resolveErrorMessage = (error: unknown): string => {
         <div class="telemetry-row"><span class="telemetry-label">Shadow</span><span>{{ shadowLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Gizmo</span><span>{{ gizmoLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">PostFX</span><span>{{ postprocessingLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">TSL</span><span>{{ tslRuntimeLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Compute</span><span>{{ computeRuntimeLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">WebGPU PostFX</span><span>{{ webgpuPostfxRuntimeLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">XR</span><span>{{ xrRuntimeLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Physics</span><span>{{ physicsRuntimeLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Time</span><span>{{ timeLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Animation</span><span>{{ animationLabel }}</span></div>
       </div>
@@ -2030,6 +2740,299 @@ h2 {
   gap: 12px;
 }
 
+.subsection-title {
+  margin-top: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8bd3ff;
+}
+
+.subsection-description {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: #9fb7cb;
+}
+
+.phase-e-card-list {
+  display: grid;
+  gap: 10px;
+}
+
+.phase-e-card {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02)),
+    rgba(4, 11, 19, 0.82);
+}
+
+.phase-e-card[data-tone='running'] {
+  border-color: rgba(255, 196, 107, 0.34);
+  box-shadow: inset 0 0 0 1px rgba(255, 196, 107, 0.08);
+}
+
+.phase-e-card[data-tone='blocked'] {
+  border-color: rgba(255, 127, 127, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(255, 127, 127, 0.06);
+}
+
+.phase-e-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.phase-e-card-title,
+.phase-e-card-status {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.phase-e-card-title {
+  color: #f4f8fc;
+}
+
+.phase-e-card-status {
+  color: #8bd3ff;
+}
+
+.phase-e-card-summary,
+.phase-e-card-detail {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.phase-e-card-summary {
+  color: #dce8f4;
+}
+
+.phase-e-card-detail {
+  color: #9fb7cb;
+}
+
+.phase-e-log-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.phase-e-diagnostic-guide {
+  display: grid;
+  gap: 10px;
+}
+
+.phase-e-diagnostic-note,
+.phase-e-scenario-summary {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background: rgba(4, 11, 19, 0.74);
+}
+
+.phase-e-diagnostic-note[data-tone='warn'],
+.phase-e-scenario-summary[data-tone='blocked'] {
+  border-color: rgba(255, 196, 107, 0.24);
+}
+
+.phase-e-diagnostic-note[data-tone='error'],
+.phase-e-scenario-summary[data-tone='failed'] {
+  border-color: rgba(255, 127, 127, 0.22);
+}
+
+.phase-e-scenario-summary[data-tone='passed'] {
+  border-color: rgba(110, 216, 170, 0.22);
+}
+
+.phase-e-diagnostic-note-title,
+.phase-e-scenario-summary-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #eff6fc;
+}
+
+.phase-e-diagnostic-note-detail,
+.phase-e-scenario-summary-detail,
+.phase-e-scenario-step-expectation {
+  margin: 8px 0 0;
+  font-size: 0.77rem;
+  line-height: 1.55;
+  color: #a9bfd0;
+}
+
+.phase-e-log-panel {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background: rgba(4, 11, 19, 0.74);
+  display: grid;
+  gap: 10px;
+}
+
+.phase-e-log-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8bd3ff;
+}
+
+.phase-e-log-empty {
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: #89a1b5;
+}
+
+.phase-e-log-entry {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.phase-e-log-entry[data-tone='warn'] {
+  border-color: rgba(255, 196, 107, 0.2);
+}
+
+.phase-e-log-entry[data-tone='error'] {
+  border-color: rgba(255, 127, 127, 0.22);
+}
+
+.phase-e-log-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.phase-e-log-title,
+.phase-e-log-time {
+  font-size: 0.75rem;
+}
+
+.phase-e-log-title {
+  font-weight: 700;
+  color: #eff6fc;
+}
+
+.phase-e-log-time {
+  color: #89a1b5;
+  white-space: nowrap;
+}
+
+.phase-e-log-detail {
+  margin: 8px 0 0;
+  font-size: 0.77rem;
+  line-height: 1.55;
+  color: #a9bfd0;
+  overflow-wrap: anywhere;
+}
+
+.phase-e-scenario-header,
+.phase-e-scenario-step-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.phase-e-scenario-header {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background: rgba(4, 11, 19, 0.68);
+}
+
+.phase-e-scenario-label,
+.phase-e-scenario-count,
+.phase-e-scenario-step-label,
+.phase-e-scenario-step-outcome {
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.phase-e-scenario-label,
+.phase-e-scenario-step-label {
+  font-weight: 700;
+  color: #eff6fc;
+}
+
+.phase-e-scenario-count,
+.phase-e-scenario-step-outcome {
+  color: #8bd3ff;
+  white-space: nowrap;
+}
+
+.phase-e-scenario-actions,
+.phase-e-scenario-list {
+  display: grid;
+  gap: 10px;
+}
+
+.phase-e-scenario-action-card {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background: rgba(4, 11, 19, 0.68);
+  display: grid;
+  gap: 10px;
+}
+
+.phase-e-scenario-action-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #eff6fc;
+}
+
+.phase-e-scenario-action-detail {
+  margin: 0;
+  font-size: 0.77rem;
+  line-height: 1.55;
+  color: #a9bfd0;
+}
+
+.phase-e-scenario-step {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.phase-e-scenario-step[data-outcome='passed'] {
+  border-color: rgba(110, 216, 170, 0.22);
+}
+
+.phase-e-scenario-step[data-outcome='blocked'] {
+  border-color: rgba(255, 196, 107, 0.22);
+}
+
+.phase-e-scenario-step[data-outcome='failed'] {
+  border-color: rgba(255, 127, 127, 0.22);
+}
+
+.phase-e-scenario-step-detail {
+  margin: 8px 0 0;
+  font-size: 0.77rem;
+  line-height: 1.55;
+  color: #a9bfd0;
+  overflow-wrap: anywhere;
+}
+
 .checkbox-item {
   display: flex;
   align-items: center;
@@ -2116,6 +3119,7 @@ h2 {
   display: flex;
   justify-content: space-between;
   gap: 16px;
+  align-items: flex-start;
   font-size: 0.78rem;
   color: #dbe7f3;
 }
@@ -2124,6 +3128,13 @@ h2 {
   color: #7f97ae;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+  flex: 0 0 96px;
+}
+
+.telemetry-row span:last-child {
+  flex: 1 1 auto;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .status-bar {

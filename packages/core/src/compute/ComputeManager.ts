@@ -3,36 +3,78 @@ import { COMPUTE_ERROR_CODES } from '../diagnostics/error-codes'
 import type { DiagnosticsManager } from '../diagnostics/DiagnosticsManager'
 import type { CerebroErrorPayload } from '../diagnostics/types'
 import type { LifecycleParticipant } from '../lifecycle/types'
-import type { RenderBackendState } from '../render/types'
 import type { CapabilityManager } from '../capabilities/CapabilityManager'
 import type {
+  ComputeResourceAccess,
+  ComputeResourceBindingLifecycleContext,
+  ComputeResourceDefinition,
+  ComputeResourceSnapshot,
   ComputeState,
   ComputeTaskBackend,
   ComputeTaskDefinition,
+  ComputeTaskRuntimeBindingContext,
+  ComputeTaskRuntimeBindingDefinition,
+  ComputeTaskRuntimeBindingSnapshot,
+  ComputeTaskResourceBindingDefinition,
+  ComputeTaskResourceBindingSnapshot,
   ComputeTaskSnapshot,
   ComputeTaskStatus,
 } from './types'
+
+interface InternalComputeResourceEntry {
+  id: string
+  label: string | null
+  kind: ComputeResourceDefinition['kind']
+  size: number | null
+  format: string | null
+  acquire: ComputeResourceDefinition['acquire']
+  release: ComputeResourceDefinition['release']
+  lastAcquiredAt: number | null
+  lastReleasedAt: number | null
+  lastErrorMessage: string | null
+}
 
 interface InternalComputeTaskEntry {
   id: string
   label: string | null
   backend: ComputeTaskBackend
+  resourceBindings: ComputeTaskResourceBindingDefinition[]
+  runtimeBindings: ComputeTaskRuntimeBindingDefinition[]
+  coordinate: ComputeTaskDefinition['coordinate']
   run: ComputeTaskDefinition['run']
+  decoordinate: ComputeTaskDefinition['decoordinate']
   status: ComputeTaskStatus
   runCount: number
   lastStartedAt: number | null
   lastCompletedAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  boundRuntimeBindings: ComputeTaskRuntimeBindingSnapshot[]
+}
+
+interface InternalActiveResourceClaim {
+  taskId: string
+  access: ComputeResourceAccess
+}
+
+interface ResolvedComputeTaskBinding {
+  resource: InternalComputeResourceEntry
+  snapshot: ComputeTaskResourceBindingSnapshot
+}
+
+interface ResolvedComputeTaskRuntimeBinding {
+  binding: ComputeTaskRuntimeBindingDefinition
+  snapshot: ComputeTaskRuntimeBindingSnapshot
 }
 
 /**
- * 维护最小 compute 任务骨架。
- * 当前先统一承接任务注册、执行状态与 diagnostics，对具体 GPU compute 实现保持开放。
+ * 缁存姢鏈€灏?compute 浠诲姟楠ㄦ灦銆? * 褰撳墠鍏堢粺涓€鎵挎帴浠诲姟娉ㄥ唽銆佹墽琛岀姸鎬佷笌 diagnostics锛屽鍏蜂綋 GPU compute 瀹炵幇淇濇寔寮€鏀俱€?
  */
 export class ComputeManager implements LifecycleParticipant {
+  private readonly resources = new Map<string, InternalComputeResourceEntry>()
   private readonly tasks = new Map<string, InternalComputeTaskEntry>()
   private readonly runningTaskIds = new Set<string>()
+  private readonly activeResourceClaims = new Map<string, InternalActiveResourceClaim[]>()
 
   constructor(
     private readonly capabilityManager: Pick<CapabilityManager, 'state'>,
@@ -41,15 +83,64 @@ export class ComputeManager implements LifecycleParticipant {
 
   public get state(): Readonly<ComputeState> {
     const activeBackend = this.capabilityManager.state.backend
+    const resources = [...this.resources.values()].map((resource) =>
+      this.toResourceSnapshot(resource)
+    )
     const tasks = [...this.tasks.values()].map((task) => this.toTaskSnapshot(task))
 
     return {
       activeBackend,
       computeSupported: activeBackend === 'webgpu',
+      registeredResourceCount: resources.length,
       registeredTaskCount: tasks.length,
       runningTaskCount: this.runningTaskIds.size,
+      activeBindingCount: [...this.activeResourceClaims.values()].reduce(
+        (count, claims) => count + claims.length,
+        0
+      ),
+      activeRuntimeBindingCount: tasks.reduce(
+        (count, task) => count + task.boundRuntimeBindingCount,
+        0
+      ),
+      resources,
       tasks,
     }
+  }
+
+  public registerResource(definition: ComputeResourceDefinition): boolean {
+    const id = definition.id.trim()
+
+    if (id.length === 0 || this.resources.has(id)) {
+      return false
+    }
+
+    const entry: InternalComputeResourceEntry = {
+      id,
+      label: definition.label?.trim() || null,
+      kind: definition.kind,
+      size: definition.size ?? null,
+      format: definition.format?.trim() || null,
+      acquire: definition.acquire,
+      release: definition.release,
+      lastAcquiredAt: null,
+      lastReleasedAt: null,
+      lastErrorMessage: null,
+    }
+
+    this.resources.set(id, entry)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'ComputeManager',
+      event: 'computeResourceRegistered',
+      message: `Compute resource "${id}" registered successfully.`,
+      phase: 'runtime',
+      context: {
+        resourceId: id,
+        resourceKind: entry.kind,
+      },
+    })
+
+    return true
   }
 
   public registerTask(definition: ComputeTaskDefinition): boolean {
@@ -63,13 +154,18 @@ export class ComputeManager implements LifecycleParticipant {
       id,
       label: definition.label?.trim() || null,
       backend: definition.backend ?? 'webgpu',
+      resourceBindings: definition.resourceBindings ?? [],
+      runtimeBindings: definition.runtimeBindings ?? [],
+      coordinate: definition.coordinate,
       run: definition.run,
+      decoordinate: definition.decoordinate,
       status: 'idle',
       runCount: 0,
       lastStartedAt: null,
       lastCompletedAt: null,
       lastDurationMs: null,
       lastErrorMessage: null,
+      boundRuntimeBindings: [],
     }
 
     this.tasks.set(id, entry)
@@ -82,6 +178,31 @@ export class ComputeManager implements LifecycleParticipant {
       context: {
         taskId: id,
         backend: entry.backend,
+        boundResourceCount: entry.resourceBindings.length,
+        runtimeBindingCount: entry.runtimeBindings.length,
+      },
+    })
+
+    return true
+  }
+
+  public unregisterResource(resourceId: string): boolean {
+    const entry = this.resources.get(resourceId)
+
+    if (!entry || this.hasActiveResourceClaims(resourceId)) {
+      return false
+    }
+
+    this.resources.delete(resourceId)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'ComputeManager',
+      event: 'computeResourceUnregistered',
+      message: `Compute resource "${resourceId}" unregistered successfully.`,
+      phase: 'runtime',
+      context: {
+        resourceId,
+        resourceKind: entry.kind,
       },
     })
 
@@ -178,12 +299,21 @@ export class ComputeManager implements LifecycleParticipant {
 
     const attempt = entry.runCount + 1
     const startedAt = Date.now()
+    const resolvedBindings = this.resolveTaskBindings(entry, attempt)
+    const resolvedRuntimeBindings = this.resolveTaskRuntimeBindings(
+      entry,
+      attempt,
+      resolvedBindings
+    )
+    const acquiredBindings: ResolvedComputeTaskBinding[] = []
+    const coordinatedRuntimeBindings: ResolvedComputeTaskRuntimeBinding[] = []
     this.runningTaskIds.add(taskId)
     entry.status = 'running'
     entry.lastStartedAt = startedAt
     entry.lastCompletedAt = null
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
+    entry.boundRuntimeBindings = resolvedRuntimeBindings.map((binding) => binding.snapshot)
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -195,20 +325,44 @@ export class ComputeManager implements LifecycleParticipant {
         taskId,
         backend: entry.backend,
         attempt,
+        boundResourceCount: resolvedBindings.length,
+        runtimeBindingCount: resolvedRuntimeBindings.length,
       },
     })
 
     try {
+      await this.acquireResolvedBindings(taskId, entry.backend, attempt, resolvedBindings)
+      acquiredBindings.push(...resolvedBindings)
+      await this.coordinateResolvedRuntimeBindings(
+        entry.backend,
+        attempt,
+        resolvedRuntimeBindings,
+        entry
+      )
+      coordinatedRuntimeBindings.push(...resolvedRuntimeBindings)
+
       await entry.run({
         backend: entry.backend,
         attempt,
+        resourceBindings: resolvedBindings.map((binding) => binding.snapshot),
+        runtimeBindings: entry.boundRuntimeBindings,
       })
+
+      await this.decoordinateResolvedRuntimeBindings(
+        entry.backend,
+        attempt,
+        coordinatedRuntimeBindings,
+        entry
+      )
+      coordinatedRuntimeBindings.length = 0
+      await this.releaseResolvedBindings(taskId, entry.backend, attempt, acquiredBindings)
 
       const completedAt = Date.now()
       entry.status = 'completed'
       entry.runCount = attempt
       entry.lastCompletedAt = completedAt
       entry.lastDurationMs = completedAt - startedAt
+      entry.boundRuntimeBindings = []
 
       this.diagnosticsManager.recordEvent({
         level: 'info',
@@ -220,16 +374,27 @@ export class ComputeManager implements LifecycleParticipant {
           taskId,
           backend: entry.backend,
           attempt,
+          boundResourceCount: resolvedBindings.length,
+          runtimeBindingCount: resolvedRuntimeBindings.length,
           durationMs: entry.lastDurationMs,
         },
       })
     } catch (error) {
+      await this.decoordinateResolvedRuntimeBindings(
+        entry.backend,
+        attempt,
+        coordinatedRuntimeBindings,
+        entry
+      )
+      await this.releaseResolvedBindings(taskId, entry.backend, attempt, acquiredBindings)
+
       const completedAt = Date.now()
       entry.status = 'failed'
       entry.runCount = attempt
       entry.lastCompletedAt = completedAt
       entry.lastDurationMs = completedAt - startedAt
       entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
+      entry.boundRuntimeBindings = []
 
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: COMPUTE_ERROR_CODES.TASK_FAILED,
@@ -242,6 +407,8 @@ export class ComputeManager implements LifecycleParticipant {
           taskId,
           backend: entry.backend,
           attempt,
+          boundResourceCount: resolvedBindings.length,
+          runtimeBindingCount: resolvedRuntimeBindings.length,
         },
       })
 
@@ -254,8 +421,29 @@ export class ComputeManager implements LifecycleParticipant {
   }
 
   public dispose(): void {
+    this.activeResourceClaims.clear()
     this.runningTaskIds.clear()
     this.tasks.clear()
+    this.resources.clear()
+  }
+
+  private toResourceSnapshot(
+    resource: InternalComputeResourceEntry
+  ): ComputeResourceSnapshot {
+    const claims = this.activeResourceClaims.get(resource.id) ?? []
+
+    return {
+      id: resource.id,
+      label: resource.label,
+      kind: resource.kind,
+      size: resource.size,
+      format: resource.format,
+      activeBindingCount: claims.length,
+      ownerTaskIds: claims.map((claim) => claim.taskId),
+      lastAcquiredAt: resource.lastAcquiredAt,
+      lastReleasedAt: resource.lastReleasedAt,
+      lastErrorMessage: resource.lastErrorMessage,
+    }
   }
 
   private toTaskSnapshot(task: InternalComputeTaskEntry): ComputeTaskSnapshot {
@@ -269,6 +457,564 @@ export class ComputeManager implements LifecycleParticipant {
       lastCompletedAt: task.lastCompletedAt,
       lastDurationMs: task.lastDurationMs,
       lastErrorMessage: task.lastErrorMessage,
+      boundResourceCount: task.resourceBindings.length,
+      boundResources: task.resourceBindings.map((binding) =>
+        this.toTaskBindingSnapshot(binding)
+      ),
+      boundRuntimeBindingCount: task.boundRuntimeBindings.length,
+      boundRuntimeBindings:
+        task.boundRuntimeBindings.length > 0
+          ? task.boundRuntimeBindings
+          : task.runtimeBindings.map((binding) =>
+              this.toTaskRuntimeBindingSnapshot(binding)
+            ),
+    }
+  }
+
+  private toTaskBindingSnapshot(
+    binding: ComputeTaskResourceBindingDefinition
+  ): ComputeTaskResourceBindingSnapshot {
+    const resourceId = binding.resourceId.trim()
+    const resource = this.resources.get(resourceId)
+
+    return {
+      resourceId,
+      resourceLabel: resource?.label ?? null,
+      resourceKind: resource?.kind ?? null,
+      access: binding.access ?? 'read-write',
+      alias: binding.alias?.trim() || null,
+      size: resource?.size ?? null,
+      format: resource?.format ?? null,
+    }
+  }
+
+  private toTaskRuntimeBindingSnapshot(
+    binding: ComputeTaskRuntimeBindingDefinition
+  ): ComputeTaskRuntimeBindingSnapshot {
+    const resourceBinding =
+      this.resolveTaskRuntimeBindingResourceBinding(binding) ?? null
+    const resourceId =
+      resourceBinding?.snapshot.resourceId.trim() ?? binding.resourceId?.trim() ?? ''
+    const resource = resourceId.length > 0 ? this.resources.get(resourceId) : null
+
+    return {
+      id: binding.id.trim(),
+      kind: binding.kind,
+      resourceId,
+      resourceLabel: resource?.label ?? null,
+      resourceKind: resource?.kind ?? null,
+      access: resourceBinding?.snapshot.access ?? 'read-write',
+      resourceAlias: resourceBinding?.snapshot.alias ?? null,
+      alias: binding.alias?.trim() || null,
+      byteOffset: binding.byteOffset ?? null,
+      byteLength: binding.byteLength ?? null,
+      origin: binding.origin ?? null,
+      size: binding.size ?? null,
+      format: resource?.format ?? null,
+    }
+  }
+
+  private resolveTaskBindings(
+    task: InternalComputeTaskEntry,
+    attempt: number
+  ): ResolvedComputeTaskBinding[] {
+    return task.resourceBindings.map((binding) => {
+      const resourceId = binding.resourceId.trim()
+
+      if (resourceId.length === 0) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+          level: 'error',
+          message: `Compute task "${task.id}" contains an empty resource binding.`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+          },
+        })
+      }
+
+      const resource = this.resources.get(resourceId)
+
+      if (!resource) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.RESOURCE_NOT_FOUND,
+          level: 'error',
+          message: `Compute task "${task.id}" references an unknown resource "${resourceId}".`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            resourceId,
+          },
+        })
+      }
+
+      const snapshot = this.toTaskBindingSnapshot(binding)
+
+      if (this.hasResourceConflict(resourceId, snapshot.access)) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+          level: 'error',
+          message: `Compute task "${task.id}" cannot bind resource "${resourceId}" because it is already claimed by another running task.`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            resourceId,
+            access: snapshot.access,
+            ownerTaskIds: (this.activeResourceClaims.get(resourceId) ?? []).map(
+              (claim) => claim.taskId
+            ),
+          },
+        })
+      }
+
+      return {
+        resource,
+        snapshot,
+      }
+    })
+  }
+
+  private resolveTaskRuntimeBindings(
+    task: InternalComputeTaskEntry,
+    attempt: number,
+    resourceBindings: ResolvedComputeTaskBinding[]
+  ): ResolvedComputeTaskRuntimeBinding[] {
+    const bindingsByResourceId = new Map<string, ResolvedComputeTaskBinding>()
+    const bindingsByAlias = new Map<string, ResolvedComputeTaskBinding>()
+    const bindingIds = new Set<string>()
+
+    for (const binding of resourceBindings) {
+      bindingsByResourceId.set(binding.snapshot.resourceId, binding)
+
+      if (binding.snapshot.alias) {
+        bindingsByAlias.set(binding.snapshot.alias, binding)
+      }
+    }
+
+    return task.runtimeBindings.map((binding) => {
+      const bindingId = binding.id.trim()
+
+      if (bindingId.length === 0) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `Compute task "${task.id}" contains an empty runtime binding id.`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+          },
+        })
+      }
+
+      if (bindingIds.has(bindingId)) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `Compute task "${task.id}" contains a duplicated runtime binding id "${bindingId}".`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            bindingId,
+          },
+        })
+      }
+      bindingIds.add(bindingId)
+
+      const resourceBinding =
+        this.resolveTaskRuntimeBindingResourceBinding(binding, bindingsByResourceId, bindingsByAlias)
+
+      if (!resourceBinding) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `Compute task "${task.id}" runtime binding "${bindingId}" does not reference a bound resource.`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            bindingId,
+            resourceId: binding.resourceId?.trim() || null,
+            resourceAlias: binding.resourceAlias?.trim() || null,
+          },
+        })
+      }
+
+      return {
+        binding,
+        snapshot: this.toResolvedTaskRuntimeBindingSnapshot(binding, resourceBinding, task, attempt),
+      }
+    })
+  }
+
+  private hasResourceConflict(
+    resourceId: string,
+    access: ComputeResourceAccess
+  ): boolean {
+    const claims = this.activeResourceClaims.get(resourceId) ?? []
+
+    if (claims.length === 0) {
+      return false
+    }
+
+    if (access === 'read') {
+      return claims.some((claim) => claim.access !== 'read')
+    }
+
+    return true
+  }
+
+  private resolveTaskRuntimeBindingResourceBinding(
+    binding: ComputeTaskRuntimeBindingDefinition,
+    bindingsByResourceId?: Map<string, ResolvedComputeTaskBinding>,
+    bindingsByAlias?: Map<string, ResolvedComputeTaskBinding>
+  ): ResolvedComputeTaskBinding | null {
+    const resourceAlias = binding.resourceAlias?.trim() || null
+    if (resourceAlias) {
+      return bindingsByAlias?.get(resourceAlias) ?? null
+    }
+
+    const resourceId = binding.resourceId?.trim() || null
+    if (resourceId) {
+      return bindingsByResourceId?.get(resourceId) ?? null
+    }
+
+    return null
+  }
+
+  private toResolvedTaskRuntimeBindingSnapshot(
+    binding: ComputeTaskRuntimeBindingDefinition,
+    resourceBinding: ResolvedComputeTaskBinding,
+    task: InternalComputeTaskEntry,
+    attempt: number
+  ): ComputeTaskRuntimeBindingSnapshot {
+    if (binding.kind === 'buffer-range') {
+      if (resourceBinding.snapshot.resourceKind !== 'storage-buffer') {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `Compute runtime binding "${binding.id.trim()}" expects a storage-buffer resource.`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            bindingId: binding.id.trim(),
+            resourceId: resourceBinding.snapshot.resourceId,
+            resourceKind: resourceBinding.snapshot.resourceKind,
+          },
+        })
+      }
+
+      const byteOffset = binding.byteOffset ?? 0
+      const byteLength = binding.byteLength ?? resourceBinding.snapshot.size
+
+      if (byteOffset < 0 || (byteLength !== null && byteLength <= 0)) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `Compute runtime binding "${binding.id.trim()}" contains an invalid buffer range.`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            bindingId: binding.id.trim(),
+            byteOffset,
+            byteLength,
+          },
+        })
+      }
+
+      return {
+        id: binding.id.trim(),
+        kind: binding.kind,
+        resourceId: resourceBinding.snapshot.resourceId,
+        resourceLabel: resourceBinding.snapshot.resourceLabel,
+        resourceKind: resourceBinding.snapshot.resourceKind,
+        access: resourceBinding.snapshot.access,
+        resourceAlias: resourceBinding.snapshot.alias,
+        alias: binding.alias?.trim() || null,
+        byteOffset,
+        byteLength,
+        origin: null,
+        size: null,
+        format: resourceBinding.snapshot.format,
+      }
+    }
+
+    if (resourceBinding.snapshot.resourceKind !== 'storage-texture') {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        level: 'error',
+        message: `Compute runtime binding "${binding.id.trim()}" expects a storage-texture resource.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend: task.backend,
+          attempt,
+          bindingId: binding.id.trim(),
+          resourceId: resourceBinding.snapshot.resourceId,
+          resourceKind: resourceBinding.snapshot.resourceKind,
+        },
+      })
+    }
+
+    const origin = binding.origin ?? [0, 0, 0]
+    const size = binding.size ?? [1, 1, 1]
+    const hasInvalidOrigin = origin.some((value) => value < 0)
+    const hasInvalidSize = size.some((value) => value <= 0)
+
+    if (hasInvalidOrigin || hasInvalidSize) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        level: 'error',
+        message: `Compute runtime binding "${binding.id.trim()}" contains an invalid texture region.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend: task.backend,
+          attempt,
+          bindingId: binding.id.trim(),
+          origin,
+          size,
+        },
+      })
+    }
+
+    return {
+      id: binding.id.trim(),
+      kind: binding.kind,
+      resourceId: resourceBinding.snapshot.resourceId,
+      resourceLabel: resourceBinding.snapshot.resourceLabel,
+      resourceKind: resourceBinding.snapshot.resourceKind,
+      access: resourceBinding.snapshot.access,
+      resourceAlias: resourceBinding.snapshot.alias,
+      alias: binding.alias?.trim() || null,
+      byteOffset: null,
+      byteLength: null,
+      origin,
+      size,
+      format: resourceBinding.snapshot.format,
+    }
+  }
+
+  private hasActiveResourceClaims(resourceId: string): boolean {
+    return (this.activeResourceClaims.get(resourceId) ?? []).length > 0
+  }
+
+  private async acquireResolvedBindings(
+    taskId: string,
+    backend: ComputeTaskBackend,
+    attempt: number,
+    bindings: ResolvedComputeTaskBinding[]
+  ): Promise<void> {
+    const acquiredBindings: ResolvedComputeTaskBinding[] = []
+
+    try {
+      for (const binding of bindings) {
+        this.addActiveResourceClaim(binding.snapshot.resourceId, {
+          taskId,
+          access: binding.snapshot.access,
+        })
+
+        await binding.resource.acquire?.(
+          this.toResourceLifecycleContext(taskId, backend, attempt, binding.snapshot)
+        )
+        binding.resource.lastAcquiredAt = Date.now()
+        binding.resource.lastErrorMessage = null
+        acquiredBindings.push(binding)
+      }
+    } catch (error) {
+      const failedBinding = bindings[acquiredBindings.length]
+
+      if (failedBinding) {
+        this.removeActiveResourceClaim(
+          failedBinding.snapshot.resourceId,
+          taskId,
+          failedBinding.snapshot.access
+        )
+        failedBinding.resource.lastErrorMessage =
+          error instanceof Error ? error.message : String(error)
+      }
+
+      await this.releaseResolvedBindings(taskId, backend, attempt, acquiredBindings)
+
+      if (error instanceof CerebroError) {
+        throw error
+      }
+
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        level: 'error',
+        message: `Compute task "${taskId}" failed while acquiring a bound resource.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        cause: error,
+        context: {
+          taskId,
+          backend,
+          attempt,
+          resourceId: failedBinding?.snapshot.resourceId ?? null,
+        },
+      })
+    }
+  }
+
+  private async releaseResolvedBindings(
+    taskId: string,
+    backend: ComputeTaskBackend,
+    attempt: number,
+    bindings: ResolvedComputeTaskBinding[]
+  ): Promise<void> {
+    for (const binding of [...bindings].reverse()) {
+      this.removeActiveResourceClaim(
+        binding.snapshot.resourceId,
+        taskId,
+        binding.snapshot.access
+      )
+      await binding.resource.release?.(
+        this.toResourceLifecycleContext(taskId, backend, attempt, binding.snapshot)
+      )
+      binding.resource.lastReleasedAt = Date.now()
+    }
+  }
+
+  private async coordinateResolvedRuntimeBindings(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    bindings: ResolvedComputeTaskRuntimeBinding[],
+    task: InternalComputeTaskEntry
+  ): Promise<void> {
+    if (!task.coordinate || bindings.length === 0) {
+      return
+    }
+
+    try {
+      await task.coordinate(
+        this.toRuntimeBindingContext(backend, attempt, bindings.map((binding) => binding.snapshot))
+      )
+    } catch (error) {
+      if (error instanceof CerebroError) {
+        throw error
+      }
+
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.RUNTIME_COORDINATION_FAILED,
+        level: 'error',
+        message: `Compute task "${task.id}" failed while coordinating runtime bindings.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        cause: error,
+        context: {
+          taskId: task.id,
+          backend,
+          attempt,
+          runtimeBindingCount: bindings.length,
+        },
+      })
+    }
+  }
+
+  private async decoordinateResolvedRuntimeBindings(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    bindings: ResolvedComputeTaskRuntimeBinding[],
+    task: InternalComputeTaskEntry
+  ): Promise<void> {
+    if (!task.decoordinate || bindings.length === 0) {
+      return
+    }
+
+    await task.decoordinate(
+      this.toRuntimeBindingContext(backend, attempt, bindings.map((binding) => binding.snapshot))
+    )
+  }
+
+  private addActiveResourceClaim(
+    resourceId: string,
+    claim: InternalActiveResourceClaim
+  ): void {
+    const claims = this.activeResourceClaims.get(resourceId) ?? []
+    claims.push(claim)
+    this.activeResourceClaims.set(resourceId, claims)
+  }
+
+  private removeActiveResourceClaim(
+    resourceId: string,
+    taskId: string,
+    access: ComputeResourceAccess
+  ): void {
+    const claims = this.activeResourceClaims.get(resourceId) ?? []
+    const nextClaims = claims.filter(
+      (claim) => !(claim.taskId === taskId && claim.access === access)
+    )
+
+    if (nextClaims.length === 0) {
+      this.activeResourceClaims.delete(resourceId)
+      return
+    }
+
+    this.activeResourceClaims.set(resourceId, nextClaims)
+  }
+
+  private toResourceLifecycleContext(
+    taskId: string,
+    backend: ComputeTaskBackend,
+    attempt: number,
+    binding: ComputeTaskResourceBindingSnapshot
+  ): ComputeResourceBindingLifecycleContext {
+    return {
+      backend,
+      taskId,
+      attempt,
+      resourceId: binding.resourceId,
+      access: binding.access,
+      alias: binding.alias,
+    }
+  }
+
+  private toRuntimeBindingContext(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
+  ): ComputeTaskRuntimeBindingContext {
+    return {
+      backend,
+      attempt,
+      runtimeBindings,
     }
   }
 

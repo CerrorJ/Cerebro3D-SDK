@@ -302,3 +302,227 @@
 阶段 E 的关键不是“马上把所有高级能力做全”，而是先把高级能力正式纳入 SDK 的稳定架构。
 
 当前 `TSLManager`、`ComputeManager`、`WebGPUPostFXManager` 与 `XRManager` 已经完成第一笔最小骨架，说明阶段 E 主线正在按规划展开。接下来最值得优先推进的，是补 `PhysicsManager` 的最小生命周期入口，并逐步把 `TSL`、`Compute`、`WebGPUPostFX` 从“稳定入口”推进到“真实能力绑定”。
+
+## 12. 2026-04-28 XR Runtime Coordination Update
+
+- `XRManager` 已在第一笔 `session/capability` 真实绑定之上，继续完成首轮 `runtimeBindings` 受控协同。
+- 当前 XR 已具备：
+  - `session.runtimeBindings` 定义与状态快照
+  - `reference-space / input-source / hit-test` 等 runtime 绑定语义
+  - capability `coordinate / decoordinate` 生命周期
+  - start/stop/failure rollback 中的 runtime coordination 编排
+  - runtime binding validation / structured error / diagnostics / tests
+- 因此 `E4 XRManager` 的最新口径应更新为：
+  - 已完成第一笔真实 `session/capability` 绑定
+  - 已完成首轮更深层 WebXR runtime coordination
+- 当前下次开始节点建议切换为：
+  - `WebGPUPostFXManager` 与通用 `PostProcessingManager` 的更深层协同编排边界
+- 最新验证结果：
+  - `pnpm --filter @cerebro3d/core run typecheck` 通过
+  - `pnpm --filter @cerebro3d/core test` 通过
+  - `26` 个测试文件、`199` 个测试全部通过
+
+## 13. 2026-04-28 WebGPU PostFX Coordination Update
+
+- `WebGPUPostFXManager` 已在第一笔 `effect/pipeline` 真实绑定之上，继续完成首轮与通用 `PostProcessingManager` 的受控协同。
+- 本轮新增的稳定语义边界：
+  - effect 可声明 `postProcessingBindings`
+  - 仅通过通用 post-processing 稳定 API 做 coordination，不暴露 composer / render graph / renderer 内部对象
+  - 支持的首轮 binding kind 包括：
+    - `enabled`
+    - `quality-profile`
+    - `resolution-strategy`
+    - `resolution-scale`
+    - `output-style`
+    - `tone-mapping`
+    - `tone-mapping-exposure`
+    - `output-color-space`
+- 本轮已补齐的 runtime 约束：
+  - effect 启用阶段会先预留共享 post-processing coordination surface，避免并发 owner race
+  - coordination 失败会按 `previousValue` 逆序回滚
+  - disable / dispose 会做对称 decoordinate
+  - diagnostics / structured error / manager-kernel-facade tests 已同步覆盖
+- 因此 `E3 WebGPUPostFXManager` 的最新口径应更新为：
+  - 已完成第一笔真实 `effect/pipeline` 绑定
+  - 已完成首轮与通用 `PostProcessingManager` 的 runtime coordination
+- 当前下次开始节点建议更新为：
+  - 优先转到 `PhysicsManager` 更深层 runtime 协同
+  - 或在保持 facade-only 与稳定语义边界前提下，继续深化 `WebGPUPostFXManager` 的 coordination 能力
+- 最新验证结果：
+  - `pnpm --filter @cerebro3d/core run typecheck` 通过
+  - `pnpm --filter @cerebro3d/core test` 通过
+  - `26` 个测试文件、`201` 个测试全部通过
+
+## 14. 2026-04-28 Physics Runtime Coordination Update
+
+- `PhysicsManager` 已在第一笔 `world/backend` 真实绑定之上，继续完成首轮 `world/body` runtime coordination。
+- 本轮新增的稳定语义边界：
+  - `PhysicsBodyDefinition` 支持可选 `coordinate / decoordinate` 生命周期
+  - world 启动时会受控解析 scene object -> physics body 的 runtime 映射
+  - `PhysicsWorldStartContext / StepContext / StopContext` 增加 `runtimeBindings`
+  - `PhysicsState / PhysicsWorldSnapshot / PhysicsBodySnapshot` 增加 runtime binding 级状态快照
+- 本轮已补齐的 runtime 约束：
+  - body runtime binding 会在 `startWorld()` 中先解析并预留，再进入 backend acquire 后的协调阶段
+  - start 失败会逆序 `decoordinate` 并回滚 backend claim
+  - `stepWorld()` 会刷新 body transform runtime snapshot
+  - `stopWorld()` / `dispose()` 会对称执行 `decoordinate`
+  - scene object 不可解析、body coordination 失败都已进入 structured error / diagnostics / tests
+- 因此 `E5 PhysicsManager` 的最新口径应更新为：
+  - 已完成第一笔真实 `world/backend` 绑定
+  - 已完成首轮 `world/body` runtime coordination
+- 当前下次开始节点建议更新为：
+  - 回到 `TSLManager` 或 `ComputeManager`，推进它们从“真实绑定”继续走向更深层 runtime coordination
+  - 或补阶段 E 的示例 / 文档 / playground dogfood，开始消费这批稳定入口
+- 最新验证结果：
+  - `pnpm --filter @cerebro3d/core run typecheck` 通过
+  - `pnpm --filter @cerebro3d/core test` 通过
+  - `26` 个测试文件、`203` 个测试全部通过
+
+## 15. 2026-04-28 TSL Runtime Coordination Update
+
+- `TSLManager` 已在第一笔 `graph/material` 真实绑定之上，继续完成首轮 `graph/object` runtime coordination。
+- 本轮新增的稳定语义边界：
+  - `TSLGraphDefinition` 支持可选 `runtimeBindings`
+  - `TSLGraphDefinition` 支持可选 `coordinate / decoordinate` 生命周期
+  - `TSLGraphActivationContext / DeactivationContext` 增加受控 `materialBindings / runtimeBindings` 快照
+  - `TSLState / TSLGraphSnapshot` 增加 runtime binding 级状态快照与计数
+- 本轮已补齐的 runtime 约束：
+  - graph 激活时会先解析并预留 object owner，再进入 runtime coordination 与 graph activation
+  - material binding 与 runtime binding 共享 object owner 冲突边界，避免跨 graph 抢占
+  - runtime binding resolve 失败与 activation 失败都能对称释放 owner claim
+  - deactivate / dispose 会对称执行 `decoordinate`
+  - scene object transform 快照、binding rollback、structured error、diagnostics、manager-kernel-facade tests 已同步覆盖
+- 因此 `E1 TSLManager` 的最新口径应更新为：
+  - 已完成第一笔真实 `graph/material` 绑定
+  - 已完成首轮 `graph/object` runtime coordination
+- 当前下次开始节点建议更新为：
+  - 优先切到 `ComputeManager`，继续从 `resource/task` 真实绑定推进到更深层 runtime coordination
+  - 或开始补阶段 E 的示例 / playground dogfood，让 `TSL / Compute / PostFX / XR / Physics` 的稳定入口先被消费一轮
+- 最新验证结果：
+  - `pnpm --filter @cerebro3d/core run typecheck` 通过
+  - `pnpm --filter @cerebro3d/core test` 通过
+  - `26` 个测试文件、`204` 个测试全部通过
+
+## 16. 2026-04-28 Compute Runtime Coordination Update
+
+- `ComputeManager` 已在第一笔 `resource/task` 真实绑定之上，继续完成首轮 `task/runtimeBindings` coordination。
+- 本轮新增的稳定语义边界：
+  - `ComputeTaskDefinition` 支持可选 `runtimeBindings`
+  - `ComputeTaskDefinition` 支持可选 `coordinate / decoordinate` 生命周期
+  - `ComputeTaskRunContext` 增加受控 `runtimeBindings` 快照
+  - `ComputeState / ComputeTaskSnapshot` 增加 runtime binding 级状态快照与计数
+- 本轮已补齐的 runtime 约束：
+  - task 运行流程升级为：`resolve resource bindings -> resolve runtime bindings -> acquire -> coordinate -> run -> decoordinate -> release`
+  - runtime binding 只暴露稳定资源运行时视图，不暴露 GPU buffer / texture 实例
+  - 当前首轮 runtime binding kind 覆盖：
+    - `buffer-range`
+    - `texture-region`
+  - 资源种类不匹配、非法 range / region、协调失败都已进入 structured error / diagnostics / tests
+  - task 失败与 runtime binding resolve/coordination 失败都能对称释放 claim
+- 因此 `E2 ComputeManager` 的最新口径应更新为：
+  - 已完成第一笔真实 `resource/task` 绑定
+  - 已完成首轮 `task/runtimeBindings` coordination
+- 当前下次开始节点建议更新为：
+  - 开始补阶段 E 的示例 / playground / dogfood，让 `TSL / Compute / PostFX / XR / Physics` 的稳定入口先跑一轮真实消费
+  - 或回头继续深化某一条能力线的更细粒度冲突策略与 richer runtime 语义
+- 最新验证结果：
+  - `pnpm --filter @cerebro3d/core run typecheck` 通过
+  - `pnpm --filter @cerebro3d/core test` 通过
+  - `26` 个测试文件、`205` 个测试全部通过
+
+## 17. 2026-04-28 Phase E Playground Dogfood Update
+
+- `apps/playground` 已补上阶段 E 的第一轮消费层入口，不再只覆盖 B / C / D facade。
+- 本轮新增的 dogfood 范围：
+  - `TSL`：基于当前选中对象的 sample graph 激活 / 停用入口。
+  - `Compute`：sample resource / task / runtimeBindings 运行入口。
+  - `WebGPU PostFX`：sample pipeline / effect enable / disable 入口。
+  - `XR`：sample capability / session start / stop 入口。
+  - `Physics`：sample backend / world / body start / step / stop 入口。
+- 这轮消费层继续坚持：
+  - facade-only，不向 playground 暴露底层 runtime 对象。
+  - feature gate / backend mismatch / API unavailable 时仍走结构化错误与 diagnostics 语义。
+  - 选中对象绑定只用于 `TSL / Physics` 这类确实需要 scene object runtime binding 的能力。
+- 同步补齐的工程收口：
+  - `apps/playground/README.md` 已从 Vite 模板替换为真实接入说明。
+  - 修复了 `playground build` 暴露出的两处 `CapabilityManager` 空值守卫和一处 `ComputeManager` 无用参数问题。
+- 这轮最新验证结果：
+  - `pnpm --filter playground run build` 通过
+  - `pnpm --filter @cerebro3d/core run typecheck` 通过
+  - `pnpm --filter @cerebro3d/core test` 通过
+  - `26` 个测试文件、`205` 个测试全部通过
+- 因此阶段 E 的当前口径应更新为：
+  - manager 侧第二层 runtime coordination 已形成统一模式
+  - playground dogfood 已启动，可以开始基于真实消费反馈继续收敛 richer semantics / finer-grained conflict strategy
+
+## 18. 2026-04-28 Phase E Playground Scenario Update
+
+- `apps/playground` 已在手工按钮之上继续补齐“预设验证流”：
+  - `Run Unsupported Sweep`
+  - `Run Selection Lifecycle Sweep`
+- 当前这两类 scenario 的目的分别是：
+  - 快速复现 `Compute / WebGPU PostFX / XR` 在当前 backend / API 条件下的支持或退化路径
+  - 快速复现 `TSL / Physics` 基于选中对象的 runtime lifecycle
+- 同步补齐的消费层观察面包括：
+  - `Recent Issues`：聚合阶段 E 五条能力线的 degradation / error
+  - `Recent Events`：聚合阶段 E 五条能力线的 recent runtime event
+  - `Scenario Steps`：按 step 记录预设流里的 passed / blocked / failed 结果
+- 这意味着阶段 E 的 playground dogfood 已从“可以手工点”推进到了“可以稳定复现实验路径”。
+- 本轮最新验证结果：
+  - `pnpm --filter playground run build` 通过
+  - `pnpm --filter @cerebro3d/core run typecheck` 通过
+  - `pnpm --filter @cerebro3d/core test` 通过
+  - `26` 个测试文件、`205` 个测试全部通过
+
+## 19. 2026-04-28 Phase E Playground Interpretation Update
+
+- `apps/playground` 的阶段 `E` dogfood 面板继续从“能触发 scenario”收口到“能解释 scenario 结果”：
+  - 为 `Unsupported Sweep` 与 `Selection Lifecycle Sweep` 增加 scenario expectation
+  - 为 scenario steps 增加 per-step expectation，明确区分“设计内 blocked”与“真正 failed”
+  - 为 scenario 增加整体结论卡，聚合 `passed / blocked / failed` 结果
+- 同步补齐了阶段 `E` 的观察语义说明：
+  - 在 playground 面板中增加 `blocked / degraded / failed` interpretation guide
+  - 新增文档 `docs/zh/cerebro3d-phase-e-playground-dogfood-guide.md`
+- 这意味着阶段 `E` 的消费层已经从：
+  - “可手工触发能力”
+  - 推进到“可复现实验路径”
+  - 再推进到“可解释实验结果”
+- 当前更合适的下次开始节点：
+  - 继续基于 dogfood 反馈，把 playground scenario 沉淀成更正式的 example / usage guide
+  - 或选择单条能力线，基于已观察到的 blocked / degraded / failed 反馈继续深化 richer runtime semantics
+
+## 20. 2026-04-28 Phase E Playground Scenario Module Update
+
+- `apps/playground` 的阶段 `E` scenario 逻辑继续从页面脚本中抽离：
+  - 新增 `apps/playground/src/phase-e-scenarios.ts`
+  - 把 `Unsupported Sweep` 与 `Selection Lifecycle Sweep` 的 orchestration、step expectation、summary aggregation 从 `App.vue` 独立出来
+- 当前拆分后的职责边界：
+  - `phase-e-dogfood.ts`
+    - sample registration
+    - TSL / Physics selection preflight
+    - runtime label formatting
+  - `phase-e-scenarios.ts`
+    - scenario execution
+    - blocked / failed interpretation
+    - scenario result summarization
+  - `App.vue`
+    - 只负责状态承接、按钮入口与 UI 呈现
+- 这次收口的意义是：
+  - 阶段 `E` 的 playground 已经不只是“有能力入口”，也不只是“有可解释结果”，而是开始形成可持续扩展的消费层结构
+  - 后续无论继续补第三条 scenario，还是把现有 scenario 沉淀成正式 example，都不必再把复杂度继续堆回页面组件
+
+## 21. 2026-04-28 Phase E Playground Scenario Registry Update
+
+- `apps/playground` 的阶段 `E` scenario 继续从“模块化”推进到“注册式 example 入口”：
+  - `phase-e-scenarios.ts` 新增 scenario registry 定义
+  - `App.vue` 改为通过 registry 渲染 scenario action cards，而不是硬编码按钮
+- 本轮新增了第三条更偏回归验证的预设流：
+  - `Run Repeatability Sweep`
+  - 目标是验证 `TSL / Physics` sample coordination 在一次 cleanup 之后，是否还能再次进入同一条 runtime path
+- 这条新 scenario 的价值在于：
+  - 它不仅判断“当前支不支持”，也判断“cleanup 之后还能不能稳定重入”
+  - 如果第一次进入成功而第二次进入失败，这比普通 blocked 更接近 cleanup asymmetry / re-entry regression 信号
+- 因此当前阶段 `E` playground 的消费层已经形成三层收口：
+  - 有能力入口
+  - 有可解释结果
+  - 有可扩展的 scenario registry / example 结构

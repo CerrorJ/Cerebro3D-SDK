@@ -7,7 +7,11 @@ import type {
   AnimationTransitionOptions,
 } from '../animation/types'
 import type { SupportedModelExtension } from '../assets/types'
-import type { ComputeState, ComputeTaskDefinition } from '../compute/types'
+import type {
+  ComputeResourceDefinition,
+  ComputeState,
+  ComputeTaskDefinition,
+} from '../compute/types'
 import type { CapabilitySummary } from '../diagnostics/types'
 import type { EnvironmentState } from '../environment/types'
 import type { EngineEventMap } from '../events/event-map'
@@ -17,6 +21,13 @@ import type { HighlightState } from '../highlight/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
 import type {
+  PhysicsBackendDefinition,
+  PhysicsBodyDefinition,
+  PhysicsState,
+  PhysicsWorldDefinition,
+} from '../physics/types'
+import type {
+  WebGPUPostFXPipelineDefinition,
   WebGPUPostFXEffectDefinition,
   WebGPUPostFXState,
 } from '../postfx/types'
@@ -42,7 +53,11 @@ import type { TransformInput } from '../scene/types'
 import type { ShadowQualityPreset, ShadowState } from '../shadow/types'
 import type { TimeState } from '../time/types'
 import type { TSLGraphDefinition, TSLState } from '../tsl/types'
-import type { XRSessionDefinition, XRState } from '../xr/types'
+import type {
+  XRCapabilityDefinition,
+  XRSessionDefinition,
+  XRState,
+} from '../xr/types'
 
 /**
  * 资源门面。
@@ -829,9 +844,19 @@ export interface ComputeFacade {
   readonly state: Readonly<ComputeState>
 
   /**
+   * 注册一个受控 compute resource 定义。
+   */
+  registerResource(definition: ComputeResourceDefinition): boolean
+
+  /**
    * 注册一个最小 compute 任务定义。
    */
   registerTask(definition: ComputeTaskDefinition): boolean
+
+  /**
+   * 注销一个已注册的 compute resource。
+   */
+  unregisterResource(resourceId: string): boolean
 
   /**
    * 注销一个已注册的 compute 任务。
@@ -876,11 +901,13 @@ export interface WebGPUPostFXFacade {
    * 当前 WebGPU post-FX 状态快照。
    */
   readonly state: Readonly<WebGPUPostFXState>
+  registerPipeline(definition: WebGPUPostFXPipelineDefinition): boolean
 
   /**
    * 注册一个最小 WebGPU post-FX effect 定义。
    */
   registerEffect(definition: WebGPUPostFXEffectDefinition): boolean
+  unregisterPipeline(pipelineId: string): boolean
 
   /**
    * 注销一个已注册的 WebGPU post-FX effect。
@@ -905,9 +932,19 @@ export interface XRFacade {
   readonly state: Readonly<XRState>
 
   /**
+   * 注册一个最小 XR capability 定义。
+   */
+  registerCapability(definition: XRCapabilityDefinition): boolean
+
+  /**
    * 注册一个最小 XR session 定义。
    */
   registerSession(definition: XRSessionDefinition): boolean
+
+  /**
+   * 注销一个已注册的 XR capability。
+   */
+  unregisterCapability(capabilityId: string): boolean
 
   /**
    * 注销一个已注册的 XR session。
@@ -923,6 +960,58 @@ export interface XRFacade {
    * 停止指定 XR session。
    */
   stopSession(sessionId: string): Promise<boolean>
+}
+
+export interface PhysicsFacade {
+  /**
+   * 当前 physics 状态快照。
+   */
+  readonly state: Readonly<PhysicsState>
+
+  /**
+   * 注册一个最小 physics backend 定义。
+   */
+  registerBackend(definition: PhysicsBackendDefinition): boolean
+
+  /**
+   * 注册一个最小 physics world 定义。
+   */
+  registerWorld(definition: PhysicsWorldDefinition): boolean
+
+  /**
+   * 注销一个已注册的 physics backend。
+   */
+  unregisterBackend(backendId: string): boolean
+
+  /**
+   * 注销一个已注册的 physics world。
+   */
+  unregisterWorld(worldId: string): boolean
+
+  /**
+   * 注册一个最小 physics body 映射。
+   */
+  registerBody(definition: PhysicsBodyDefinition): boolean
+
+  /**
+   * 注销一个已注册的 physics body。
+   */
+  unregisterBody(bodyId: string): boolean
+
+  /**
+   * 启动指定 physics world。
+   */
+  startWorld(worldId: string): Promise<void>
+
+  /**
+   * 停止指定 physics world。
+   */
+  stopWorld(worldId: string): Promise<boolean>
+
+  /**
+   * 对指定 physics world 执行一次显式 step。
+   */
+  stepWorld(worldId: string, deltaSeconds: number): Promise<void>
 }
 
 /**

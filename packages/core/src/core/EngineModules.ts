@@ -15,6 +15,7 @@ import { SelectionManager } from '../interaction/SelectionManager'
 import { LifecycleManager } from '../lifecycle/LifecycleManager'
 import { LightingManager } from '../lighting/LightingManager'
 import { MaterialManager } from '../materials/MaterialManager'
+import { PhysicsManager } from '../physics/PhysicsManager'
 import { WebGPUPostFXManager } from '../postfx/WebGPUPostFXManager'
 import { PostProcessingManager } from '../postprocessing/PostProcessingManager'
 import { RenderBackendManager } from '../render/RenderBackendManager'
@@ -53,6 +54,7 @@ export interface EngineModules {
   materialManager: MaterialManager
   modelLoaderManager: ModelLoaderManager
   objectManager: ObjectManager
+  physicsManager: PhysicsManager
   postProcessingManager: PostProcessingManager
   webgpuPostFXManager: WebGPUPostFXManager
   renderBackendManager: RenderBackendManager
@@ -148,12 +150,17 @@ export function createEngineModules(context: EngineContext): EngineModules {
     materialManager,
     modelLoaderManager: new ModelLoaderManager(context, assetCacheManager),
     objectManager,
+    physicsManager: new PhysicsManager(capabilityManager, context.diagnosticsManager, {
+      featureEnabled: context.configManager.isFeatureEnabled('physics'),
+      objectResolver: objectManager,
+    }),
     postProcessingManager,
     webgpuPostFXManager: new WebGPUPostFXManager(
       capabilityManager,
       context.diagnosticsManager,
       {
         featureEnabled: context.configManager.isFeatureEnabled('webgpuPostfx'),
+        postProcessingCoordinator: postProcessingManager,
       }
     ),
     renderBackendManager,
@@ -173,7 +180,14 @@ export function createEngineModules(context: EngineContext): EngineModules {
     textureManager,
     timeManager,
     transformManager: new TransformManager(),
-    tslManager: new TSLManager(capabilityManager, context.diagnosticsManager),
+    tslManager: new TSLManager(
+      capabilityManager,
+      context.diagnosticsManager,
+      {
+        objectResolver: objectManager,
+        materialManager,
+      }
+    ),
     viewportManager: new ViewportManager(context, rendererManager),
     xrManager: new XRManager(capabilityManager, context.diagnosticsManager, {
       featureEnabled: context.configManager.isFeatureEnabled('xr'),
@@ -207,6 +221,7 @@ export function registerEngineLifecycle(
   lifecycleManager.register('materials', modules.materialManager)
   lifecycleManager.register('textures', modules.textureManager)
   lifecycleManager.register('tsl', modules.tslManager)
+  lifecycleManager.register('physics', modules.physicsManager)
   lifecycleManager.register('animation', modules.animationManager)
   lifecycleManager.register('highlight', modules.highlightManager)
   lifecycleManager.register('cameraFit', modules.cameraFitManager)

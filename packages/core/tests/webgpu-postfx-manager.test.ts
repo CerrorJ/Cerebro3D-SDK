@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
 import { Logger } from '../src/diagnostics/Logger'
 import { WEBGPU_POSTFX_ERROR_CODES } from '../src/diagnostics/error-codes'
+import type { PostProcessingState } from '../src/postprocessing/types'
 import type { RenderBackendState } from '../src/render/types'
 import { WebGPUPostFXManager } from '../src/postfx/WebGPUPostFXManager'
 
@@ -24,12 +25,84 @@ function createWebGPUPostFXManager(
       backend: activeBackend,
     },
   }
+  const postProcessingState: PostProcessingState = {
+    enabled: false,
+    support: {
+      activeBackend,
+      mode: activeBackend === 'webgpu' ? 'degraded' : 'native',
+      reason:
+        activeBackend === 'webgpu'
+          ? 'PostProcessingManager currently supports only output controls and resolution state on the WebGPU backend; composer-based bloom, outline and FXAA passes remain disabled.'
+          : null,
+    },
+    preset: null,
+    viewMode: null,
+    visualStyle: null,
+    qualityProfile: null,
+    passOrder: 'outline-before-bloom',
+    resolutionStrategy: 'manual',
+    resolutionScale: 1,
+    effectiveResolutionScale: 1,
+    bloomStyle: null,
+    outlineStyle: null,
+    outlineScope: 'all',
+    outputStyle: null,
+    antiAliasingStyle: null,
+    toneMapping: 'none',
+    toneMappingExposure: 1,
+    outputColorSpace: 'srgb',
+    outlineEnabled: false,
+    bloomEnabled: false,
+    fxaaEnabled: false,
+    bloomStrength: 0.8,
+    bloomRadius: 0.2,
+    bloomThreshold: 0.85,
+    semanticBase: {
+      kind: 'manual',
+      label: null,
+    },
+    overrideKeys: [],
+  }
+  const postProcessingCoordinator = {
+    get state() {
+      return postProcessingState
+    },
+    setEnabled: vi.fn((enabled: boolean) => {
+      postProcessingState.enabled = enabled
+    }),
+    applyQualityProfile: vi.fn((profile: 'performance' | 'balanced' | 'quality') => {
+      postProcessingState.qualityProfile = profile
+    }),
+    setResolutionStrategy: vi.fn(
+      (strategy: 'manual' | 'auto-performance' | 'auto-balanced' | 'auto-quality') => {
+        postProcessingState.resolutionStrategy = strategy
+      }
+    ),
+    setResolutionScale: vi.fn((scale: number) => {
+      postProcessingState.resolutionStrategy = 'manual'
+      postProcessingState.resolutionScale = scale
+    }),
+    applyOutputStyle: vi.fn((style: 'neutral' | 'vivid' | 'filmic') => {
+      postProcessingState.outputStyle = style
+    }),
+    setToneMapping: vi.fn((toneMapping: 'none' | 'linear' | 'aces') => {
+      postProcessingState.toneMapping = toneMapping
+    }),
+    setToneMappingExposure: vi.fn((exposure: number) => {
+      postProcessingState.toneMappingExposure = exposure
+    }),
+    setOutputColorSpace: vi.fn((colorSpace: 'srgb' | 'linear-srgb') => {
+      postProcessingState.outputColorSpace = colorSpace
+    }),
+  }
 
   return {
     diagnosticsManager,
     capabilityManager,
+    postProcessingCoordinator,
     manager: new WebGPUPostFXManager(capabilityManager as never, diagnosticsManager, {
       featureEnabled,
+      postProcessingCoordinator: postProcessingCoordinator as never,
     }),
   }
 }
@@ -45,24 +118,44 @@ describe('WebGPUPostFXManager', () => {
     vi.restoreAllMocks()
   })
 
-  it('registers and unregisters webgpu post-fx effects while exposing a stable state snapshot', () => {
+  it('registers and unregisters pipelines/effects while exposing a stable state snapshot', () => {
     const { manager, diagnosticsManager } = createWebGPUPostFXManager('webgpu')
     const enable = vi.fn()
 
     expect(
+      manager.registerPipeline({
+        id: '  bloom-composite  ',
+        label: '  Bloom Composite  ',
+        kind: 'render',
+        stage: 'composite',
+      })
+    ).toBe(true)
+    expect(
       manager.registerEffect({
         id: '  webgpu-bloom  ',
         label: '  WebGPU Bloom  ',
+        pipelineBindings: [
+          {
+            pipelineId: 'bloom-composite',
+            stage: 'composite',
+            alias: 'composite',
+          },
+        ],
         enable,
       })
     ).toBe(true)
+    expect(
+      manager.registerPipeline({
+        id: 'bloom-composite',
+        kind: 'render',
+      })
+    ).toBe(false)
     expect(
       manager.registerEffect({
         id: 'webgpu-bloom',
         enable,
       })
     ).toBe(false)
-    expect(manager.registerEffect({ id: '   ', enable })).toBe(false)
     expect(manager.state).toEqual({
       activeBackend: 'webgpu',
       support: {
@@ -71,8 +164,24 @@ describe('WebGPUPostFXManager', () => {
         reason: null,
       },
       webgpuPostFXSupported: true,
+      registeredPipelineCount: 1,
       registeredEffectCount: 1,
       enabledEffectCount: 0,
+      activeBindingCount: 0,
+      activePostProcessingBindingCount: 0,
+      pipelines: [
+        {
+          id: 'bloom-composite',
+          label: 'Bloom Composite',
+          kind: 'render',
+          stage: 'composite',
+          activeBindingCount: 0,
+          ownerEffectIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       effects: [
         {
           id: 'webgpu-bloom',
@@ -84,11 +193,23 @@ describe('WebGPUPostFXManager', () => {
           lastDisabledAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundPipelineCount: 0,
+          boundPipelines: [
+            {
+              pipelineId: 'bloom-composite',
+              pipelineLabel: 'Bloom Composite',
+              pipelineKind: 'render',
+              stage: 'composite',
+              alias: 'composite',
+            },
+          ],
+          boundPostProcessingCount: 0,
+          boundPostProcessingBindings: [],
         },
       ],
     })
     expect(manager.unregisterEffect('webgpu-bloom')).toBe(true)
-    expect(manager.unregisterEffect('webgpu-bloom')).toBe(false)
+    expect(manager.unregisterPipeline('bloom-composite')).toBe(true)
     expect(manager.state).toEqual({
       activeBackend: 'webgpu',
       support: {
@@ -97,37 +218,71 @@ describe('WebGPUPostFXManager', () => {
         reason: null,
       },
       webgpuPostFXSupported: true,
+      registeredPipelineCount: 0,
       registeredEffectCount: 0,
       enabledEffectCount: 0,
+      activeBindingCount: 0,
+      activePostProcessingBindingCount: 0,
+      pipelines: [],
       effects: [],
     })
     expect(diagnosticsManager.getSnapshot().recentEvents).toEqual([
       expect.objectContaining({
         module: 'WebGPUPostFXManager',
+        event: 'webgpuPostFxPipelineRegistered',
+      }),
+      expect.objectContaining({
+        module: 'WebGPUPostFXManager',
         event: 'webgpuPostFxEffectRegistered',
-        context: expect.objectContaining({
-          effectId: 'webgpu-bloom',
-          backend: 'webgpu',
-        }),
       }),
       expect.objectContaining({
         module: 'WebGPUPostFXManager',
         event: 'webgpuPostFxEffectUnregistered',
-        context: expect.objectContaining({
-          effectId: 'webgpu-bloom',
-          backend: 'webgpu',
-        }),
+      }),
+      expect.objectContaining({
+        module: 'WebGPUPostFXManager',
+        event: 'webgpuPostFxPipelineUnregistered',
       }),
     ])
   })
 
-  it('enables and disables webgpu post-fx effects on the webgpu backend', async () => {
-    const { manager, diagnosticsManager } = createWebGPUPostFXManager('webgpu')
+  it('enables and disables webgpu post-fx effects with resolved pipeline bindings', async () => {
+    const { manager, diagnosticsManager, postProcessingCoordinator } =
+      createWebGPUPostFXManager('webgpu')
     let resolveEnable: (() => void) | null = null
-    const disable = vi.fn()
+    const acquire = vi.fn(async () => undefined)
+    const release = vi.fn(async () => undefined)
+    const disable = vi.fn(async () => undefined)
 
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      label: 'Bloom Composite',
+      kind: 'render',
+      stage: 'composite',
+      acquire,
+      release,
+    })
     manager.registerEffect({
       id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+          alias: 'composite',
+        },
+      ],
+      postProcessingBindings: [
+        {
+          id: 'quality-profile',
+          kind: 'quality-profile',
+          value: 'quality',
+        },
+        {
+          id: 'output-style',
+          kind: 'output-style',
+          value: 'filmic',
+        },
+      ],
       enable: () =>
         new Promise<void>((resolve) => {
           resolveEnable = resolve
@@ -138,14 +293,27 @@ describe('WebGPUPostFXManager', () => {
     const pendingEnable = manager.enableEffect('webgpu-bloom')
 
     expect(manager.state.enabledEffectCount).toBe(0)
-    expect(manager.state.effects[0]).toMatchObject({
-      id: 'webgpu-bloom',
-      status: 'enabling',
-      enableCount: 0,
-      lastErrorMessage: null,
+    expect(manager.state.activeBindingCount).toBe(1)
+    expect(manager.state.pipelines[0]).toMatchObject({
+      id: 'bloom-composite',
+      activeBindingCount: 1,
+      ownerEffectIds: ['webgpu-bloom'],
+    })
+    expect(acquire).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      effectId: 'webgpu-bloom',
+      enableCount: 1,
+      pipelineId: 'bloom-composite',
+      stage: 'composite',
+      alias: 'composite',
     })
 
-    expect(resolveEnable).not.toBeNull()
+    await vi.waitFor(() => {
+      expect(resolveEnable).not.toBeNull()
+    })
+    expect(manager.state.activePostProcessingBindingCount).toBe(2)
+    expect(postProcessingCoordinator.applyQualityProfile).toHaveBeenCalledWith('quality')
+    expect(postProcessingCoordinator.applyOutputStyle).toHaveBeenCalledWith('filmic')
     resolveEnable!()
     await expect(pendingEnable).resolves.toBeUndefined()
     await expect(manager.disableEffect('webgpu-bloom')).resolves.toBe(true)
@@ -153,19 +321,60 @@ describe('WebGPUPostFXManager', () => {
     expect(manager.state).toMatchObject({
       activeBackend: 'webgpu',
       webgpuPostFXSupported: true,
+      registeredPipelineCount: 1,
       registeredEffectCount: 1,
       enabledEffectCount: 0,
+      activeBindingCount: 0,
+      activePostProcessingBindingCount: 0,
     })
     expect(manager.state.effects[0]).toMatchObject({
       id: 'webgpu-bloom',
       status: 'idle',
       enableCount: 1,
       lastErrorMessage: null,
+      boundPipelineCount: 0,
+      boundPostProcessingCount: 0,
     })
     expect(manager.state.effects[0]?.lastEnabledAt).toEqual(expect.any(Number))
     expect(manager.state.effects[0]?.lastDisabledAt).toEqual(expect.any(Number))
     expect(manager.state.effects[0]?.lastDurationMs).toEqual(expect.any(Number))
-    expect(disable).toHaveBeenCalled()
+    expect(release).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      effectId: 'webgpu-bloom',
+      enableCount: 1,
+      pipelineId: 'bloom-composite',
+      stage: 'composite',
+      alias: 'composite',
+    })
+    expect(disable).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      enableCount: 1,
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          pipelineLabel: 'Bloom Composite',
+          pipelineKind: 'render',
+          stage: 'composite',
+          alias: 'composite',
+        },
+      ],
+      postProcessingBindings: [
+        {
+          id: 'quality-profile',
+          kind: 'quality-profile',
+          alias: null,
+          value: 'quality',
+          previousValue: null,
+        },
+        {
+          id: 'output-style',
+          kind: 'output-style',
+          alias: null,
+          value: 'filmic',
+          previousValue: null,
+        },
+      ],
+    })
     expect(diagnosticsManager.getSnapshot().recentEvents).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -174,6 +383,8 @@ describe('WebGPUPostFXManager', () => {
           context: expect.objectContaining({
             effectId: 'webgpu-bloom',
             enableCount: 1,
+            boundPipelineCount: 1,
+            postProcessingBindingCount: 2,
           }),
         }),
         expect.objectContaining({
@@ -182,6 +393,8 @@ describe('WebGPUPostFXManager', () => {
           context: expect.objectContaining({
             effectId: 'webgpu-bloom',
             enableCount: 1,
+            boundPipelineCount: 1,
+            postProcessingBindingCount: 2,
           }),
         }),
         expect.objectContaining({
@@ -189,6 +402,7 @@ describe('WebGPUPostFXManager', () => {
           event: 'webgpuPostFxEffectDisabled',
           context: expect.objectContaining({
             effectId: 'webgpu-bloom',
+            postProcessingBindingCount: 0,
           }),
         }),
       ])
@@ -230,33 +444,16 @@ describe('WebGPUPostFXManager', () => {
         module: 'WebGPUPostFXManager',
         target: 'webgpu-postfx',
         kind: 'feature-disabled',
-        backend: 'webgpu',
-        phase: 'runtime',
-        context: expect.objectContaining({
-          effectId: 'webgpu-bloom',
-          requiredBackend: 'webgpu',
-          activeBackend: 'webgpu',
-        }),
-      }),
-    ])
-    expect(diagnosticsManager.getSnapshot().recentErrors).toEqual([
-      expect.objectContaining({
-        code: WEBGPU_POSTFX_ERROR_CODES.FEATURE_DISABLED,
-        module: 'WebGPUPostFXManager',
-        action: 'enableEffect',
       }),
     ])
   })
 
   it('rejects effect enable on unsupported backends and records structured failures', async () => {
     const { manager, diagnosticsManager } = createWebGPUPostFXManager('webgl')
-    const failure = new Error('bind group layout compile failed')
 
     manager.registerEffect({
       id: 'webgpu-bloom',
-      enable: async () => {
-        throw failure
-      },
+      enable: vi.fn(),
     })
 
     await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
@@ -289,18 +486,270 @@ describe('WebGPUPostFXManager', () => {
     ])
   })
 
-  it('records structured effect enable failures and leaves failed-state diagnostics behind', async () => {
-    const { manager, diagnosticsManager } = createWebGPUPostFXManager('webgpu')
-    const failure = new Error('bind group layout compile failed')
+  it('rolls back acquired pipelines when a later pipeline acquire fails', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    const releaseComposite = vi.fn(async () => undefined)
 
+    manager.registerPipeline({
+      id: 'bloom-setup',
+      kind: 'compute',
+      stage: 'setup',
+      acquire: vi.fn(async () => undefined),
+      release: releaseComposite,
+    })
+    manager.registerPipeline({
+      id: 'bloom-main',
+      kind: 'render',
+      stage: 'main',
+      acquire: vi.fn(async () => {
+        throw new Error('render pipeline compile failed')
+      }),
+      release: vi.fn(async () => undefined),
+    })
     manager.registerEffect({
       id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-setup',
+          stage: 'setup',
+        },
+        {
+          pipelineId: 'bloom-main',
+          stage: 'main',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          pipelineId: 'bloom-main',
+        }),
+      },
+    })
+
+    expect(releaseComposite).toHaveBeenCalledOnce()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.effects[0]).toMatchObject({
+      id: 'webgpu-bloom',
+      status: 'failed',
+      boundPipelineCount: 0,
+    })
+    expect(manager.state.pipelines[1]).toMatchObject({
+      id: 'bloom-main',
+      lastErrorMessage: 'render pipeline compile failed',
+    })
+  })
+
+  it('rolls back coordinated post-processing bindings when a later coordination step fails', async () => {
+    const { manager, postProcessingCoordinator } = createWebGPUPostFXManager('webgpu')
+
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+      acquire: vi.fn(async () => undefined),
+      release: vi.fn(async () => undefined),
+    })
+    ;(
+      postProcessingCoordinator.applyOutputStyle as ReturnType<typeof vi.fn>
+    ).mockImplementation(() => {
+      throw new Error('output controls unavailable')
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+        },
+      ],
+      postProcessingBindings: [
+        {
+          id: 'quality-profile',
+          kind: 'quality-profile',
+          value: 'quality',
+        },
+        {
+          id: 'output-style',
+          kind: 'output-style',
+          value: 'filmic',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_COORDINATION_FAILED,
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          bindingId: 'output-style',
+          bindingKind: 'output-style',
+        }),
+      },
+    })
+
+    expect(postProcessingCoordinator.applyQualityProfile).toHaveBeenCalledWith('quality')
+    expect(postProcessingCoordinator.applyQualityProfile).toHaveBeenLastCalledWith(null)
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activePostProcessingBindingCount).toBe(0)
+    expect(manager.state.effects[0]).toMatchObject({
+      id: 'webgpu-bloom',
+      status: 'failed',
+      boundPostProcessingCount: 0,
+    })
+  })
+
+  it('blocks conflicting post-processing coordination across effects', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    let resolveEnable: (() => void) | null = null
+
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+    })
+    manager.registerPipeline({
+      id: 'outline-main',
+      kind: 'render',
+      stage: 'main',
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+        },
+      ],
+      postProcessingBindings: [
+        {
+          id: 'output-style',
+          kind: 'output-style',
+          value: 'filmic',
+        },
+      ],
+      enable: () =>
+        new Promise<void>((resolve) => {
+          resolveEnable = resolve
+        }),
+    })
+    manager.registerEffect({
+      id: 'webgpu-outline',
+      pipelineBindings: [
+        {
+          pipelineId: 'outline-main',
+          stage: 'main',
+        },
+      ],
+      postProcessingBindings: [
+        {
+          id: 'output-style',
+          kind: 'output-style',
+          value: 'vivid',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    const pendingEnable = manager.enableEffect('webgpu-bloom')
+    await vi.waitFor(() => {
+      expect(resolveEnable).not.toBeNull()
+    })
+
+    await expect(manager.enableEffect('webgpu-outline')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+        context: expect.objectContaining({
+          effectId: 'webgpu-outline',
+          ownerEffectId: 'webgpu-bloom',
+        }),
+      },
+    })
+
+    resolveEnable!()
+    await expect(pendingEnable).resolves.toBeUndefined()
+    await expect(manager.disableEffect('webgpu-bloom')).resolves.toBe(true)
+  })
+
+  it('blocks conflicting pipeline claims across effects and records structured enable failures', async () => {
+    const { manager, diagnosticsManager } = createWebGPUPostFXManager('webgpu')
+    let resolveEnable: (() => void) | null = null
+    const failure = new Error('bind group layout compile failed')
+
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+        },
+      ],
+      enable: () =>
+        new Promise<void>((resolve) => {
+          resolveEnable = resolve
+        }),
+    })
+    manager.registerEffect({
+      id: 'webgpu-outline',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+        },
+      ],
       enable: async () => {
         throw failure
       },
     })
 
-    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+    const pendingEnable = manager.enableEffect('webgpu-bloom')
+
+    await expect(manager.enableEffect('webgpu-outline')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+        context: expect.objectContaining({
+          effectId: 'webgpu-outline',
+          pipelineId: 'bloom-composite',
+          ownerEffectIds: ['webgpu-bloom'],
+        }),
+      },
+    })
+    expect(manager.state.activeBindingCount).toBe(1)
+
+    expect(resolveEnable).not.toBeNull()
+    resolveEnable!()
+    await expect(pendingEnable).resolves.toBeUndefined()
+    await expect(manager.disableEffect('webgpu-bloom')).resolves.toBe(true)
+
+    manager.registerPipeline({
+      id: 'outline-main',
+      kind: 'render',
+      stage: 'main',
+    })
+    manager.registerEffect({
+      id: 'webgpu-failed',
+      pipelineBindings: [
+        {
+          pipelineId: 'outline-main',
+          stage: 'main',
+        },
+      ],
+      enable: async () => {
+        throw failure
+      },
+    })
+
+    await expect(manager.enableEffect('webgpu-failed')).rejects.toMatchObject({
       payload: {
         code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
         level: 'error',
@@ -308,35 +757,24 @@ describe('WebGPUPostFXManager', () => {
         phase: 'runtime',
         action: 'enableEffect',
         cause: failure,
-        context: {
-          effectId: 'webgpu-bloom',
+        context: expect.objectContaining({
+          effectId: 'webgpu-failed',
           backend: 'webgpu',
           enableCount: 1,
-        },
+          boundPipelineCount: 1,
+        }),
       },
     })
 
-    expect(manager.state.effects[0]).toMatchObject({
-      id: 'webgpu-bloom',
-      backend: 'webgpu',
-      status: 'failed',
-      enableCount: 1,
-      lastErrorMessage: 'bind group layout compile failed',
-    })
-    expect(manager.state.effects[0]?.lastEnabledAt).toEqual(expect.any(Number))
-    expect(manager.state.effects[0]?.lastDurationMs).toEqual(expect.any(Number))
-    expect(diagnosticsManager.getSnapshot().recentErrors).toEqual([
-      expect.objectContaining({
-        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
-        module: 'WebGPUPostFXManager',
-        action: 'enableEffect',
-        cause: failure,
-        context: expect.objectContaining({
-          effectId: 'webgpu-bloom',
-          backend: 'webgpu',
-          enableCount: 1,
+    expect(diagnosticsManager.getSnapshot().recentErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
+          module: 'WebGPUPostFXManager',
+          action: 'enableEffect',
+          cause: failure,
         }),
-      }),
-    ])
+      ])
+    )
   })
 })

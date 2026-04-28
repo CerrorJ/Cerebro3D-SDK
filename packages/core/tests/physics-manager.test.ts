@@ -1,0 +1,958 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
+import { Logger } from '../src/diagnostics/Logger'
+import { PHYSICS_ERROR_CODES } from '../src/diagnostics/error-codes'
+import type { RenderBackendState } from '../src/render/types'
+import { PhysicsManager } from '../src/physics/PhysicsManager'
+
+function createDiagnosticsManager(): DiagnosticsManager {
+  return new DiagnosticsManager(new Logger('debug'), {
+    enabled: true,
+    maxStoredErrors: 10,
+    maxStoredEvents: 20,
+    sdkVersion: 'test-sdk',
+  })
+}
+
+function createPhysicsManager(
+  activeBackend: RenderBackendState,
+  options: {
+    featureEnabled?: boolean
+    runtimeObjects?: Array<{
+      id: string
+      name: string
+      position?: [number, number, number]
+      rotation?: [number, number, number]
+      scale?: [number, number, number]
+    }>
+  } = {}
+) {
+  const diagnosticsManager = createDiagnosticsManager()
+  const capabilityManager = {
+    state: {
+      backend: activeBackend,
+    },
+  }
+  const runtimeObjects =
+    options.runtimeObjects ??
+    [
+      {
+        id: 'mesh-1',
+        name: 'Robot',
+        position: [1, 2, 3] as [number, number, number],
+        rotation: [0.1, 0.2, 0.3] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+      },
+    ]
+  const objectsById = new Map(
+    runtimeObjects.map((object) => [
+      object.id,
+      {
+        name: object.name,
+        position: {
+          x: object.position?.[0] ?? 0,
+          y: object.position?.[1] ?? 0,
+          z: object.position?.[2] ?? 0,
+        },
+        rotation: {
+          x: object.rotation?.[0] ?? 0,
+          y: object.rotation?.[1] ?? 0,
+          z: object.rotation?.[2] ?? 0,
+        },
+        scale: {
+          x: object.scale?.[0] ?? 1,
+          y: object.scale?.[1] ?? 1,
+          z: object.scale?.[2] ?? 1,
+        },
+      },
+    ])
+  )
+  const objectsByName = new Map(
+    [...objectsById.values()].map((object) => [object.name, object])
+  )
+  const objectResolver = {
+    findById: vi.fn((objectId: string) => objectsById.get(objectId) ?? null),
+    findByName: vi.fn((objectName: string) => objectsByName.get(objectName) ?? null),
+  }
+
+  return {
+    diagnosticsManager,
+    capabilityManager,
+    objectResolver,
+    manager: new PhysicsManager(capabilityManager as never, diagnosticsManager, {
+      featureEnabled: options.featureEnabled,
+      objectResolver: objectResolver as never,
+    }),
+  }
+}
+
+describe('PhysicsManager', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('registers and unregisters backends, worlds, and bodies while exposing a stable state snapshot', () => {
+    const { manager, diagnosticsManager } = createPhysicsManager('webgl')
+
+    expect(
+      manager.registerBackend({
+        id: '  cannon-runtime  ',
+        label: '  Cannon Runtime  ',
+        kind: 'rigid-body',
+      })
+    ).toBe(true)
+    expect(
+      manager.registerWorld({
+        id: '  default-world  ',
+        label: '  Default World  ',
+        backendBindings: [
+          {
+            backendId: 'cannon-runtime',
+            alias: 'main',
+          },
+        ],
+      })
+    ).toBe(true)
+    expect(manager.registerWorld({ id: 'default-world' })).toBe(false)
+    expect(
+      manager.registerBody({
+        id: '  robot-body  ',
+        worldId: 'default-world',
+        objectId: '  mesh-1  ',
+        objectName: '  Robot  ',
+        bodyType: 'dynamic',
+        mass: 12,
+      })
+    ).toBe(true)
+    expect(
+      manager.registerBody({
+        id: 'missing-world-body',
+        worldId: 'missing-world',
+        objectId: 'mesh-2',
+        bodyType: 'static',
+      })
+    ).toBe(false)
+
+    expect(manager.state).toEqual({
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'native',
+        reason: null,
+      },
+      physicsSupported: true,
+      registeredBackendCount: 1,
+      registeredWorldCount: 1,
+      registeredBodyCount: 1,
+      activeWorldId: null,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      backends: [
+        {
+          id: 'cannon-runtime',
+          label: 'Cannon Runtime',
+          kind: 'rigid-body',
+          activeBindingCount: 0,
+          ownerWorldIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
+      worlds: [
+        {
+          id: 'default-world',
+          label: 'Default World',
+          status: 'idle',
+          startCount: 0,
+          stepCount: 0,
+          registeredBodyCount: 1,
+          activeBodyCount: 0,
+          lastStartedAt: null,
+          lastStoppedAt: null,
+          lastSteppedAt: null,
+          lastDurationMs: null,
+          lastStepDeltaSeconds: null,
+          lastErrorMessage: null,
+          boundBackendCount: 0,
+          boundBackends: [
+            {
+              backendId: 'cannon-runtime',
+              backendLabel: 'Cannon Runtime',
+              backendKind: 'rigid-body',
+              alias: 'main',
+              required: true,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
+        },
+      ],
+      bodies: [
+        {
+          id: 'robot-body',
+          worldId: 'default-world',
+          objectId: 'mesh-1',
+          objectName: 'Robot',
+          bodyType: 'dynamic',
+          mass: 12,
+          active: false,
+          runtimeBindingActive: false,
+          resolvedObjectName: null,
+          transform: null,
+        },
+      ],
+    })
+
+    expect(manager.unregisterBody('robot-body')).toBe(true)
+    expect(manager.unregisterWorld('default-world')).toBe(true)
+    expect(manager.unregisterBackend('cannon-runtime')).toBe(true)
+    expect(manager.state.registeredBackendCount).toBe(0)
+    expect(manager.state.registeredWorldCount).toBe(0)
+    expect(manager.state.registeredBodyCount).toBe(0)
+    expect(diagnosticsManager.getSnapshot().recentEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsBackendRegistered',
+          context: expect.objectContaining({
+            backendId: 'cannon-runtime',
+            backendKind: 'rigid-body',
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsWorldRegistered',
+          context: expect.objectContaining({
+            worldId: 'default-world',
+            boundBackendCount: 1,
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsBodyRegistered',
+          context: expect.objectContaining({
+            bodyId: 'robot-body',
+            worldId: 'default-world',
+            objectId: 'mesh-1',
+            bodyType: 'dynamic',
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsBodyUnregistered',
+          context: expect.objectContaining({
+            bodyId: 'robot-body',
+            worldId: 'default-world',
+            objectId: 'mesh-1',
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsWorldUnregistered',
+          context: expect.objectContaining({
+            worldId: 'default-world',
+            boundBackendCount: 1,
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsBackendUnregistered',
+          context: expect.objectContaining({
+            backendId: 'cannon-runtime',
+            backendKind: 'rigid-body',
+          }),
+        }),
+      ])
+    )
+  })
+
+  it('starts, steps, and stops physics worlds with resolved backend bindings', async () => {
+    const { manager, diagnosticsManager } = createPhysicsManager('webgpu')
+    let resolveStart: (() => void) | null = null
+    const acquire = vi.fn(async () => undefined)
+    const release = vi.fn(async () => undefined)
+    const coordinate = vi.fn(async () => undefined)
+    const decoordinate = vi.fn(async () => undefined)
+    const start = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = resolve
+        })
+    )
+    const step = vi.fn(async () => undefined)
+    const stop = vi.fn(async () => undefined)
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      label: 'Rapier Runtime',
+      kind: 'rigid-body',
+      acquire,
+      release,
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+          alias: 'main',
+        },
+      ],
+      start,
+      step,
+      stop,
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      coordinate,
+      decoordinate,
+    })
+
+    const pendingStart = manager.startWorld('default-world')
+
+    expect(manager.state.activeWorldId).toBeNull()
+    expect(manager.state.activeBindingCount).toBe(1)
+    expect(manager.state.activeRuntimeBindingCount).toBe(1)
+    expect(manager.state.backends[0]).toMatchObject({
+      id: 'rapier-runtime',
+      activeBindingCount: 1,
+      ownerWorldIds: ['default-world'],
+    })
+    expect(manager.state.worlds[0]).toMatchObject({
+      id: 'default-world',
+      status: 'starting',
+      startCount: 0,
+      stepCount: 0,
+      registeredBodyCount: 1,
+      activeBodyCount: 0,
+      lastErrorMessage: null,
+      boundBackendCount: 0,
+      boundRuntimeBindingCount: 1,
+    })
+    expect(manager.state.bodies[0]).toMatchObject({
+      id: 'robot-body',
+      active: false,
+      runtimeBindingActive: true,
+      resolvedObjectName: 'Robot',
+      transform: {
+        position: [1, 2, 3],
+        rotation: [0.1, 0.2, 0.3],
+        scale: [1, 1, 1],
+      },
+    })
+    expect(acquire).toHaveBeenCalledWith({
+      activeBackend: 'webgpu',
+      worldId: 'default-world',
+      startCount: 1,
+      backendId: 'rapier-runtime',
+      alias: 'main',
+      required: true,
+      registeredBodyCount: 1,
+    })
+
+    await vi.waitFor(() => {
+      expect(resolveStart).not.toBeNull()
+    })
+    expect(coordinate).toHaveBeenCalledWith({
+      activeBackend: 'webgpu',
+      worldId: 'default-world',
+      startCount: 1,
+      stepCount: 0,
+      bodyId: 'robot-body',
+      objectId: 'mesh-1',
+      objectName: null,
+      resolvedObjectName: 'Robot',
+      bodyType: 'dynamic',
+      mass: 8,
+      transform: {
+        position: [1, 2, 3],
+        rotation: [0.1, 0.2, 0.3],
+        scale: [1, 1, 1],
+      },
+    })
+    resolveStart!()
+    await expect(pendingStart).resolves.toBeUndefined()
+    await expect(manager.stepWorld('default-world', 1 / 60)).resolves.toBeUndefined()
+    await expect(manager.stopWorld('default-world')).resolves.toBe(true)
+
+    expect(start).toHaveBeenCalledWith({
+      activeBackend: 'webgpu',
+      worldId: 'default-world',
+      startCount: 1,
+      registeredBodyCount: 1,
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+          backendLabel: 'Rapier Runtime',
+          backendKind: 'rigid-body',
+          alias: 'main',
+          required: true,
+        },
+      ],
+      bodies: [
+        {
+          id: 'robot-body',
+          worldId: 'default-world',
+          objectId: 'mesh-1',
+          objectName: null,
+          bodyType: 'dynamic',
+          mass: 8,
+          active: true,
+          runtimeBindingActive: true,
+          resolvedObjectName: 'Robot',
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+      runtimeBindings: [
+        {
+          bodyId: 'robot-body',
+          objectId: 'mesh-1',
+          objectName: null,
+          resolvedObjectName: 'Robot',
+          bodyType: 'dynamic',
+          mass: 8,
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+    })
+    expect(step).toHaveBeenCalledWith({
+      activeBackend: 'webgpu',
+      worldId: 'default-world',
+      stepCount: 1,
+      deltaSeconds: 1 / 60,
+      bodyCount: 1,
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+          backendLabel: 'Rapier Runtime',
+          backendKind: 'rigid-body',
+          alias: 'main',
+          required: true,
+        },
+      ],
+      bodies: [
+        {
+          id: 'robot-body',
+          worldId: 'default-world',
+          objectId: 'mesh-1',
+          objectName: null,
+          bodyType: 'dynamic',
+          mass: 8,
+          active: true,
+          runtimeBindingActive: true,
+          resolvedObjectName: 'Robot',
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+      runtimeBindings: [
+        {
+          bodyId: 'robot-body',
+          objectId: 'mesh-1',
+          objectName: null,
+          resolvedObjectName: 'Robot',
+          bodyType: 'dynamic',
+          mass: 8,
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+    })
+    expect(stop).toHaveBeenCalledWith({
+      activeBackend: 'webgpu',
+      worldId: 'default-world',
+      startCount: 1,
+      stepCount: 1,
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+          backendLabel: 'Rapier Runtime',
+          backendKind: 'rigid-body',
+          alias: 'main',
+          required: true,
+        },
+      ],
+      bodies: [
+        {
+          id: 'robot-body',
+          worldId: 'default-world',
+          objectId: 'mesh-1',
+          objectName: null,
+          bodyType: 'dynamic',
+          mass: 8,
+          active: true,
+          runtimeBindingActive: true,
+          resolvedObjectName: 'Robot',
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+      runtimeBindings: [
+        {
+          bodyId: 'robot-body',
+          objectId: 'mesh-1',
+          objectName: null,
+          resolvedObjectName: 'Robot',
+          bodyType: 'dynamic',
+          mass: 8,
+          transform: {
+            position: [1, 2, 3],
+            rotation: [0.1, 0.2, 0.3],
+            scale: [1, 1, 1],
+          },
+        },
+      ],
+    })
+    expect(decoordinate).toHaveBeenCalledWith({
+      activeBackend: 'webgpu',
+      worldId: 'default-world',
+      startCount: 1,
+      stepCount: 1,
+      bodyId: 'robot-body',
+      objectId: 'mesh-1',
+      objectName: null,
+      resolvedObjectName: 'Robot',
+      bodyType: 'dynamic',
+      mass: 8,
+      transform: {
+        position: [1, 2, 3],
+        rotation: [0.1, 0.2, 0.3],
+        scale: [1, 1, 1],
+      },
+    })
+    expect(release).toHaveBeenCalledWith({
+      activeBackend: 'webgpu',
+      worldId: 'default-world',
+      startCount: 1,
+      backendId: 'rapier-runtime',
+      alias: 'main',
+      required: true,
+      registeredBodyCount: 1,
+    })
+    expect(manager.state).toMatchObject({
+      activeBackend: 'webgpu',
+      physicsSupported: true,
+      registeredBackendCount: 1,
+      registeredWorldCount: 1,
+      registeredBodyCount: 1,
+      activeWorldId: null,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+    })
+    expect(manager.state.worlds[0]).toMatchObject({
+      id: 'default-world',
+      status: 'idle',
+      startCount: 1,
+      stepCount: 1,
+      registeredBodyCount: 1,
+      activeBodyCount: 0,
+      boundBackendCount: 0,
+      boundRuntimeBindingCount: 0,
+      lastStepDeltaSeconds: 1 / 60,
+      lastErrorMessage: null,
+    })
+    expect(manager.state.bodies[0]).toMatchObject({
+      id: 'robot-body',
+      runtimeBindingActive: false,
+      resolvedObjectName: null,
+      transform: null,
+    })
+    expect(manager.state.worlds[0]?.lastStartedAt).toEqual(expect.any(Number))
+    expect(manager.state.worlds[0]?.lastStoppedAt).toEqual(expect.any(Number))
+    expect(manager.state.worlds[0]?.lastSteppedAt).toEqual(expect.any(Number))
+    expect(manager.state.worlds[0]?.lastDurationMs).toEqual(expect.any(Number))
+    expect(diagnosticsManager.getSnapshot().recentEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsWorldStartRequested',
+          context: expect.objectContaining({
+            worldId: 'default-world',
+            startCount: 1,
+            registeredBodyCount: 1,
+            boundBackendCount: 1,
+            runtimeBindingCount: 1,
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsWorldStarted',
+          context: expect.objectContaining({
+            worldId: 'default-world',
+            startCount: 1,
+            registeredBodyCount: 1,
+            boundBackendCount: 1,
+            runtimeBindingCount: 1,
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsWorldStepped',
+          context: expect.objectContaining({
+            worldId: 'default-world',
+            stepCount: 1,
+            bodyCount: 1,
+            boundBackendCount: 1,
+            runtimeBindingCount: 1,
+          }),
+        }),
+        expect.objectContaining({
+          module: 'PhysicsManager',
+          event: 'physicsWorldStopped',
+          context: expect.objectContaining({
+            worldId: 'default-world',
+            stepCount: 1,
+            boundBackendCount: 0,
+            runtimeBindingCount: 0,
+          }),
+        }),
+      ])
+    )
+  })
+
+  it('rejects physics world start when the feature gate is disabled', async () => {
+    const { manager, diagnosticsManager } = createPhysicsManager('webgl', {
+      featureEnabled: false,
+    })
+
+    manager.registerWorld({
+      id: 'default-world',
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.FEATURE_DISABLED,
+        level: 'error',
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'startWorld',
+        context: {
+          worldId: 'default-world',
+        },
+      },
+    })
+
+    expect(manager.state.support).toEqual({
+      activeBackend: 'webgl',
+      mode: 'unsupported',
+      reason: 'PhysicsManager is disabled by config.features.physics.enabled.',
+    })
+    expect(diagnosticsManager.getSnapshot().recentDegradations).toEqual([
+      expect.objectContaining({
+        module: 'PhysicsManager',
+        target: 'physics',
+        kind: 'feature-disabled',
+        backend: 'webgl',
+        phase: 'runtime',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+        }),
+      }),
+    ])
+  })
+
+  it('rejects physics world start when a referenced backend is missing', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+        },
+      ],
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BACKEND_NOT_FOUND,
+        module: 'PhysicsManager',
+        action: 'startWorld',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          backendId: 'rapier-runtime',
+        }),
+      },
+    })
+  })
+
+  it('rejects physics world start when a registered body does not resolve to a scene object', async () => {
+    const { manager } = createPhysicsManager('webgpu', {
+      runtimeObjects: [],
+    })
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+        },
+      ],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      objectName: 'Robot',
+      bodyType: 'dynamic',
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        module: 'PhysicsManager',
+        action: 'startWorld',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-body',
+          objectId: 'mesh-1',
+          objectName: 'Robot',
+        }),
+      },
+    })
+  })
+
+  it('rolls back acquired backends when a later backend acquire fails', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+    const release = vi.fn(async () => undefined)
+
+    manager.registerBackend({
+      id: 'rigid-runtime',
+      kind: 'rigid-body',
+      acquire: vi.fn(async () => undefined),
+      release,
+    })
+    manager.registerBackend({
+      id: 'constraint-runtime',
+      kind: 'constraint-solver',
+      acquire: vi.fn(async () => {
+        throw new Error('constraint backend unavailable')
+      }),
+      release: vi.fn(async () => undefined),
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rigid-runtime',
+        },
+        {
+          backendId: 'constraint-runtime',
+        },
+      ],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          backendId: 'constraint-runtime',
+        }),
+      },
+    })
+
+    expect(release).toHaveBeenCalledOnce()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.worlds[0]).toMatchObject({
+      id: 'default-world',
+      status: 'failed',
+      boundBackendCount: 0,
+    })
+    expect(manager.state.backends[1]).toMatchObject({
+      id: 'constraint-runtime',
+      lastErrorMessage: 'constraint backend unavailable',
+    })
+  })
+
+  it('records structured step failures and keeps failed-step diagnostics visible', async () => {
+    const { manager, diagnosticsManager } = createPhysicsManager('webgpu')
+    const failure = new Error('constraint solver diverged')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+        },
+      ],
+      start: vi.fn(),
+      step: async () => {
+        throw failure
+      },
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+    })
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+    await expect(manager.stepWorld('default-world', 1 / 30)).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.WORLD_STEP_FAILED,
+        level: 'error',
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'stepWorld',
+        cause: failure,
+        context: {
+          worldId: 'default-world',
+          stepCount: 1,
+          deltaSeconds: 1 / 30,
+          bodyCount: 1,
+          activeBackend: 'webgpu',
+          boundBackendCount: 1,
+        },
+      },
+    })
+
+    expect(manager.state.worlds[0]).toMatchObject({
+      id: 'default-world',
+      status: 'active',
+      startCount: 1,
+      stepCount: 0,
+      boundBackendCount: 1,
+      lastStepDeltaSeconds: 1 / 30,
+      lastErrorMessage: 'constraint solver diverged',
+    })
+    expect(diagnosticsManager.getSnapshot().recentErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: PHYSICS_ERROR_CODES.WORLD_STEP_FAILED,
+          module: 'PhysicsManager',
+          action: 'stepWorld',
+          cause: failure,
+          context: expect.objectContaining({
+            worldId: 'default-world',
+            stepCount: 1,
+            deltaSeconds: 1 / 30,
+            boundBackendCount: 1,
+          }),
+        }),
+      ])
+    )
+  })
+
+  it('rolls back coordinated bodies when a later body coordination fails', async () => {
+    const { manager } = createPhysicsManager('webgpu', {
+      runtimeObjects: [
+        {
+          id: 'mesh-1',
+          name: 'Robot',
+        },
+        {
+          id: 'mesh-2',
+          name: 'Armature',
+        },
+      ],
+    })
+    const decoordinateRobot = vi.fn(async () => undefined)
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+        },
+      ],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      coordinate: vi.fn(async () => undefined),
+      decoordinate: decoordinateRobot,
+    })
+    manager.registerBody({
+      id: 'armature-body',
+      worldId: 'default-world',
+      objectId: 'mesh-2',
+      bodyType: 'kinematic',
+      coordinate: vi.fn(async () => {
+        throw new Error('joint map unavailable')
+      }),
+      decoordinate: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_COORDINATION_FAILED,
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'armature-body',
+          objectId: 'mesh-2',
+        }),
+      },
+    })
+
+    expect(decoordinateRobot).toHaveBeenCalledOnce()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+    expect(manager.state.worlds[0]).toMatchObject({
+      id: 'default-world',
+      status: 'failed',
+      boundBackendCount: 0,
+      boundRuntimeBindingCount: 0,
+    })
+    expect(manager.state.bodies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'robot-body',
+          runtimeBindingActive: false,
+        }),
+        expect.objectContaining({
+          id: 'armature-body',
+          runtimeBindingActive: false,
+        }),
+      ])
+    )
+  })
+})

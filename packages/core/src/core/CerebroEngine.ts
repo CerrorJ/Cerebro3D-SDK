@@ -2,6 +2,7 @@ import type {
   AnimationFacade,
   ComputeFacade,
   GizmoFacade,
+  PhysicsFacade,
   PostProcessingFacade,
   ShadowFacade,
   TSLFacade,
@@ -16,7 +17,15 @@ import type {
   AnimationSequenceOptions,
   AnimationTransitionOptions,
 } from '../animation/types'
-import type { ComputeTaskDefinition } from '../compute/types'
+import type {
+  ComputeResourceDefinition,
+  ComputeTaskDefinition,
+} from '../compute/types'
+import type {
+  PhysicsBackendDefinition,
+  PhysicsBodyDefinition,
+  PhysicsWorldDefinition,
+} from '../physics/types'
 import type { EngineOptions } from '../config/types'
 import type { DiagnosticsFacade, DiagnosticsSnapshot } from '../diagnostics/types'
 import type { EngineEventMap } from '../events/event-map'
@@ -42,8 +51,14 @@ import type { EngineContainer, EngineRuntimeState } from './types'
 import type { TransformInput } from '../scene/types'
 import type { TextureChannel } from '../textures/types'
 import type { TSLGraphDefinition } from '../tsl/types'
-import type { WebGPUPostFXEffectDefinition } from '../postfx/types'
-import type { XRSessionDefinition } from '../xr/types'
+import type {
+  WebGPUPostFXPipelineDefinition,
+  WebGPUPostFXEffectDefinition,
+} from '../postfx/types'
+import type {
+  XRCapabilityDefinition,
+  XRSessionDefinition,
+} from '../xr/types'
 
 /**
  * `packages/core` 提供给业务侧的主入口。
@@ -159,6 +174,11 @@ export class CerebroEngine {
    * XR 相关稳定门面。
    */
   public readonly xr: XRFacade
+
+  /**
+   * Physics 相关稳定门面。
+   */
+  public readonly physics: PhysicsFacade
 
   /**
    * 渲染相关稳定门面。
@@ -460,8 +480,12 @@ export class CerebroEngine {
       get state() {
         return kernel.getComputeState()
       },
+      registerResource: (definition: ComputeResourceDefinition): boolean =>
+        kernel.registerComputeResource(definition),
       registerTask: (definition: ComputeTaskDefinition): boolean =>
         kernel.registerComputeTask(definition),
+      unregisterResource: (resourceId: string): boolean =>
+        kernel.unregisterComputeResource(resourceId),
       unregisterTask: (taskId: string): boolean => kernel.unregisterComputeTask(taskId),
       runTask: async (taskId: string): Promise<void> => kernel.runComputeTask(taskId),
     }
@@ -482,8 +506,12 @@ export class CerebroEngine {
       get state() {
         return kernel.getWebGPUPostFXState()
       },
+      registerPipeline: (definition: WebGPUPostFXPipelineDefinition): boolean =>
+        kernel.registerWebGPUPostFXPipeline(definition),
       registerEffect: (definition: WebGPUPostFXEffectDefinition): boolean =>
         kernel.registerWebGPUPostFXEffect(definition),
+      unregisterPipeline: (pipelineId: string): boolean =>
+        kernel.unregisterWebGPUPostFXPipeline(pipelineId),
       unregisterEffect: (effectId: string): boolean =>
         kernel.unregisterWebGPUPostFXEffect(effectId),
       enableEffect: async (effectId: string): Promise<void> =>
@@ -496,14 +524,38 @@ export class CerebroEngine {
       get state() {
         return kernel.getXRState()
       },
+      registerCapability: (definition: XRCapabilityDefinition): boolean =>
+        kernel.registerXRCapability(definition),
       registerSession: (definition: XRSessionDefinition): boolean =>
         kernel.registerXRSession(definition),
+      unregisterCapability: (capabilityId: string): boolean =>
+        kernel.unregisterXRCapability(capabilityId),
       unregisterSession: (sessionId: string): boolean =>
         kernel.unregisterXRSession(sessionId),
       startSession: async (sessionId: string): Promise<void> =>
         kernel.startXRSession(sessionId),
       stopSession: async (sessionId: string): Promise<boolean> =>
         kernel.stopXRSession(sessionId),
+    }
+
+    this.physics = {
+      get state() {
+        return kernel.getPhysicsState()
+      },
+      registerBackend: (definition: PhysicsBackendDefinition): boolean =>
+        kernel.registerPhysicsBackend(definition),
+      registerWorld: (definition: PhysicsWorldDefinition): boolean =>
+        kernel.registerPhysicsWorld(definition),
+      unregisterBackend: (backendId: string): boolean =>
+        kernel.unregisterPhysicsBackend(backendId),
+      unregisterWorld: (worldId: string): boolean => kernel.unregisterPhysicsWorld(worldId),
+      registerBody: (definition: PhysicsBodyDefinition): boolean =>
+        kernel.registerPhysicsBody(definition),
+      unregisterBody: (bodyId: string): boolean => kernel.unregisterPhysicsBody(bodyId),
+      startWorld: async (worldId: string): Promise<void> => kernel.startPhysicsWorld(worldId),
+      stopWorld: async (worldId: string): Promise<boolean> => kernel.stopPhysicsWorld(worldId),
+      stepWorld: async (worldId: string, deltaSeconds: number): Promise<void> =>
+        kernel.stepPhysicsWorld(worldId, deltaSeconds),
     }
 
     this.render = {

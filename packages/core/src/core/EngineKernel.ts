@@ -8,9 +8,19 @@ import type {
   AnimationTransitionOptions,
 } from '../animation/types'
 import type { Object3D } from 'three'
-import type { ComputeState, ComputeTaskDefinition } from '../compute/types'
+import type {
+  ComputeResourceDefinition,
+  ComputeState,
+  ComputeTaskDefinition,
+} from '../compute/types'
 import { ConfigManager } from '../config/ConfigManager'
 import type { EngineOptions } from '../config/types'
+import type {
+  PhysicsBackendDefinition,
+  PhysicsBodyDefinition,
+  PhysicsState,
+  PhysicsWorldDefinition,
+} from '../physics/types'
 import { createEngineModules, registerEngineLifecycle } from './EngineModules'
 import { SDK_VERSION } from './constants'
 import {
@@ -36,6 +46,7 @@ import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
 import type {
+  WebGPUPostFXPipelineDefinition,
   WebGPUPostFXEffectDefinition,
   WebGPUPostFXState,
 } from '../postfx/types'
@@ -60,7 +71,11 @@ import type { TransformInput } from '../scene/types'
 import type { TextureChannel, TextureState } from '../textures/types'
 import type { TimeState } from '../time/types'
 import type { TSLGraphDefinition, TSLState } from '../tsl/types'
-import type { XRSessionDefinition, XRState } from '../xr/types'
+import type {
+  XRCapabilityDefinition,
+  XRSessionDefinition,
+  XRState,
+} from '../xr/types'
 import type {
   CameraState,
   CapabilityState,
@@ -502,9 +517,26 @@ export class EngineKernel {
     return this.modules.xrManager.state
   }
 
+  public getPhysicsState(): Readonly<PhysicsState> {
+    this.assertRunning('getPhysicsState')
+    return this.modules.physicsManager.state
+  }
+
+  public registerComputeResource(definition: ComputeResourceDefinition): boolean {
+    this.assertRunning('registerComputeResource')
+    return this.modules.computeManager.registerResource(definition)
+  }
+
   public registerComputeTask(definition: ComputeTaskDefinition): boolean {
     this.assertRunning('registerComputeTask')
     return this.modules.computeManager.registerTask(definition)
+  }
+
+  public registerWebGPUPostFXPipeline(
+    definition: WebGPUPostFXPipelineDefinition
+  ): boolean {
+    this.assertRunning('registerWebGPUPostFXPipeline')
+    return this.modules.webgpuPostFXManager.registerPipeline(definition)
   }
 
   public registerWebGPUPostFXEffect(
@@ -514,9 +546,29 @@ export class EngineKernel {
     return this.modules.webgpuPostFXManager.registerEffect(definition)
   }
 
+  public registerXRCapability(definition: XRCapabilityDefinition): boolean {
+    this.assertRunning('registerXRCapability')
+    return this.modules.xrManager.registerCapability(definition)
+  }
+
   public registerXRSession(definition: XRSessionDefinition): boolean {
     this.assertRunning('registerXRSession')
     return this.modules.xrManager.registerSession(definition)
+  }
+
+  public registerPhysicsWorld(definition: PhysicsWorldDefinition): boolean {
+    this.assertRunning('registerPhysicsWorld')
+    return this.modules.physicsManager.registerWorld(definition)
+  }
+
+  public registerPhysicsBackend(definition: PhysicsBackendDefinition): boolean {
+    this.assertRunning('registerPhysicsBackend')
+    return this.modules.physicsManager.registerBackend(definition)
+  }
+
+  public registerPhysicsBody(definition: PhysicsBodyDefinition): boolean {
+    this.assertRunning('registerPhysicsBody')
+    return this.modules.physicsManager.registerBody(definition)
   }
 
   public unregisterComputeTask(taskId: string): boolean {
@@ -529,9 +581,39 @@ export class EngineKernel {
     return this.modules.webgpuPostFXManager.unregisterEffect(effectId)
   }
 
+  public unregisterWebGPUPostFXPipeline(pipelineId: string): boolean {
+    this.assertRunning('unregisterWebGPUPostFXPipeline')
+    return this.modules.webgpuPostFXManager.unregisterPipeline(pipelineId)
+  }
+
+  public unregisterXRCapability(capabilityId: string): boolean {
+    this.assertRunning('unregisterXRCapability')
+    return this.modules.xrManager.unregisterCapability(capabilityId)
+  }
+
   public unregisterXRSession(sessionId: string): boolean {
     this.assertRunning('unregisterXRSession')
     return this.modules.xrManager.unregisterSession(sessionId)
+  }
+
+  public unregisterPhysicsWorld(worldId: string): boolean {
+    this.assertRunning('unregisterPhysicsWorld')
+    return this.modules.physicsManager.unregisterWorld(worldId)
+  }
+
+  public unregisterPhysicsBackend(backendId: string): boolean {
+    this.assertRunning('unregisterPhysicsBackend')
+    return this.modules.physicsManager.unregisterBackend(backendId)
+  }
+
+  public unregisterPhysicsBody(bodyId: string): boolean {
+    this.assertRunning('unregisterPhysicsBody')
+    return this.modules.physicsManager.unregisterBody(bodyId)
+  }
+
+  public unregisterComputeResource(resourceId: string): boolean {
+    this.assertRunning('unregisterComputeResource')
+    return this.modules.computeManager.unregisterResource(resourceId)
   }
 
   public async runComputeTask(taskId: string): Promise<void> {
@@ -557,6 +639,24 @@ export class EngineKernel {
   public async stopXRSession(sessionId: string): Promise<boolean> {
     this.assertRunning('stopXRSession')
     return this.modules.xrManager.stopSession(sessionId)
+  }
+
+  public async startPhysicsWorld(worldId: string): Promise<void> {
+    this.assertRunning('startPhysicsWorld')
+    await this.modules.physicsManager.startWorld(worldId)
+  }
+
+  public async stopPhysicsWorld(worldId: string): Promise<boolean> {
+    this.assertRunning('stopPhysicsWorld')
+    return this.modules.physicsManager.stopWorld(worldId)
+  }
+
+  public async stepPhysicsWorld(
+    worldId: string,
+    deltaSeconds: number
+  ): Promise<void> {
+    this.assertRunning('stepPhysicsWorld')
+    await this.modules.physicsManager.stepWorld(worldId, deltaSeconds)
   }
 
   public getTSLState(): Readonly<TSLState> {
@@ -1416,6 +1516,10 @@ export class EngineKernel {
     this.modules.capabilityManager.setManagedFeatureSupport(
       'xr',
       this.modules.xrManager.state.support
+    )
+    this.modules.capabilityManager.setManagedFeatureSupport(
+      'physics',
+      this.modules.physicsManager.state.support
     )
     this.context.diagnosticsManager.setRendererState(
       this.modules.capabilityManager.toCurrentRendererDiagnosticsState(

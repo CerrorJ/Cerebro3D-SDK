@@ -66,6 +66,9 @@ describe('DiagnosticsManager', () => {
       xr: {
         enabled: true,
       },
+      physics: {
+        enabled: true,
+      },
     })
     manager.setViewportState({
       width: 1280,
@@ -126,6 +129,9 @@ describe('DiagnosticsManager', () => {
         enabled: true,
       },
       xr: {
+        enabled: true,
+      },
+      physics: {
         enabled: true,
       },
     })

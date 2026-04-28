@@ -82,6 +82,9 @@ function createMockModules() {
           'feature:xr',
           'feature:xr:enabled',
           'support:xr:unsupported',
+          'feature:physics',
+          'feature:physics:enabled',
+          'support:physics:native',
           'backend:webgl',
         ],
         summary: {
@@ -115,6 +118,10 @@ function createMockModules() {
         feature === 'feature:xr' ||
         feature === 'feature:xr:enabled' ||
         feature === 'support:xr:unsupported' ||
+        feature === 'physics' ||
+        feature === 'feature:physics' ||
+        feature === 'feature:physics:enabled' ||
+        feature === 'support:physics:native' ||
         feature === 'backend:webgl'
       ),
       toCurrentRendererDiagnosticsState: vi.fn(function (
@@ -158,8 +165,23 @@ function createMockModules() {
       state: {
         activeBackend: 'webgl',
         computeSupported: false,
+        registeredResourceCount: 0,
         registeredTaskCount: 0,
         runningTaskCount: 0,
+        activeBindingCount: 0,
+        activeRuntimeBindingCount: 0,
+        resources: [] as Array<{
+          id: string
+          label: string | null
+          kind: 'storage-buffer' | 'storage-texture'
+          size: number | null
+          format: string | null
+          activeBindingCount: number
+          ownerTaskIds: string[]
+          lastAcquiredAt: number | null
+          lastReleasedAt: number | null
+          lastErrorMessage: string | null
+        }>,
         tasks: [] as Array<{
           id: string
           label: string | null
@@ -170,9 +192,37 @@ function createMockModules() {
           lastCompletedAt: number | null
           lastDurationMs: number | null
           lastErrorMessage: string | null
+          boundResourceCount: number
+          boundResources: Array<{
+            resourceId: string
+            resourceLabel: string | null
+            resourceKind: 'storage-buffer' | 'storage-texture' | null
+            access: 'read' | 'write' | 'read-write'
+            alias: string | null
+            size: number | null
+            format: string | null
+          }>
+          boundRuntimeBindingCount: number
+          boundRuntimeBindings: Array<{
+            id: string
+            kind: 'buffer-range' | 'texture-region'
+            resourceId: string
+            resourceLabel: string | null
+            resourceKind: 'storage-buffer' | 'storage-texture' | null
+            access: 'read' | 'write' | 'read-write'
+            resourceAlias: string | null
+            alias: string | null
+            byteOffset: number | null
+            byteLength: number | null
+            origin: [number, number, number] | null
+            size: [number, number, number] | null
+            format: string | null
+          }>
         }>,
       },
+      registerResource: vi.fn(() => false),
       registerTask: vi.fn(() => false),
+      unregisterResource: vi.fn(() => false),
       unregisterTask: vi.fn(() => false),
       runTask: vi.fn(async () => undefined),
       dispose: vi.fn(),
@@ -341,8 +391,21 @@ function createMockModules() {
             'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
         },
         webgpuPostFXSupported: false,
+        registeredPipelineCount: 0,
         registeredEffectCount: 0,
         enabledEffectCount: 0,
+        activeBindingCount: 0,
+        pipelines: [] as Array<{
+          id: string
+          label: string | null
+          kind: 'compute' | 'render'
+          stage: 'setup' | 'main' | 'composite'
+          activeBindingCount: number
+          ownerEffectIds: string[]
+          lastAcquiredAt: number | null
+          lastReleasedAt: number | null
+          lastErrorMessage: string | null
+        }>,
         effects: [] as Array<{
           id: string
           label: string | null
@@ -353,9 +416,19 @@ function createMockModules() {
           lastDisabledAt: number | null
           lastDurationMs: number | null
           lastErrorMessage: string | null
+          boundPipelineCount: number
+          boundPipelines: Array<{
+            pipelineId: string
+            pipelineLabel: string | null
+            pipelineKind: 'compute' | 'render' | null
+            stage: 'setup' | 'main' | 'composite'
+            alias: string | null
+          }>
         }>,
       },
+      registerPipeline: vi.fn(() => false),
       registerEffect: vi.fn(() => false),
+      unregisterPipeline: vi.fn(() => false),
       unregisterEffect: vi.fn(() => false),
       enableEffect: vi.fn(async () => undefined),
       disableEffect: vi.fn(async () => false),
@@ -372,9 +445,22 @@ function createMockModules() {
         },
         xrApiAvailable: false,
         xrSupported: false,
+        registeredCapabilityCount: 0,
         registeredSessionCount: 0,
         activeSessionId: null,
         activeSessionMode: null,
+        activeBindingCount: 0,
+        activeRuntimeBindingCount: 0,
+        capabilities: [] as Array<{
+          id: string
+          label: string | null
+          kind: 'reference-space' | 'input-source' | 'hit-test' | 'anchor' | 'layer'
+          activeBindingCount: number
+          ownerSessionIds: string[]
+          lastAcquiredAt: number | null
+          lastReleasedAt: number | null
+          lastErrorMessage: string | null
+        }>,
         sessions: [] as Array<{
           id: string
           label: string | null
@@ -385,12 +471,153 @@ function createMockModules() {
           lastStoppedAt: number | null
           lastDurationMs: number | null
           lastErrorMessage: string | null
+          boundCapabilityCount: number
+          boundCapabilities: Array<{
+            capabilityId: string
+            capabilityLabel: string | null
+            capabilityKind:
+              | 'reference-space'
+              | 'input-source'
+              | 'hit-test'
+              | 'anchor'
+              | 'layer'
+              | null
+            alias: string | null
+            required: boolean
+          }>
+          boundRuntimeBindingCount: number
+          boundRuntimeBindings: Array<{
+            id: string
+            kind: 'reference-space' | 'input-source' | 'hit-test' | 'anchor' | 'layer'
+            capabilityId: string
+            capabilityLabel: string | null
+            capabilityKind:
+              | 'reference-space'
+              | 'input-source'
+              | 'hit-test'
+              | 'anchor'
+              | 'layer'
+              | null
+            capabilityAlias: string | null
+            alias: string | null
+            required: boolean
+            referenceSpaceType:
+              | 'viewer'
+              | 'local'
+              | 'local-floor'
+              | 'bounded-floor'
+              | 'unbounded'
+              | null
+            handedness: 'left' | 'right' | 'none' | 'any' | null
+            targetRayMode:
+              | 'tracked-pointer'
+              | 'gaze'
+              | 'screen'
+              | 'transient-pointer'
+              | 'any'
+              | null
+            profile: string | null
+            entityTypes: Array<'point' | 'plane' | 'mesh'>
+            referenceSpaceBindingId: string | null
+          }>
         }>,
       },
+      registerCapability: vi.fn(() => false),
       registerSession: vi.fn(() => false),
+      unregisterCapability: vi.fn(() => false),
       unregisterSession: vi.fn(() => false),
       startSession: vi.fn(async () => undefined),
       stopSession: vi.fn(async () => false),
+      dispose: vi.fn(async () => undefined),
+    },
+    physicsManager: {
+      state: {
+        activeBackend: 'webgl',
+        support: {
+          activeBackend: 'webgl',
+          mode: 'native',
+          reason: null,
+        },
+        physicsSupported: true,
+        registeredBackendCount: 0,
+        registeredWorldCount: 0,
+        registeredBodyCount: 0,
+        activeWorldId: null,
+        activeBindingCount: 0,
+        activeRuntimeBindingCount: 0,
+        backends: [] as Array<{
+          id: string
+          label: string | null
+          kind: 'rigid-body' | 'soft-body' | 'constraint-solver'
+          activeBindingCount: number
+          ownerWorldIds: string[]
+          lastAcquiredAt: number | null
+          lastReleasedAt: number | null
+          lastErrorMessage: string | null
+        }>,
+        worlds: [] as Array<{
+          id: string
+          label: string | null
+          status: 'idle' | 'starting' | 'active' | 'failed'
+          startCount: number
+          stepCount: number
+          registeredBodyCount: number
+          activeBodyCount: number
+          lastStartedAt: number | null
+          lastStoppedAt: number | null
+          lastSteppedAt: number | null
+          lastDurationMs: number | null
+          lastStepDeltaSeconds: number | null
+          lastErrorMessage: string | null
+          boundBackendCount: number
+          boundBackends: Array<{
+            backendId: string
+            backendLabel: string | null
+            backendKind: 'rigid-body' | 'soft-body' | 'constraint-solver' | null
+            alias: string | null
+            required: boolean
+          }>
+          boundRuntimeBindingCount: number
+          boundRuntimeBindings: Array<{
+            bodyId: string
+            objectId: string
+            objectName: string | null
+            resolvedObjectName: string | null
+            bodyType: 'static' | 'dynamic' | 'kinematic'
+            mass: number | null
+            transform: {
+              position: [number, number, number]
+              rotation: [number, number, number]
+              scale: [number, number, number]
+            }
+          }>
+        }>,
+        bodies: [] as Array<{
+          id: string
+          worldId: string
+          objectId: string
+          objectName: string | null
+          bodyType: 'static' | 'dynamic' | 'kinematic'
+          mass: number | null
+          active: boolean
+          runtimeBindingActive: boolean
+          resolvedObjectName: string | null
+          transform: {
+            position: [number, number, number]
+            rotation: [number, number, number]
+            scale: [number, number, number]
+          } | null
+        }>,
+      },
+      registerBackend: vi.fn(() => false),
+      registerWorld: vi.fn(() => false),
+      unregisterBackend: vi.fn(() => false),
+      unregisterWorld: vi.fn(() => false),
+      registerBody: vi.fn(() => false),
+      unregisterBody: vi.fn(() => false),
+      startWorld: vi.fn(async () => undefined),
+      stopWorld: vi.fn(async () => false),
+      stepWorld: vi.fn(async () => undefined),
       dispose: vi.fn(async () => undefined),
     },
     selectionManager: {
@@ -486,6 +713,8 @@ function createMockModules() {
         tslSupported: false,
         registeredGraphCount: 0,
         activeGraphCount: 0,
+        totalBoundObjectCount: 0,
+        activeRuntimeBindingCount: 0,
         graphs: [] as Array<{
           id: string
           label: string | null
@@ -496,6 +725,30 @@ function createMockModules() {
           lastDeactivatedAt: number | null
           lastDurationMs: number | null
           lastErrorMessage: string | null
+          boundObjectCount: number
+          boundObjects: Array<{
+            objectId: string
+            objectName: string | null
+            resolvedObjectName: string | null
+            transform: {
+              position: [number, number, number]
+              rotation: [number, number, number]
+              scale: [number, number, number]
+            }
+          }>
+          boundRuntimeBindingCount: number
+          boundRuntimeBindings: Array<{
+            id: string
+            objectId: string
+            objectName: string | null
+            resolvedObjectName: string | null
+            alias: string | null
+            transform: {
+              position: [number, number, number]
+              rotation: [number, number, number]
+              scale: [number, number, number]
+            }
+          }>
         }>,
       },
       registerGraph: vi.fn(() => false),
@@ -578,7 +831,13 @@ function createCapabilityManagerBoundaryStub(
     state,
     setManagedFeatureSupport: vi.fn(
       (
-        featureName: 'environment' | 'postprocessing' | 'shadow' | 'webgpuPostfx' | 'xr',
+        featureName:
+          | 'environment'
+          | 'postprocessing'
+          | 'shadow'
+          | 'webgpuPostfx'
+          | 'xr'
+          | 'physics',
         supportState: {
           activeBackend: 'webgl' | 'webgpu' | 'unknown'
           mode: 'native' | 'degraded' | 'unsupported'
@@ -608,6 +867,10 @@ function createCapabilityManagerBoundaryStub(
 
       if (feature === 'xr') {
         return managedSupportStates.get('xr')?.mode !== 'unsupported'
+      }
+
+      if (feature === 'physics') {
+        return managedSupportStates.get('physics')?.mode !== 'unsupported'
       }
 
       return state.features.includes(feature)
@@ -990,6 +1253,8 @@ describe('EngineKernel high-risk boundaries', () => {
         'support:shadow:unsupported',
         'feature:webgpuPostfx',
         'support:webgpuPostfx:unsupported',
+        'feature:physics',
+        'support:physics:native',
       ])
     )
     expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
@@ -1007,6 +1272,10 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
       'webgpuPostfx',
       modules.webgpuPostFXManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'physics',
+      modules.physicsManager.state.support
     )
     expect(modules.capabilityManager.hasFeature).toHaveBeenNthCalledWith(1, 'environment')
     expect(modules.capabilityManager.hasFeature).toHaveBeenNthCalledWith(2, 'shadow')
@@ -1085,6 +1354,8 @@ describe('EngineKernel high-risk boundaries', () => {
         'support:postprocessing:degraded',
         'support:shadow:native',
         'support:webgpuPostfx:native',
+        'support:xr:unsupported',
+        'support:physics:native',
         'backend:webgpu',
       ])
     )
@@ -1092,6 +1363,7 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(kernel.hasFeature('postprocessing')).toBe(true)
     expect(kernel.hasFeature('shadow')).toBe(true)
     expect(kernel.hasFeature('webgpuPostfx')).toBe(true)
+    expect(kernel.hasFeature('physics')).toBe(true)
     expect(kernel.hasFeature('support:environment:degraded')).toBe(true)
     expect(kernel.hasFeature('support:postprocessing:degraded')).toBe(true)
     expect(kernel.hasFeature('support:shadow:native')).toBe(true)
@@ -1103,6 +1375,7 @@ describe('EngineKernel high-risk boundaries', () => {
         'support:postprocessing:degraded',
         'support:shadow:native',
         'support:webgpuPostfx:native',
+        'support:physics:native',
       ])
     )
     expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
@@ -1120,6 +1393,10 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
       'webgpuPostfx',
       modules.webgpuPostFXManager.state.support
+    )
+    expect(modules.capabilityManager.setManagedFeatureSupport).toHaveBeenCalledWith(
+      'physics',
+      modules.physicsManager.state.support
     )
   })
 
@@ -1813,9 +2090,13 @@ describe('EngineKernel high-risk boundaries', () => {
       webgpuPostfx: {
         enabled: true,
       },
-      xr: {
-        enabled: true,
-      },
+      xr:
+        {
+          enabled: true,
+        },
+        physics: {
+          enabled: true,
+        },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -1930,9 +2211,13 @@ describe('EngineKernel high-risk boundaries', () => {
       webgpuPostfx: {
         enabled: true,
       },
-      xr: {
-        enabled: true,
-      },
+      xr:
+        {
+          enabled: true,
+        },
+        physics: {
+          enabled: true,
+        },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -2048,9 +2333,13 @@ describe('EngineKernel high-risk boundaries', () => {
       webgpuPostfx: {
         enabled: true,
       },
-      xr: {
-        enabled: true,
-      },
+      xr:
+        {
+          enabled: true,
+        },
+        physics: {
+          enabled: true,
+        },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -2167,9 +2456,13 @@ describe('EngineKernel high-risk boundaries', () => {
       webgpuPostfx: {
         enabled: true,
       },
-      xr: {
-        enabled: true,
-      },
+      xr:
+        {
+          enabled: true,
+        },
+        physics: {
+          enabled: true,
+        },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -2281,9 +2574,13 @@ describe('EngineKernel high-risk boundaries', () => {
       webgpuPostfx: {
         enabled: true,
       },
-      xr: {
-        enabled: true,
-      },
+      xr:
+        {
+          enabled: true,
+        },
+        physics: {
+          enabled: true,
+        },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -2396,9 +2693,13 @@ describe('EngineKernel high-risk boundaries', () => {
       webgpuPostfx: {
         enabled: true,
       },
-      xr: {
-        enabled: true,
-      },
+      xr:
+        {
+          enabled: true,
+        },
+        physics: {
+          enabled: true,
+        },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -2512,9 +2813,13 @@ describe('EngineKernel high-risk boundaries', () => {
       webgpuPostfx: {
         enabled: true,
       },
-      xr: {
-        enabled: true,
-      },
+      xr:
+        {
+          enabled: true,
+        },
+        physics: {
+          enabled: true,
+        },
     })
     expect(diagnosticsSnapshot.features).toEqual(
       expect.arrayContaining([
@@ -3191,18 +3496,48 @@ describe('EngineKernel high-risk boundaries', () => {
   it('bridges compute task operations through the compute manager', async () => {
     const container = { innerHTML: 'active' } as HTMLElement
     const modules = createMockModules()
+    const resourceDefinition = {
+      id: 'cloth-positions',
+      label: 'Cloth Positions',
+      kind: 'storage-buffer' as const,
+      size: 4096,
+    }
     const definition = {
       id: 'simulate-cloth',
       label: 'Simulate Cloth',
       backend: 'webgpu' as const,
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          access: 'read-write' as const,
+          alias: 'positions',
+        },
+      ],
       run: vi.fn(),
     }
 
     modules.computeManager.state = {
       activeBackend: 'webgl',
       computeSupported: false,
+      registeredResourceCount: 1,
       registeredTaskCount: 1,
       runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      resources: [
+        {
+          id: 'cloth-positions',
+          label: 'Cloth Positions',
+          kind: 'storage-buffer',
+          size: 4096,
+          format: null,
+          activeBindingCount: 0,
+          ownerTaskIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       tasks: [
         {
           id: 'simulate-cloth',
@@ -3214,10 +3549,26 @@ describe('EngineKernel high-risk boundaries', () => {
           lastCompletedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundResourceCount: 1,
+          boundResources: [
+            {
+              resourceId: 'cloth-positions',
+              resourceLabel: 'Cloth Positions',
+              resourceKind: 'storage-buffer',
+              access: 'read-write',
+              alias: 'positions',
+              size: 4096,
+              format: null,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     }
+    modules.computeManager.registerResource = vi.fn(() => true)
     modules.computeManager.registerTask = vi.fn(() => true)
+    modules.computeManager.unregisterResource = vi.fn(() => true)
     modules.computeManager.unregisterTask = vi.fn(() => true)
     modules.computeManager.runTask = vi.fn(async () => undefined)
     mockCreateEngineModules.mockImplementation(() => modules)
@@ -3225,11 +3576,15 @@ describe('EngineKernel high-risk boundaries', () => {
     const kernel = await EngineKernel.create(container)
 
     expect(kernel.getComputeState()).toEqual(modules.computeManager.state)
+    expect(kernel.registerComputeResource(resourceDefinition)).toBe(true)
     expect(kernel.registerComputeTask(definition)).toBe(true)
+    expect(kernel.unregisterComputeResource('cloth-positions')).toBe(true)
     expect(kernel.unregisterComputeTask('simulate-cloth')).toBe(true)
     await expect(kernel.runComputeTask('simulate-cloth')).resolves.toBeUndefined()
 
+    expect(modules.computeManager.registerResource).toHaveBeenCalledWith(resourceDefinition)
     expect(modules.computeManager.registerTask).toHaveBeenCalledWith(definition)
+    expect(modules.computeManager.unregisterResource).toHaveBeenCalledWith('cloth-positions')
     expect(modules.computeManager.unregisterTask).toHaveBeenCalledWith('simulate-cloth')
     expect(modules.computeManager.runTask).toHaveBeenCalledWith('simulate-cloth')
   })
@@ -3250,6 +3605,8 @@ describe('EngineKernel high-risk boundaries', () => {
       tslSupported: false,
       registeredGraphCount: 1,
       activeGraphCount: 0,
+      totalBoundObjectCount: 0,
+      activeRuntimeBindingCount: 0,
       graphs: [
         {
           id: 'toon-surface',
@@ -3261,6 +3618,10 @@ describe('EngineKernel high-risk boundaries', () => {
           lastDeactivatedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundObjectCount: 0,
+          boundObjects: [],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     }
@@ -3282,6 +3643,357 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.tslManager.unregisterGraph).toHaveBeenCalledWith('toon-surface')
     expect(modules.tslManager.activateGraph).toHaveBeenCalledWith('toon-surface')
     expect(modules.tslManager.deactivateGraph).toHaveBeenCalledWith('toon-surface')
+  })
+
+  it('bridges webgpu post-fx pipeline and effect operations through the webgpu post-fx manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const pipelineDefinition = {
+      id: 'bloom-composite',
+      label: 'Bloom Composite',
+      kind: 'render' as const,
+      stage: 'composite' as const,
+    }
+    const effectDefinition = {
+      id: 'webgpu-bloom',
+      label: 'WebGPU Bloom',
+      backend: 'webgpu' as const,
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite' as const,
+          alias: 'composite',
+        },
+      ],
+      enable: vi.fn(),
+      disable: vi.fn(),
+    }
+
+    modules.webgpuPostFXManager.state = {
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason:
+          'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
+      },
+      webgpuPostFXSupported: false,
+      registeredPipelineCount: 1,
+      registeredEffectCount: 1,
+      enabledEffectCount: 0,
+      activeBindingCount: 0,
+      pipelines: [
+        {
+          id: 'bloom-composite',
+          label: 'Bloom Composite',
+          kind: 'render',
+          stage: 'composite',
+          activeBindingCount: 0,
+          ownerEffectIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
+      effects: [
+        {
+          id: 'webgpu-bloom',
+          label: 'WebGPU Bloom',
+          backend: 'webgpu',
+          status: 'idle',
+          enableCount: 0,
+          lastEnabledAt: null,
+          lastDisabledAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+          boundPipelineCount: 1,
+          boundPipelines: [
+            {
+              pipelineId: 'bloom-composite',
+              pipelineLabel: 'Bloom Composite',
+              pipelineKind: 'render',
+              stage: 'composite',
+              alias: 'composite',
+            },
+          ],
+        },
+      ],
+    }
+    modules.webgpuPostFXManager.registerPipeline = vi.fn(() => true)
+    modules.webgpuPostFXManager.registerEffect = vi.fn(() => true)
+    modules.webgpuPostFXManager.unregisterPipeline = vi.fn(() => true)
+    modules.webgpuPostFXManager.unregisterEffect = vi.fn(() => true)
+    modules.webgpuPostFXManager.enableEffect = vi.fn(async () => undefined)
+    modules.webgpuPostFXManager.disableEffect = vi.fn(async () => true)
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getWebGPUPostFXState()).toEqual(modules.webgpuPostFXManager.state)
+    expect(kernel.registerWebGPUPostFXPipeline(pipelineDefinition)).toBe(true)
+    expect(kernel.registerWebGPUPostFXEffect(effectDefinition)).toBe(true)
+    expect(kernel.unregisterWebGPUPostFXPipeline('bloom-composite')).toBe(true)
+    expect(kernel.unregisterWebGPUPostFXEffect('webgpu-bloom')).toBe(true)
+    await expect(kernel.enableWebGPUPostFXEffect('webgpu-bloom')).resolves.toBeUndefined()
+    await expect(kernel.disableWebGPUPostFXEffect('webgpu-bloom')).resolves.toBe(true)
+
+    expect(modules.webgpuPostFXManager.registerPipeline).toHaveBeenCalledWith(
+      pipelineDefinition
+    )
+    expect(modules.webgpuPostFXManager.registerEffect).toHaveBeenCalledWith(effectDefinition)
+    expect(modules.webgpuPostFXManager.unregisterPipeline).toHaveBeenCalledWith(
+      'bloom-composite'
+    )
+    expect(modules.webgpuPostFXManager.unregisterEffect).toHaveBeenCalledWith(
+      'webgpu-bloom'
+    )
+    expect(modules.webgpuPostFXManager.enableEffect).toHaveBeenCalledWith('webgpu-bloom')
+    expect(modules.webgpuPostFXManager.disableEffect).toHaveBeenCalledWith('webgpu-bloom')
+  })
+
+  it('bridges xr capability and session operations through the xr manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const capabilityDefinition = {
+      id: 'local-floor',
+      label: 'Local Floor',
+      kind: 'reference-space' as const,
+    }
+    const definition = {
+      id: 'showroom-vr',
+      label: 'Showroom VR',
+      mode: 'immersive-vr' as const,
+      capabilityBindings: [
+        {
+          capabilityId: 'local-floor',
+          alias: 'floorSpace',
+        },
+      ],
+      start: vi.fn(),
+      stop: vi.fn(),
+    }
+
+    modules.xrManager.state = {
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'unsupported',
+        reason:
+          'XRManager cannot start WebXR sessions because the WebXR API is not available in the current runtime.',
+      },
+      xrApiAvailable: false,
+      xrSupported: false,
+      registeredCapabilityCount: 1,
+      registeredSessionCount: 1,
+      activeSessionId: null,
+      activeSessionMode: null,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      capabilities: [
+        {
+          id: 'local-floor',
+          label: 'Local Floor',
+          kind: 'reference-space',
+          activeBindingCount: 0,
+          ownerSessionIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
+      sessions: [
+        {
+          id: 'showroom-vr',
+          label: 'Showroom VR',
+          mode: 'immersive-vr',
+          status: 'idle',
+          startCount: 0,
+          lastStartedAt: null,
+          lastStoppedAt: null,
+          lastDurationMs: null,
+          lastErrorMessage: null,
+          boundCapabilityCount: 1,
+          boundCapabilities: [
+            {
+              capabilityId: 'local-floor',
+              capabilityLabel: 'Local Floor',
+              capabilityKind: 'reference-space',
+              alias: 'floorSpace',
+              required: true,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
+        },
+      ],
+    }
+    modules.xrManager.registerCapability = vi.fn(() => true)
+    modules.xrManager.registerSession = vi.fn(() => true)
+    modules.xrManager.unregisterCapability = vi.fn(() => true)
+    modules.xrManager.unregisterSession = vi.fn(() => true)
+    modules.xrManager.startSession = vi.fn(async () => undefined)
+    modules.xrManager.stopSession = vi.fn(async () => true)
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getXRState()).toEqual(modules.xrManager.state)
+    expect(kernel.registerXRCapability(capabilityDefinition)).toBe(true)
+    expect(kernel.registerXRSession(definition)).toBe(true)
+    expect(kernel.unregisterXRCapability('local-floor')).toBe(true)
+    expect(kernel.unregisterXRSession('showroom-vr')).toBe(true)
+    await expect(kernel.startXRSession('showroom-vr')).resolves.toBeUndefined()
+    await expect(kernel.stopXRSession('showroom-vr')).resolves.toBe(true)
+
+    expect(modules.xrManager.registerCapability).toHaveBeenCalledWith(
+      capabilityDefinition
+    )
+    expect(modules.xrManager.registerSession).toHaveBeenCalledWith(definition)
+    expect(modules.xrManager.unregisterCapability).toHaveBeenCalledWith(
+      'local-floor'
+    )
+    expect(modules.xrManager.unregisterSession).toHaveBeenCalledWith('showroom-vr')
+    expect(modules.xrManager.startSession).toHaveBeenCalledWith('showroom-vr')
+    expect(modules.xrManager.stopSession).toHaveBeenCalledWith('showroom-vr')
+  })
+
+  it('bridges physics backend, world, and body operations through the physics manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const backendDefinition = {
+      id: 'rapier-runtime',
+      label: 'Rapier Runtime',
+      kind: 'rigid-body' as const,
+    }
+    const worldDefinition = {
+      id: 'default-world',
+      label: 'Default World',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+          alias: 'main',
+        },
+      ],
+      start: vi.fn(),
+      step: vi.fn(),
+      stop: vi.fn(),
+    }
+    const bodyDefinition = {
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      objectName: 'robot',
+      bodyType: 'dynamic' as const,
+      mass: 10,
+    }
+
+    modules.physicsManager.state = {
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'native',
+        reason: null,
+      },
+      physicsSupported: true,
+      registeredBackendCount: 1,
+      registeredWorldCount: 1,
+      registeredBodyCount: 1,
+      activeWorldId: null,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      backends: [
+        {
+          id: 'rapier-runtime',
+          label: 'Rapier Runtime',
+          kind: 'rigid-body',
+          activeBindingCount: 0,
+          ownerWorldIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
+      worlds: [
+        {
+          id: 'default-world',
+          label: 'Default World',
+          status: 'idle',
+          startCount: 0,
+          stepCount: 0,
+          registeredBodyCount: 1,
+          activeBodyCount: 0,
+          lastStartedAt: null,
+          lastStoppedAt: null,
+          lastSteppedAt: null,
+          lastDurationMs: null,
+          lastStepDeltaSeconds: null,
+          lastErrorMessage: null,
+          boundBackendCount: 1,
+          boundBackends: [
+            {
+              backendId: 'rapier-runtime',
+              backendLabel: 'Rapier Runtime',
+              backendKind: 'rigid-body',
+              alias: 'main',
+              required: true,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
+        },
+      ],
+      bodies: [
+        {
+          id: 'robot-body',
+          worldId: 'default-world',
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          bodyType: 'dynamic',
+          mass: 10,
+          active: false,
+          runtimeBindingActive: false,
+          resolvedObjectName: null,
+          transform: null,
+        },
+      ],
+    }
+    modules.physicsManager.registerBackend = vi.fn(() => true)
+    modules.physicsManager.registerWorld = vi.fn(() => true)
+    modules.physicsManager.unregisterBackend = vi.fn(() => true)
+    modules.physicsManager.unregisterWorld = vi.fn(() => true)
+    modules.physicsManager.registerBody = vi.fn(() => true)
+    modules.physicsManager.unregisterBody = vi.fn(() => true)
+    modules.physicsManager.startWorld = vi.fn(async () => undefined)
+    modules.physicsManager.stopWorld = vi.fn(async () => true)
+    modules.physicsManager.stepWorld = vi.fn(async () => undefined)
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getPhysicsState()).toEqual(modules.physicsManager.state)
+    expect(kernel.registerPhysicsBackend(backendDefinition)).toBe(true)
+    expect(kernel.registerPhysicsWorld(worldDefinition)).toBe(true)
+    expect(kernel.unregisterPhysicsBackend('rapier-runtime')).toBe(true)
+    expect(kernel.unregisterPhysicsWorld('default-world')).toBe(true)
+    expect(kernel.registerPhysicsBody(bodyDefinition)).toBe(true)
+    expect(kernel.unregisterPhysicsBody('robot-body')).toBe(true)
+    await expect(kernel.startPhysicsWorld('default-world')).resolves.toBeUndefined()
+    await expect(kernel.stepPhysicsWorld('default-world', 1 / 60)).resolves.toBeUndefined()
+    await expect(kernel.stopPhysicsWorld('default-world')).resolves.toBe(true)
+
+    expect(modules.physicsManager.registerBackend).toHaveBeenCalledWith(
+      backendDefinition
+    )
+    expect(modules.physicsManager.registerWorld).toHaveBeenCalledWith(worldDefinition)
+    expect(modules.physicsManager.unregisterBackend).toHaveBeenCalledWith(
+      'rapier-runtime'
+    )
+    expect(modules.physicsManager.unregisterWorld).toHaveBeenCalledWith('default-world')
+    expect(modules.physicsManager.registerBody).toHaveBeenCalledWith(bodyDefinition)
+    expect(modules.physicsManager.unregisterBody).toHaveBeenCalledWith('robot-body')
+    expect(modules.physicsManager.startWorld).toHaveBeenCalledWith('default-world')
+    expect(modules.physicsManager.stepWorld).toHaveBeenCalledWith('default-world', 1 / 60)
+    expect(modules.physicsManager.stopWorld).toHaveBeenCalledWith('default-world')
   })
 
   it('bridges time and animation operations through dedicated managers', async () => {

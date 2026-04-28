@@ -15,5 +15,6 @@ export interface FeatureConfig {
   shadow: FeatureToggleConfig
   webgpuPostfx: FeatureToggleConfig
   xr: FeatureToggleConfig
+  physics: FeatureToggleConfig
 }
 export type FeatureName = keyof FeatureConfig

@@ -46,5 +46,8 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
     xr: {
       enabled: true,
     },
+    physics: {
+      enabled: true,
+    },
   },
 }

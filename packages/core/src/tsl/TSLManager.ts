@@ -4,36 +4,93 @@ import type { DiagnosticsManager } from '../diagnostics/DiagnosticsManager'
 import type { CerebroErrorPayload } from '../diagnostics/types'
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { CapabilityManager } from '../capabilities/CapabilityManager'
+import type { MaterialManager } from '../materials/MaterialManager'
+import type { ObjectManager } from '../scene/ObjectManager'
 import type {
   TSLGraphBackend,
   TSLGraphDefinition,
+  TSLGraphRuntimeBindingContext,
+  TSLGraphRuntimeBindingDefinition,
+  TSLGraphRuntimeBindingSnapshot,
+  TSLMaterialBindingDefinition,
+  TSLMaterialBindingSnapshot,
   TSLGraphSnapshot,
   TSLGraphStatus,
+  TSLObjectTransformSnapshot,
   TSLState,
 } from './types'
+
+type TSLObjectResolver = Pick<ObjectManager, 'findById' | 'findByName'>
+
+type TSLMaterialBindingApplier = Pick<
+  MaterialManager,
+  | 'applyScopedColorById'
+  | 'applyScopedColorByName'
+  | 'setScopedWireframeById'
+  | 'setScopedWireframeByName'
+  | 'clearScopedById'
+>
+
+interface TSLBindingDependencies {
+  objectResolver?: TSLObjectResolver
+  materialManager?: TSLMaterialBindingApplier
+}
+
+interface InternalTSLBoundObjectEntry {
+  objectId: string
+  objectName: string | null
+  resolvedObjectName: string | null
+  transform: TSLObjectTransformSnapshot
+}
 
 interface InternalTSLGraphEntry {
   id: string
   label: string | null
   backend: TSLGraphBackend
+  materialBindings: TSLMaterialBindingDefinition[]
+  runtimeBindings: TSLGraphRuntimeBindingDefinition[]
+  coordinate: TSLGraphDefinition['coordinate']
   activate: TSLGraphDefinition['activate']
   deactivate: TSLGraphDefinition['deactivate']
+  decoordinate: TSLGraphDefinition['decoordinate']
   status: TSLGraphStatus
   activationCount: number
   lastActivatedAt: number | null
   lastDeactivatedAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  boundObjects: InternalTSLBoundObjectEntry[]
+  boundRuntimeBindings: TSLGraphRuntimeBindingSnapshot[]
+}
+
+const NOOP_OBJECT_RESOLVER: TSLObjectResolver = {
+  findById: () => null,
+  findByName: () => null,
+}
+
+const NOOP_MATERIAL_MANAGER: TSLMaterialBindingApplier = {
+  applyScopedColorById: () => false,
+  applyScopedColorByName: () => false,
+  setScopedWireframeById: () => false,
+  setScopedWireframeByName: () => false,
+  clearScopedById: () => false,
 }
 
 export class TSLManager implements LifecycleParticipant {
   private readonly graphs = new Map<string, InternalTSLGraphEntry>()
   private readonly activatingGraphIds = new Set<string>()
+  private readonly boundObjectOwners = new Map<string, string>()
+  private readonly objectResolver: TSLObjectResolver
+  private readonly materialManager: TSLMaterialBindingApplier
 
   constructor(
     private readonly capabilityManager: Pick<CapabilityManager, 'state'>,
-    private readonly diagnosticsManager: DiagnosticsManager
-  ) {}
+    private readonly diagnosticsManager: DiagnosticsManager,
+    dependencies: TSLBindingDependencies = {}
+  ) {
+    this.objectResolver = dependencies.objectResolver ?? NOOP_OBJECT_RESOLVER
+    this.materialManager = dependencies.materialManager ?? NOOP_MATERIAL_MANAGER
+  }
 
   public get state(): Readonly<TSLState> {
     const activeBackend = this.capabilityManager.state.backend
@@ -44,6 +101,14 @@ export class TSLManager implements LifecycleParticipant {
       tslSupported: activeBackend === 'webgpu',
       registeredGraphCount: graphs.length,
       activeGraphCount: graphs.filter((graph) => graph.status === 'active').length,
+      totalBoundObjectCount: graphs.reduce(
+        (count, graph) => count + graph.boundObjectCount,
+        0
+      ),
+      activeRuntimeBindingCount: graphs.reduce(
+        (count, graph) => count + graph.boundRuntimeBindingCount,
+        0
+      ),
       graphs,
     }
   }
@@ -59,14 +124,20 @@ export class TSLManager implements LifecycleParticipant {
       id,
       label: definition.label?.trim() || null,
       backend: definition.backend ?? 'webgpu',
+      materialBindings: definition.materialBindings ?? [],
+      runtimeBindings: definition.runtimeBindings ?? [],
+      coordinate: definition.coordinate,
       activate: definition.activate,
       deactivate: definition.deactivate,
+      decoordinate: definition.decoordinate,
       status: 'idle',
       activationCount: 0,
       lastActivatedAt: null,
       lastDeactivatedAt: null,
       lastDurationMs: null,
       lastErrorMessage: null,
+      boundObjects: [],
+      boundRuntimeBindings: [],
     }
 
     this.graphs.set(id, entry)
@@ -79,6 +150,8 @@ export class TSLManager implements LifecycleParticipant {
       context: {
         graphId: id,
         backend: entry.backend,
+        materialBindingCount: entry.materialBindings.length,
+        runtimeBindingCount: entry.runtimeBindings.length,
       },
     })
 
@@ -175,30 +248,49 @@ export class TSLManager implements LifecycleParticipant {
 
     const activation = entry.activationCount + 1
     const startedAt = Date.now()
+    let resolvedMaterialBindings: InternalTSLBoundObjectEntry[] = []
+    let resolvedRuntimeBindings: TSLGraphRuntimeBindingSnapshot[] = []
     this.activatingGraphIds.add(graphId)
     entry.status = 'activating'
     entry.lastActivatedAt = startedAt
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
 
-    this.diagnosticsManager.recordEvent({
-      level: 'info',
-      module: 'TSLManager',
-      event: 'tslGraphActivationStarted',
-      message: `TSL graph "${graphId}" activation started.`,
-      phase: 'runtime',
-      context: {
-        graphId,
-        backend: entry.backend,
-        activation,
-      },
-    })
-
     try {
+      resolvedMaterialBindings = this.resolveMaterialBindings(entry)
+      resolvedRuntimeBindings = this.resolveRuntimeBindings(entry)
+      entry.boundObjects = resolvedMaterialBindings
+      entry.boundRuntimeBindings = resolvedRuntimeBindings
+
+      this.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'TSLManager',
+        event: 'tslGraphActivationStarted',
+        message: `TSL graph "${graphId}" activation started.`,
+        phase: 'runtime',
+        context: {
+          graphId,
+          backend: entry.backend,
+          activation,
+          boundObjectCount: resolvedMaterialBindings.length,
+          runtimeBindingCount: resolvedRuntimeBindings.length,
+        },
+      })
+
+      if (entry.coordinate) {
+        await entry.coordinate(
+          this.toRuntimeBindingContext(entry.backend, activation, resolvedRuntimeBindings)
+        )
+      }
       await entry.activate({
         backend: entry.backend,
         activation,
+        materialBindings: resolvedMaterialBindings.map((binding) =>
+          this.toBoundObjectSnapshot(binding)
+        ),
+        runtimeBindings: resolvedRuntimeBindings,
       })
+      this.applyMaterialBindings(entry, resolvedMaterialBindings)
 
       const completedAt = Date.now()
       entry.status = 'active'
@@ -215,15 +307,27 @@ export class TSLManager implements LifecycleParticipant {
           graphId,
           backend: entry.backend,
           activation,
+          boundObjectCount: entry.boundObjects.length,
+          runtimeBindingCount: entry.boundRuntimeBindings.length,
           durationMs: entry.lastDurationMs,
         },
       })
     } catch (error) {
+      if (entry.decoordinate && resolvedRuntimeBindings.length > 0) {
+        await entry.decoordinate(
+          this.toRuntimeBindingContext(entry.backend, activation, resolvedRuntimeBindings)
+        )
+      }
+      this.clearMaterialBindings(entry)
+      this.releaseResolvedBindings(resolvedMaterialBindings, resolvedRuntimeBindings)
+
       const completedAt = Date.now()
       entry.status = 'failed'
       entry.activationCount = activation
       entry.lastDurationMs = completedAt - startedAt
       entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
+      entry.boundObjects = []
+      entry.boundRuntimeBindings = []
 
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
@@ -236,6 +340,8 @@ export class TSLManager implements LifecycleParticipant {
           graphId,
           backend: entry.backend,
           activation,
+          boundObjectCount: resolvedMaterialBindings.length,
+          runtimeBindingCount: resolvedRuntimeBindings.length,
         },
       })
 
@@ -254,9 +360,27 @@ export class TSLManager implements LifecycleParticipant {
       return false
     }
 
-    await entry.deactivate?.()
+    const boundObjects = entry.boundObjects.map((boundObject) =>
+      this.toBoundObjectSnapshot(boundObject)
+    )
+    const runtimeBindings = [...entry.boundRuntimeBindings]
+    await entry.deactivate?.({
+      backend: entry.backend,
+      activation: entry.activationCount,
+      materialBindings: boundObjects,
+      runtimeBindings,
+    })
+    this.clearMaterialBindings(entry)
+    if (entry.decoordinate && runtimeBindings.length > 0) {
+      await entry.decoordinate(
+        this.toRuntimeBindingContext(entry.backend, entry.activationCount, runtimeBindings)
+      )
+    }
+    this.releaseResolvedBindings(entry.boundObjects, runtimeBindings)
     entry.status = 'idle'
     entry.lastDeactivatedAt = Date.now()
+    entry.boundObjects = []
+    entry.boundRuntimeBindings = []
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -267,6 +391,8 @@ export class TSLManager implements LifecycleParticipant {
       context: {
         graphId,
         backend: entry.backend,
+        boundObjectCount: 0,
+        runtimeBindingCount: 0,
       },
     })
 
@@ -276,13 +402,32 @@ export class TSLManager implements LifecycleParticipant {
   public async dispose(): Promise<void> {
     for (const [graphId, entry] of this.graphs.entries()) {
       if (entry.status === 'active') {
-        await entry.deactivate?.()
+        const boundObjects = entry.boundObjects.map((boundObject) =>
+          this.toBoundObjectSnapshot(boundObject)
+        )
+        const runtimeBindings = [...entry.boundRuntimeBindings]
+        await entry.deactivate?.({
+          backend: entry.backend,
+          activation: entry.activationCount,
+          materialBindings: boundObjects,
+          runtimeBindings,
+        })
+        this.clearMaterialBindings(entry)
+        if (entry.decoordinate && runtimeBindings.length > 0) {
+          await entry.decoordinate(
+            this.toRuntimeBindingContext(entry.backend, entry.activationCount, runtimeBindings)
+          )
+        }
+        this.releaseResolvedBindings(entry.boundObjects, runtimeBindings)
+        entry.boundObjects = []
+        entry.boundRuntimeBindings = []
       }
 
       this.graphs.delete(graphId)
     }
 
     this.activatingGraphIds.clear()
+    this.boundObjectOwners.clear()
   }
 
   private toGraphSnapshot(graph: InternalTSLGraphEntry): TSLGraphSnapshot {
@@ -296,7 +441,320 @@ export class TSLManager implements LifecycleParticipant {
       lastDeactivatedAt: graph.lastDeactivatedAt,
       lastDurationMs: graph.lastDurationMs,
       lastErrorMessage: graph.lastErrorMessage,
+      boundObjectCount: graph.boundObjects.length,
+      boundObjects: graph.boundObjects.map((boundObject) => this.toBoundObjectSnapshot(boundObject)),
+      boundRuntimeBindingCount: graph.boundRuntimeBindings.length,
+      boundRuntimeBindings: graph.boundRuntimeBindings,
     }
+  }
+
+  private toBoundObjectSnapshot(
+    boundObject: InternalTSLBoundObjectEntry
+  ): TSLMaterialBindingSnapshot {
+    return {
+      objectId: boundObject.objectId,
+      objectName: boundObject.objectName,
+      resolvedObjectName: boundObject.resolvedObjectName,
+      transform: boundObject.transform,
+    }
+  }
+
+  private applyMaterialBindings(
+    entry: InternalTSLGraphEntry,
+    resolvedBindings: InternalTSLBoundObjectEntry[]
+  ): void {
+    if (entry.materialBindings.length === 0) {
+      entry.boundObjects = resolvedBindings
+      return
+    }
+
+    const scope = this.toGraphScope(entry.id)
+    const appliedBindings: InternalTSLBoundObjectEntry[] = []
+
+    try {
+      for (let index = 0; index < entry.materialBindings.length; index += 1) {
+        const binding = entry.materialBindings[index]!
+        const resolvedBinding = resolvedBindings[index]!
+        const boundObject = this.applySingleMaterialBinding(
+          scope,
+          entry.id,
+          binding,
+          resolvedBinding
+        )
+        appliedBindings.push(boundObject)
+      }
+
+      entry.boundObjects = appliedBindings
+    } catch (error) {
+      appliedBindings.forEach((boundObject) => {
+        this.materialManager.clearScopedById(scope, boundObject.objectId)
+      })
+      entry.boundObjects = []
+      throw error
+    }
+  }
+
+  private applySingleMaterialBinding(
+    scope: `tsl:graph:${string}`,
+    graphId: string,
+    binding: TSLMaterialBindingDefinition,
+    resolvedBinding: InternalTSLBoundObjectEntry
+  ): InternalTSLBoundObjectEntry {
+    if (binding.color === undefined && binding.wireframe === undefined) {
+      throw new CerebroError({
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        level: 'error',
+        message: `TSL graph "${graphId}" contains a material binding without supported override semantics.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'applyMaterialBindings',
+        context: {
+          graphId,
+          objectId: resolvedBinding.objectId,
+          objectName: resolvedBinding.resolvedObjectName,
+        },
+      })
+    }
+
+    let applied = false
+
+    if (binding.color !== undefined) {
+      applied = this.materialManager.applyScopedColorById(
+        scope,
+        resolvedBinding.objectId,
+        binding.color
+      )
+    }
+
+    if (binding.wireframe !== undefined) {
+      const wireframeApplied = this.materialManager.setScopedWireframeById(
+        scope,
+        resolvedBinding.objectId,
+        binding.wireframe
+      )
+      applied = wireframeApplied || applied
+    }
+
+    if (!applied) {
+      throw new CerebroError({
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        level: 'error',
+        message: `TSL graph "${graphId}" failed to bind a material target because the object was not found or has no material-bearing descendants.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'applyMaterialBindings',
+        context: {
+          graphId,
+          objectId: resolvedBinding.objectId,
+          objectName: resolvedBinding.resolvedObjectName,
+        },
+      })
+    }
+
+    return resolvedBinding
+  }
+
+  private clearMaterialBindings(entry: InternalTSLGraphEntry): void {
+    const scope = this.toGraphScope(entry.id)
+
+    entry.boundObjects.forEach((boundObject) => {
+      this.materialManager.clearScopedById(scope, boundObject.objectId)
+    })
+  }
+
+  private resolveMaterialBindings(entry: InternalTSLGraphEntry): InternalTSLBoundObjectEntry[] {
+    const resolvedBindings: InternalTSLBoundObjectEntry[] = []
+
+    try {
+      for (const binding of entry.materialBindings) {
+        resolvedBindings.push(
+          this.resolveBindingTarget(
+            entry.id,
+            binding.objectId?.trim() || null,
+            binding.objectName?.trim() || null,
+            'resolveMaterialBindings'
+          )
+        )
+      }
+
+      return resolvedBindings
+    } catch (error) {
+      this.releaseResolvedBindings(resolvedBindings, [])
+      throw error
+    }
+  }
+
+  private resolveRuntimeBindings(
+    entry: InternalTSLGraphEntry
+  ): TSLGraphRuntimeBindingSnapshot[] {
+    const resolvedBindings: TSLGraphRuntimeBindingSnapshot[] = []
+
+    try {
+      for (const binding of entry.runtimeBindings) {
+        const bindingId = binding.id.trim()
+
+        if (bindingId.length === 0) {
+          throw new CerebroError({
+            code: TSL_ERROR_CODES.RUNTIME_BINDING_FAILED,
+            level: 'error',
+            message: `TSL graph "${entry.id}" contains an empty runtime binding id.`,
+            module: 'TSLManager',
+            phase: 'runtime',
+            action: 'resolveRuntimeBindings',
+            context: {
+              graphId: entry.id,
+            },
+          })
+        }
+
+        const resolvedTarget = this.resolveBindingTarget(
+          entry.id,
+          binding.objectId?.trim() || null,
+          binding.objectName?.trim() || null,
+          'resolveRuntimeBindings'
+        )
+
+        resolvedBindings.push({
+          id: bindingId,
+          objectId: resolvedTarget.objectId,
+          objectName: resolvedTarget.objectName,
+          resolvedObjectName: resolvedTarget.resolvedObjectName,
+          alias: binding.alias?.trim() || null,
+          transform: resolvedTarget.transform,
+        })
+      }
+
+      return resolvedBindings
+    } catch (error) {
+      this.releaseResolvedBindings([], resolvedBindings)
+      throw error
+    }
+  }
+
+  private resolveBindingTarget(
+    graphId: string,
+    targetObjectId: string | null,
+    targetObjectName: string | null,
+    action: 'resolveMaterialBindings' | 'resolveRuntimeBindings'
+  ): InternalTSLBoundObjectEntry {
+    if (!targetObjectId && !targetObjectName) {
+      throw new CerebroError({
+        code:
+          action === 'resolveRuntimeBindings'
+            ? TSL_ERROR_CODES.RUNTIME_BINDING_FAILED
+            : TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        level: 'error',
+        message:
+          action === 'resolveRuntimeBindings'
+            ? `TSL graph "${graphId}" contains a runtime binding without objectId or objectName.`
+            : `TSL graph "${graphId}" contains a material binding without objectId or objectName.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action,
+        context: {
+          graphId,
+        },
+      })
+    }
+
+    const resolvedObject = targetObjectId
+      ? this.objectResolver.findById(targetObjectId)
+      : this.objectResolver.findByName(targetObjectName!)
+
+    if (!resolvedObject) {
+      throw new CerebroError({
+        code:
+          action === 'resolveRuntimeBindings'
+            ? TSL_ERROR_CODES.RUNTIME_BINDING_FAILED
+            : TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        level: 'error',
+        message:
+          action === 'resolveRuntimeBindings'
+            ? `TSL graph "${graphId}" failed to resolve a runtime binding target.`
+            : `TSL graph "${graphId}" failed to resolve a material binding target.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action,
+        context: {
+          graphId,
+          objectId: targetObjectId,
+          objectName: targetObjectName,
+        },
+      })
+    }
+
+    const resolvedObjectId = resolvedObject.uuid
+    const resolvedObjectName = resolvedObject.name.length > 0 ? resolvedObject.name : null
+    const ownerConflictId = this.boundObjectOwners.get(resolvedObjectId) ?? null
+
+    if (ownerConflictId && ownerConflictId !== graphId) {
+      throw new CerebroError({
+        code:
+          action === 'resolveRuntimeBindings'
+            ? TSL_ERROR_CODES.RUNTIME_BINDING_FAILED
+            : TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        level: 'error',
+        message: `TSL graph "${graphId}" cannot bind object "${resolvedObjectId}" because it is already owned by graph "${ownerConflictId}".`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action,
+        context: {
+          graphId,
+          objectId: resolvedObjectId,
+          objectName: resolvedObjectName,
+          ownerGraphId: ownerConflictId,
+        },
+      })
+    }
+
+    this.boundObjectOwners.set(resolvedObjectId, graphId)
+
+    return {
+      objectId: resolvedObjectId,
+      objectName: targetObjectName,
+      resolvedObjectName,
+      transform: this.toObjectTransformSnapshot(resolvedObject),
+    }
+  }
+
+  private releaseResolvedBindings(
+    materialBindings: InternalTSLBoundObjectEntry[],
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  ): void {
+    const objectIds = new Set<string>()
+    materialBindings.forEach((binding) => objectIds.add(binding.objectId))
+    runtimeBindings.forEach((binding) => objectIds.add(binding.objectId))
+    objectIds.forEach((objectId) => {
+      this.boundObjectOwners.delete(objectId)
+    })
+  }
+
+  private toRuntimeBindingContext(
+    backend: TSLGraphBackend,
+    activation: number,
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  ): TSLGraphRuntimeBindingContext {
+    return {
+      backend,
+      activation,
+      runtimeBindings,
+    }
+  }
+
+  private toObjectTransformSnapshot(object: {
+    position: { x: number; y: number; z: number }
+    rotation: { x: number; y: number; z: number }
+    scale: { x: number; y: number; z: number }
+  }): TSLObjectTransformSnapshot {
+    return {
+      position: [object.position.x, object.position.y, object.position.z],
+      rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
+      scale: [object.scale.x, object.scale.y, object.scale.z],
+    }
+  }
+
+  private toGraphScope(graphId: string): `tsl:graph:${string}` {
+    return `tsl:graph:${graphId}`
   }
 
   private throwStructuredError(

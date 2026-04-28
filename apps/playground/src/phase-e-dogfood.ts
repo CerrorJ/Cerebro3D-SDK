@@ -1,0 +1,391 @@
+import type {
+  CerebroEngine,
+  ComputeState,
+  PhysicsState,
+  SelectionSnapshot,
+  TSLState,
+  WebGPUPostFXState,
+  XRState,
+} from '@cerebro3d/core'
+
+export const PHASE_E_DOGFOOD_IDS = {
+  computeBuffer: 'playground-phase-e-buffer',
+  computeTexture: 'playground-phase-e-texture',
+  computeTask: 'playground-phase-e-task',
+  tslGraph: 'playground-phase-e-graph',
+  webgpuPipeline: 'playground-phase-e-postfx-pipeline',
+  webgpuEffect: 'playground-phase-e-postfx-effect',
+  xrReferenceSpace: 'playground-phase-e-xr-reference-space',
+  xrHitTest: 'playground-phase-e-xr-hit-test',
+  xrSession: 'playground-phase-e-xr-session',
+  physicsBackend: 'playground-phase-e-physics-backend',
+  physicsWorld: 'playground-phase-e-physics-world',
+  physicsBody: 'playground-phase-e-physics-body',
+} as const
+
+export function ensurePhaseEDogfoodBaseRegistrations(
+  engine: CerebroEngine
+): void {
+  engine.compute.registerResource({
+    id: PHASE_E_DOGFOOD_IDS.computeBuffer,
+    label: 'Playground Compute Buffer',
+    kind: 'storage-buffer',
+    size: 2048,
+  })
+
+  engine.compute.registerResource({
+    id: PHASE_E_DOGFOOD_IDS.computeTexture,
+    label: 'Playground Compute Texture',
+    kind: 'storage-texture',
+    size: 256,
+    format: 'rgba16float',
+  })
+
+  engine.compute.registerTask({
+    id: PHASE_E_DOGFOOD_IDS.computeTask,
+    label: 'Playground Runtime Binding Task',
+    resourceBindings: [
+      {
+        resourceId: PHASE_E_DOGFOOD_IDS.computeBuffer,
+        access: 'read-write',
+        alias: 'buffer',
+      },
+      {
+        resourceId: PHASE_E_DOGFOOD_IDS.computeTexture,
+        access: 'write',
+        alias: 'texture',
+      },
+    ],
+    runtimeBindings: [
+      {
+        id: 'selection-buffer-range',
+        kind: 'buffer-range',
+        resourceAlias: 'buffer',
+        alias: 'selection-window',
+        byteOffset: 128,
+        byteLength: 512,
+      },
+      {
+        id: 'selection-texture-region',
+        kind: 'texture-region',
+        resourceAlias: 'texture',
+        alias: 'selection-region',
+        origin: [0, 0, 0],
+        size: [8, 8, 1],
+      },
+    ],
+    coordinate: () => undefined,
+    run: () => undefined,
+    decoordinate: () => undefined,
+  })
+
+  engine.webgpuPostfx.registerPipeline({
+    id: PHASE_E_DOGFOOD_IDS.webgpuPipeline,
+    label: 'Playground Composite Pipeline',
+    kind: 'render',
+    stage: 'composite',
+  })
+
+  engine.webgpuPostfx.registerEffect({
+    id: PHASE_E_DOGFOOD_IDS.webgpuEffect,
+    label: 'Playground Runtime Coordination Effect',
+    pipelineBindings: [
+      {
+        pipelineId: PHASE_E_DOGFOOD_IDS.webgpuPipeline,
+        stage: 'composite',
+        alias: 'composite-pipeline',
+      },
+    ],
+    postProcessingBindings: [
+      {
+        id: 'postfx-enabled',
+        kind: 'enabled',
+        alias: 'postfx-enabled',
+        value: true,
+      },
+      {
+        id: 'postfx-quality',
+        kind: 'quality-profile',
+        alias: 'quality-profile',
+        value: 'balanced',
+      },
+      {
+        id: 'postfx-resolution',
+        kind: 'resolution-strategy',
+        alias: 'resolution-strategy',
+        value: 'auto-balanced',
+      },
+      {
+        id: 'postfx-output-style',
+        kind: 'output-style',
+        alias: 'output-style',
+        value: 'filmic',
+      },
+    ],
+    enable: () => undefined,
+    disable: () => undefined,
+  })
+
+  engine.xr.registerCapability({
+    id: PHASE_E_DOGFOOD_IDS.xrReferenceSpace,
+    label: 'Playground Reference Space',
+    kind: 'reference-space',
+  })
+
+  engine.xr.registerCapability({
+    id: PHASE_E_DOGFOOD_IDS.xrHitTest,
+    label: 'Playground Hit Test',
+    kind: 'hit-test',
+  })
+
+  engine.xr.registerSession({
+    id: PHASE_E_DOGFOOD_IDS.xrSession,
+    label: 'Playground Inline Session',
+    mode: 'inline',
+    capabilityBindings: [
+      {
+        capabilityId: PHASE_E_DOGFOOD_IDS.xrReferenceSpace,
+        alias: 'space',
+        required: true,
+      },
+      {
+        capabilityId: PHASE_E_DOGFOOD_IDS.xrHitTest,
+        alias: 'hit-test',
+        required: false,
+      },
+    ],
+    runtimeBindings: [
+      {
+        id: 'viewer-space',
+        kind: 'reference-space',
+        capabilityAlias: 'space',
+        alias: 'viewer-space',
+        required: true,
+        referenceSpaceType: 'viewer',
+      },
+      {
+        id: 'surface-hit-test',
+        kind: 'hit-test',
+        capabilityAlias: 'hit-test',
+        alias: 'surface-hit-test',
+        required: false,
+        entityTypes: ['point', 'plane'],
+        referenceSpaceBindingId: 'viewer-space',
+      },
+    ],
+    start: () => undefined,
+    stop: () => undefined,
+  })
+
+  engine.physics.registerBackend({
+    id: PHASE_E_DOGFOOD_IDS.physicsBackend,
+    label: 'Playground Physics Backend',
+    kind: 'rigid-body',
+  })
+
+  engine.physics.registerWorld({
+    id: PHASE_E_DOGFOOD_IDS.physicsWorld,
+    label: 'Playground Physics World',
+    backendBindings: [
+      {
+        backendId: PHASE_E_DOGFOOD_IDS.physicsBackend,
+        alias: 'main-backend',
+        required: true,
+      },
+    ],
+    start: () => undefined,
+    step: () => undefined,
+    stop: () => undefined,
+  })
+}
+
+export async function preparePhaseEDogfoodTSLGraph(
+  engine: CerebroEngine,
+  selection: SelectionSnapshot | null
+): Promise<boolean> {
+  const existingGraph = engine.tsl.state.graphs.find(
+    (graph) => graph.id === PHASE_E_DOGFOOD_IDS.tslGraph
+  )
+
+  if (existingGraph?.status === 'active') {
+    await engine.tsl.deactivateGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+  }
+
+  if (existingGraph) {
+    engine.tsl.unregisterGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+  }
+
+  if (!selection) {
+    return false
+  }
+
+  engine.tsl.registerGraph({
+    id: PHASE_E_DOGFOOD_IDS.tslGraph,
+    label: 'Playground Selection Graph',
+    materialBindings: [
+      {
+        objectId: selection.objectId,
+        objectName: selection.name ?? undefined,
+        color: '#8bd3ff',
+      },
+    ],
+    runtimeBindings: [
+      {
+        id: 'selection-object',
+        objectId: selection.objectId,
+        objectName: selection.name ?? undefined,
+        alias: 'selection-object',
+      },
+    ],
+    coordinate: () => undefined,
+    activate: () => undefined,
+    deactivate: () => undefined,
+    decoordinate: () => undefined,
+  })
+
+  return true
+}
+
+export function preparePhaseEDogfoodPhysicsBody(
+  engine: CerebroEngine,
+  selection: SelectionSnapshot | null
+): { ok: boolean; reason: string | null } {
+  const existingWorld = engine.physics.state.worlds.find(
+    (world) => world.id === PHASE_E_DOGFOOD_IDS.physicsWorld
+  )
+
+  if (
+    existingWorld &&
+    (existingWorld.status === 'active' || existingWorld.status === 'starting')
+  ) {
+    return {
+      ok: false,
+      reason: 'Stop the playground physics world before rebinding the sample body.',
+    }
+  }
+
+  const existingBody = engine.physics.state.bodies.find(
+    (body) => body.id === PHASE_E_DOGFOOD_IDS.physicsBody
+  )
+
+  if (existingBody) {
+    engine.physics.unregisterBody(PHASE_E_DOGFOOD_IDS.physicsBody)
+  }
+
+  if (!selection) {
+    return {
+      ok: false,
+      reason: 'Select an object before starting the playground physics world.',
+    }
+  }
+
+  engine.physics.registerBody({
+    id: PHASE_E_DOGFOOD_IDS.physicsBody,
+    worldId: PHASE_E_DOGFOOD_IDS.physicsWorld,
+    objectId: selection.objectId,
+    objectName: selection.name,
+    bodyType: 'dynamic',
+    mass: 1,
+    coordinate: () => undefined,
+    decoordinate: () => undefined,
+  })
+
+  return {
+    ok: true,
+    reason: null,
+  }
+}
+
+export function formatPhaseEDogfoodTSLLabel(state: TSLState): string {
+  const firstGraph = state.graphs[0]
+
+  return [
+    state.tslSupported ? 'native' : `unsupported:${state.activeBackend}`,
+    `${state.registeredGraphCount} graphs`,
+    `${state.activeGraphCount} active`,
+    `${state.activeRuntimeBindingCount} runtime`,
+    firstGraph
+      ? `${firstGraph.id}:${firstGraph.status}/${firstGraph.boundRuntimeBindingCount}`
+      : 'sample:none',
+  ].join(' / ')
+}
+
+export function formatPhaseEDogfoodComputeLabel(state: ComputeState): string {
+  const firstTask = state.tasks[0]
+
+  return [
+    state.computeSupported ? 'native' : `unsupported:${state.activeBackend}`,
+    `${state.registeredResourceCount} resources`,
+    `${state.registeredTaskCount} tasks`,
+    `${state.runningTaskCount} running`,
+    `${state.activeRuntimeBindingCount} runtime`,
+    firstTask
+      ? `${firstTask.id}:${firstTask.status}/${firstTask.boundRuntimeBindingCount}`
+      : 'sample:none',
+  ].join(' / ')
+}
+
+export function formatPhaseEDogfoodPostFXLabel(
+  state: WebGPUPostFXState
+): string {
+  const firstEffect = state.effects[0]
+  const support =
+    state.support.mode === 'native'
+      ? 'native'
+      : `${state.support.mode}:${state.activeBackend}`
+
+  return [
+    support,
+    `${state.registeredPipelineCount} pipelines`,
+    `${state.registeredEffectCount} effects`,
+    `${state.enabledEffectCount} enabled`,
+    `${state.activePostProcessingBindingCount} bindings`,
+    firstEffect
+      ? `${firstEffect.id}:${firstEffect.status}/${firstEffect.boundPostProcessingCount}`
+      : 'sample:none',
+  ].join(' / ')
+}
+
+export function formatPhaseEDogfoodXRLabel(state: XRState): string {
+  const firstSession = state.sessions[0]
+  const support =
+    state.support.mode === 'native'
+      ? 'native'
+      : `${state.support.mode}:${state.activeBackend}`
+
+  return [
+    support,
+    state.xrApiAvailable ? 'api:on' : 'api:off',
+    `${state.registeredCapabilityCount} capabilities`,
+    `${state.registeredSessionCount} sessions`,
+    `${state.activeRuntimeBindingCount} runtime`,
+    firstSession
+      ? `${firstSession.id}:${firstSession.status}/${firstSession.boundRuntimeBindingCount}`
+      : 'sample:none',
+  ].join(' / ')
+}
+
+export function formatPhaseEDogfoodPhysicsLabel(state: PhysicsState): string {
+  const firstWorld = state.worlds[0]
+  const sampleBody = state.bodies.find(
+    (body) => body.id === PHASE_E_DOGFOOD_IDS.physicsBody
+  )
+  const support =
+    state.support.mode === 'native'
+      ? 'native'
+      : `${state.support.mode}:${state.activeBackend}`
+
+  return [
+    support,
+    `${state.registeredBackendCount} backends`,
+    `${state.registeredWorldCount} worlds`,
+    `${state.registeredBodyCount} bodies`,
+    `${state.activeRuntimeBindingCount} runtime`,
+    firstWorld
+      ? `${firstWorld.id}:${firstWorld.status}/${firstWorld.stepCount}`
+      : 'world:none',
+    sampleBody
+      ? `body:${sampleBody.objectName ?? sampleBody.objectId}/${sampleBody.active ? 'active' : 'idle'}`
+      : 'body:none',
+  ].join(' / ')
+}

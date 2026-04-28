@@ -4,18 +4,151 @@ export type XRSessionMode = 'inline' | 'immersive-vr' | 'immersive-ar'
 
 export type XRSessionStatus = 'idle' | 'starting' | 'active' | 'failed'
 
+export type XRCapabilityKind =
+  | 'reference-space'
+  | 'input-source'
+  | 'hit-test'
+  | 'anchor'
+  | 'layer'
+
+export type XRReferenceSpaceType =
+  | 'viewer'
+  | 'local'
+  | 'local-floor'
+  | 'bounded-floor'
+  | 'unbounded'
+
+export type XRInputSourceHandedness = 'left' | 'right' | 'none' | 'any'
+
+export type XRInputSourceTargetRayMode =
+  | 'tracked-pointer'
+  | 'gaze'
+  | 'screen'
+  | 'transient-pointer'
+  | 'any'
+
+export type XRHitTestEntityType = 'point' | 'plane' | 'mesh'
+
+export interface XRCapabilityLifecycleContext {
+  activeBackend: RenderBackendState
+  sessionId: string
+  sessionMode: XRSessionMode
+  startCount: number
+  capabilityId: string
+  alias: string | null
+  required: boolean
+}
+
+export interface XRCapabilityRuntimeBindingContext {
+  activeBackend: RenderBackendState
+  sessionId: string
+  sessionMode: XRSessionMode
+  startCount: number
+  capabilityId: string
+  capabilityAlias: string | null
+  bindingId: string
+  bindingKind: XRCapabilityKind
+  bindingAlias: string | null
+  required: boolean
+  referenceSpaceType: XRReferenceSpaceType | null
+  handedness: XRInputSourceHandedness | null
+  targetRayMode: XRInputSourceTargetRayMode | null
+  profile: string | null
+  entityTypes: XRHitTestEntityType[]
+  referenceSpaceBindingId: string | null
+}
+
+export interface XRCapabilityDefinition {
+  id: string
+  label?: string | null
+  kind: XRCapabilityKind
+  acquire?(context: XRCapabilityLifecycleContext): void | Promise<void>
+  release?(context: XRCapabilityLifecycleContext): void | Promise<void>
+  coordinate?(context: XRCapabilityRuntimeBindingContext): void | Promise<void>
+  decoordinate?(context: XRCapabilityRuntimeBindingContext): void | Promise<void>
+}
+
+export interface XRSessionCapabilityBindingDefinition {
+  capabilityId: string
+  alias?: string | null
+  required?: boolean
+}
+
+export interface XRSessionCapabilityBindingSnapshot {
+  capabilityId: string
+  capabilityLabel: string | null
+  capabilityKind: XRCapabilityKind | null
+  alias: string | null
+  required: boolean
+}
+
+export interface XRSessionRuntimeBindingDefinition {
+  id: string
+  kind: XRCapabilityKind
+  capabilityId?: string
+  capabilityAlias?: string | null
+  alias?: string | null
+  required?: boolean
+  referenceSpaceType?: XRReferenceSpaceType | null
+  handedness?: XRInputSourceHandedness | null
+  targetRayMode?: XRInputSourceTargetRayMode | null
+  profile?: string | null
+  entityTypes?: XRHitTestEntityType[]
+  referenceSpaceBindingId?: string | null
+}
+
+export interface XRSessionRuntimeBindingSnapshot {
+  id: string
+  kind: XRCapabilityKind
+  capabilityId: string
+  capabilityLabel: string | null
+  capabilityKind: XRCapabilityKind | null
+  capabilityAlias: string | null
+  alias: string | null
+  required: boolean
+  referenceSpaceType: XRReferenceSpaceType | null
+  handedness: XRInputSourceHandedness | null
+  targetRayMode: XRInputSourceTargetRayMode | null
+  profile: string | null
+  entityTypes: XRHitTestEntityType[]
+  referenceSpaceBindingId: string | null
+}
+
+export interface XRCapabilitySnapshot {
+  id: string
+  label: string | null
+  kind: XRCapabilityKind
+  activeBindingCount: number
+  ownerSessionIds: string[]
+  lastAcquiredAt: number | null
+  lastReleasedAt: number | null
+  lastErrorMessage: string | null
+}
+
 export interface XRSessionStartContext {
   activeBackend: RenderBackendState
   mode: XRSessionMode
   startCount: number
+  capabilityBindings: XRSessionCapabilityBindingSnapshot[]
+  runtimeBindings: XRSessionRuntimeBindingSnapshot[]
+}
+
+export interface XRSessionStopContext {
+  activeBackend: RenderBackendState
+  mode: XRSessionMode
+  startCount: number
+  capabilityBindings: XRSessionCapabilityBindingSnapshot[]
+  runtimeBindings: XRSessionRuntimeBindingSnapshot[]
 }
 
 export interface XRSessionDefinition {
   id: string
   label?: string | null
   mode: XRSessionMode
+  capabilityBindings?: XRSessionCapabilityBindingDefinition[]
+  runtimeBindings?: XRSessionRuntimeBindingDefinition[]
   start(context: XRSessionStartContext): void | Promise<void>
-  stop?(): void | Promise<void>
+  stop?(context: XRSessionStopContext): void | Promise<void>
 }
 
 export interface XRSessionSnapshot {
@@ -28,6 +161,10 @@ export interface XRSessionSnapshot {
   lastStoppedAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  boundCapabilityCount: number
+  boundCapabilities: XRSessionCapabilityBindingSnapshot[]
+  boundRuntimeBindingCount: number
+  boundRuntimeBindings: XRSessionRuntimeBindingSnapshot[]
 }
 
 export interface XRState {
@@ -35,8 +172,12 @@ export interface XRState {
   support: RenderFeatureSupportState
   xrApiAvailable: boolean
   xrSupported: boolean
+  registeredCapabilityCount: number
   registeredSessionCount: number
   activeSessionId: string | null
   activeSessionMode: XRSessionMode | null
+  activeBindingCount: number
+  activeRuntimeBindingCount: number
+  capabilities: XRCapabilitySnapshot[]
   sessions: XRSessionSnapshot[]
 }

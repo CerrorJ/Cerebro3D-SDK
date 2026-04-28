@@ -116,6 +116,45 @@ describe('MaterialManager', () => {
     objectManager.disposeObject(root)
   })
 
+  it('keeps tsl graph overrides below manual and highlight scopes', () => {
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const root = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({
+        color: '#223344',
+      })
+    )
+    root.name = 'robot'
+
+    objectManager.add(root)
+
+    expect(materialManager.applyScopedColorById('tsl:graph:toon-surface', root.uuid, '#335577')).toBe(
+      true
+    )
+    expect((root.material as MeshStandardMaterial).color.getHexString()).toBe('335577')
+
+    expect(materialManager.applyColorByName('robot', '#ff8800')).toBe(true)
+    expect((root.material as MeshStandardMaterial).color.getHexString()).toBe('ff8800')
+
+    expect(materialManager.applyScopedColorById('highlight:selection', root.uuid, '#ffee88')).toBe(
+      true
+    )
+    expect((root.material as MeshStandardMaterial).color.getHexString()).toBe('ffee88')
+
+    expect(materialManager.clearScopedById('highlight:selection', root.uuid)).toBe(true)
+    expect((root.material as MeshStandardMaterial).color.getHexString()).toBe('ff8800')
+
+    expect(materialManager.clearById(root.uuid)).toBe(true)
+    expect((root.material as MeshStandardMaterial).color.getHexString()).toBe('335577')
+
+    expect(materialManager.clearScopedById('tsl:graph:toon-surface', root.uuid)).toBe(true)
+    expect((root.material as MeshStandardMaterial).color.getHexString()).toBe('223344')
+
+    objectManager.disposeObject(root)
+  })
+
   it('returns false when the target object has no material-bearing descendants', () => {
     const sceneManager = new SceneManager()
     const objectManager = new ObjectManager(sceneManager)

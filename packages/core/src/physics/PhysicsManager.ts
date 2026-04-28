@@ -1,0 +1,1424 @@
+import { CerebroError, normalizeToCerebroErrorPayload } from '../diagnostics/CerebroError'
+import { PHYSICS_ERROR_CODES } from '../diagnostics/error-codes'
+import type { DiagnosticsManager } from '../diagnostics/DiagnosticsManager'
+import type { CerebroErrorPayload, DiagnosticDegradationRecord } from '../diagnostics/types'
+import type { LifecycleParticipant } from '../lifecycle/types'
+import type { CapabilityManager } from '../capabilities/CapabilityManager'
+import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
+import type { ObjectManager } from '../scene/ObjectManager'
+import type {
+  PhysicsBackendDefinition,
+  PhysicsBackendLifecycleContext,
+  PhysicsBackendSnapshot,
+  PhysicsBodyDefinition,
+  PhysicsBodyRuntimeBindingContext,
+  PhysicsBodyRuntimeBindingSnapshot,
+  PhysicsBodyTransformSnapshot,
+  PhysicsBodySnapshot,
+  PhysicsBodyType,
+  PhysicsState,
+  PhysicsWorldBackendBindingDefinition,
+  PhysicsWorldBackendBindingSnapshot,
+  PhysicsWorldDefinition,
+  PhysicsWorldSnapshot,
+  PhysicsWorldStatus,
+} from './types'
+
+interface InternalPhysicsBackendEntry {
+  id: string
+  label: string | null
+  kind: PhysicsBackendDefinition['kind']
+  acquire: PhysicsBackendDefinition['acquire']
+  release: PhysicsBackendDefinition['release']
+  lastAcquiredAt: number | null
+  lastReleasedAt: number | null
+  lastErrorMessage: string | null
+}
+
+interface InternalPhysicsWorldEntry {
+  id: string
+  label: string | null
+  backendBindings: PhysicsWorldBackendBindingDefinition[]
+  start: PhysicsWorldDefinition['start']
+  step: PhysicsWorldDefinition['step']
+  stop: PhysicsWorldDefinition['stop']
+  status: PhysicsWorldStatus
+  startCount: number
+  stepCount: number
+  lastStartedAt: number | null
+  lastStoppedAt: number | null
+  lastSteppedAt: number | null
+  lastDurationMs: number | null
+  lastStepDeltaSeconds: number | null
+  lastErrorMessage: string | null
+  boundBackends: PhysicsWorldBackendBindingSnapshot[]
+  boundRuntimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+}
+
+interface InternalPhysicsBodyEntry {
+  id: string
+  worldId: string
+  objectId: string
+  objectName: string | null
+  bodyType: PhysicsBodyType
+  mass: number | null
+  coordinate: PhysicsBodyDefinition['coordinate']
+  decoordinate: PhysicsBodyDefinition['decoordinate']
+  boundRuntimeBinding: PhysicsBodyRuntimeBindingSnapshot | null
+}
+
+interface InternalActiveBackendClaim {
+  worldId: string
+}
+
+interface ResolvedPhysicsBackendBinding {
+  backend: InternalPhysicsBackendEntry
+  snapshot: PhysicsWorldBackendBindingSnapshot
+}
+
+interface ResolvedPhysicsBodyRuntimeBinding {
+  body: InternalPhysicsBodyEntry
+  snapshot: PhysicsBodyRuntimeBindingSnapshot
+}
+
+type PhysicsRuntimeObjectResolver = Pick<ObjectManager, 'findById' | 'findByName'>
+
+interface PhysicsManagerOptions {
+  featureEnabled?: boolean
+  objectResolver?: PhysicsRuntimeObjectResolver
+}
+
+export class PhysicsManager implements LifecycleParticipant {
+  private readonly backends = new Map<string, InternalPhysicsBackendEntry>()
+  private readonly worlds = new Map<string, InternalPhysicsWorldEntry>()
+  private readonly bodies = new Map<string, InternalPhysicsBodyEntry>()
+  private readonly startingWorldIds = new Set<string>()
+  private readonly steppingWorldIds = new Set<string>()
+  private readonly activeBackendClaims = new Map<string, InternalActiveBackendClaim[]>()
+  private readonly featureEnabled: boolean
+  private readonly objectResolver: PhysicsRuntimeObjectResolver | null
+
+  constructor(
+    private readonly capabilityManager: Pick<CapabilityManager, 'state'>,
+    private readonly diagnosticsManager: DiagnosticsManager,
+    options: PhysicsManagerOptions = {}
+  ) {
+    this.featureEnabled = options.featureEnabled ?? true
+    this.objectResolver = options.objectResolver ?? null
+  }
+
+  public get state(): Readonly<PhysicsState> {
+    const activeBackend = this.capabilityManager.state.backend
+    const support = createPhysicsSupportState(activeBackend, this.featureEnabled)
+    const activeWorldEntry = this.findActiveWorldEntry()
+    const backends = [...this.backends.values()].map((backend) =>
+      this.toBackendSnapshot(backend)
+    )
+    const worlds = [...this.worlds.values()].map((world) => this.toWorldSnapshot(world))
+    const bodies = [...this.bodies.values()].map((body) =>
+      this.toBodySnapshot(body, activeWorldEntry?.id ?? null)
+    )
+
+    return {
+      activeBackend,
+      support,
+      physicsSupported: support.mode === 'native',
+      registeredBackendCount: backends.length,
+      registeredWorldCount: worlds.length,
+      registeredBodyCount: bodies.length,
+      activeWorldId: activeWorldEntry?.id ?? null,
+      activeBindingCount: [...this.activeBackendClaims.values()].reduce(
+        (count, claims) => count + claims.length,
+        0
+      ),
+      activeRuntimeBindingCount: worlds.reduce(
+        (count, world) => count + world.boundRuntimeBindingCount,
+        0
+      ),
+      backends,
+      worlds,
+      bodies,
+    }
+  }
+
+  public registerBackend(definition: PhysicsBackendDefinition): boolean {
+    const id = definition.id.trim()
+
+    if (id.length === 0 || this.backends.has(id)) {
+      return false
+    }
+
+    const entry: InternalPhysicsBackendEntry = {
+      id,
+      label: definition.label?.trim() || null,
+      kind: definition.kind,
+      acquire: definition.acquire,
+      release: definition.release,
+      lastAcquiredAt: null,
+      lastReleasedAt: null,
+      lastErrorMessage: null,
+    }
+
+    this.backends.set(id, entry)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsBackendRegistered',
+      message: `Physics backend "${id}" registered successfully.`,
+      phase: 'runtime',
+      context: {
+        backendId: id,
+        backendKind: entry.kind,
+      },
+    })
+
+    return true
+  }
+
+  public registerWorld(definition: PhysicsWorldDefinition): boolean {
+    const id = definition.id.trim()
+
+    if (id.length === 0 || this.worlds.has(id)) {
+      return false
+    }
+
+    const entry: InternalPhysicsWorldEntry = {
+      id,
+      label: definition.label?.trim() || null,
+      backendBindings: definition.backendBindings ?? [],
+      start: definition.start,
+      step: definition.step,
+      stop: definition.stop,
+      status: 'idle',
+      startCount: 0,
+      stepCount: 0,
+      lastStartedAt: null,
+      lastStoppedAt: null,
+      lastSteppedAt: null,
+      lastDurationMs: null,
+      lastStepDeltaSeconds: null,
+      lastErrorMessage: null,
+      boundBackends: [],
+      boundRuntimeBindings: [],
+    }
+
+    this.worlds.set(id, entry)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsWorldRegistered',
+      message: `Physics world "${id}" registered successfully.`,
+      phase: 'runtime',
+      context: {
+        worldId: id,
+        boundBackendCount: entry.backendBindings.length,
+      },
+    })
+
+    return true
+  }
+
+  public unregisterBackend(backendId: string): boolean {
+    const entry = this.backends.get(backendId)
+
+    if (!entry || this.hasActiveBackendClaims(backendId)) {
+      return false
+    }
+
+    this.backends.delete(backendId)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsBackendUnregistered',
+      message: `Physics backend "${backendId}" unregistered successfully.`,
+      phase: 'runtime',
+      context: {
+        backendId,
+        backendKind: entry.kind,
+      },
+    })
+
+    return true
+  }
+
+  public unregisterWorld(worldId: string): boolean {
+    const entry = this.worlds.get(worldId)
+
+    if (
+      !entry ||
+      this.startingWorldIds.has(worldId) ||
+      this.steppingWorldIds.has(worldId) ||
+      entry.status === 'active' ||
+      this.hasBodiesForWorld(worldId)
+    ) {
+      return false
+    }
+
+    this.worlds.delete(worldId)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsWorldUnregistered',
+      message: `Physics world "${worldId}" unregistered successfully.`,
+      phase: 'runtime',
+      context: {
+        worldId,
+        boundBackendCount: entry.backendBindings.length,
+      },
+    })
+
+    return true
+  }
+
+  public registerBody(definition: PhysicsBodyDefinition): boolean {
+    const id = definition.id.trim()
+    const worldId = definition.worldId.trim()
+    const objectId = definition.objectId.trim()
+
+    if (
+      id.length === 0 ||
+      worldId.length === 0 ||
+      objectId.length === 0 ||
+      this.bodies.has(id) ||
+      !this.worlds.has(worldId)
+    ) {
+      return false
+    }
+
+    const body: InternalPhysicsBodyEntry = {
+      id,
+      worldId,
+      objectId,
+      objectName: definition.objectName?.trim() || null,
+      bodyType: definition.bodyType,
+      mass: definition.mass ?? null,
+      coordinate: definition.coordinate,
+      decoordinate: definition.decoordinate,
+      boundRuntimeBinding: null,
+    }
+
+    this.bodies.set(id, body)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsBodyRegistered',
+      message: `Physics body "${id}" registered successfully.`,
+      phase: 'runtime',
+      context: {
+        bodyId: id,
+        worldId,
+        objectId,
+        bodyType: body.bodyType,
+      },
+    })
+
+    return true
+  }
+
+  public unregisterBody(bodyId: string): boolean {
+    const body = this.bodies.get(bodyId)
+
+    if (!body) {
+      return false
+    }
+
+    const world = this.worlds.get(body.worldId)
+    if (
+      world &&
+      (world.status === 'active' ||
+        this.startingWorldIds.has(world.id) ||
+        this.steppingWorldIds.has(world.id))
+    ) {
+      return false
+    }
+
+    this.bodies.delete(bodyId)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsBodyUnregistered',
+      message: `Physics body "${bodyId}" unregistered successfully.`,
+      phase: 'runtime',
+      context: {
+        bodyId,
+        worldId: body.worldId,
+        objectId: body.objectId,
+      },
+    })
+
+    return true
+  }
+
+  public async startWorld(worldId: string): Promise<void> {
+    const entry = this.worlds.get(worldId)
+
+    if (!entry) {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.WORLD_NOT_FOUND,
+        level: 'error',
+        message: `Physics world "${worldId}" is not registered.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'startWorld',
+        context: {
+          worldId,
+        },
+      })
+    }
+
+    if (this.startingWorldIds.has(worldId) || entry.status === 'active') {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.WORLD_ALREADY_ACTIVE,
+        level: 'warn',
+        message: `Physics world "${worldId}" is already active or starting.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'startWorld',
+        context: {
+          worldId,
+        },
+      })
+    }
+
+    const activeWorldEntry = this.findActiveWorldEntry()
+    if (activeWorldEntry && activeWorldEntry.id !== worldId) {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.ANOTHER_WORLD_ACTIVE,
+        level: 'error',
+        message: `Physics world "${activeWorldEntry.id}" is already active; stop it before starting "${worldId}".`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'startWorld',
+        context: {
+          worldId,
+          activeWorldId: activeWorldEntry.id,
+        },
+      })
+    }
+
+    const activeBackend = this.capabilityManager.state.backend
+    if (!this.featureEnabled) {
+      const reason = 'PhysicsManager is disabled by config.features.physics.enabled.'
+      this.recordDegradation('feature-disabled', activeBackend, reason, { worldId })
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.FEATURE_DISABLED,
+        level: 'error',
+        message: reason,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'startWorld',
+        context: {
+          worldId,
+        },
+        fallbackApplied: false,
+      })
+    }
+
+    const startCount = entry.startCount + 1
+    const startedAt = Date.now()
+    const registeredBodyCount = this.getRegisteredBodyCountForWorld(worldId)
+    const resolvedBindings = this.resolveWorldBindings(
+      entry,
+      activeBackend,
+      startCount,
+      registeredBodyCount
+    )
+    const resolvedRuntimeBindings = this.resolveWorldRuntimeBindings(
+      entry,
+      activeBackend,
+      startCount,
+      0,
+      'startWorld'
+    )
+    this.assignWorldRuntimeBindings(entry, resolvedRuntimeBindings)
+    const acquiredBindings: ResolvedPhysicsBackendBinding[] = []
+    const coordinatedRuntimeBindings: ResolvedPhysicsBodyRuntimeBinding[] = []
+    this.startingWorldIds.add(worldId)
+    entry.status = 'starting'
+    entry.lastStartedAt = startedAt
+    entry.lastDurationMs = null
+    entry.lastErrorMessage = null
+    entry.boundBackends = []
+
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsWorldStartRequested',
+      message: `Physics world "${worldId}" start requested.`,
+      phase: 'runtime',
+      context: {
+        worldId,
+        startCount,
+        activeBackend,
+        registeredBodyCount,
+        boundBackendCount: resolvedBindings.length,
+        runtimeBindingCount: resolvedRuntimeBindings.length,
+      },
+    })
+
+    try {
+      await this.acquireResolvedBindings(
+        worldId,
+        activeBackend,
+        startCount,
+        registeredBodyCount,
+        resolvedBindings
+      )
+      acquiredBindings.push(...resolvedBindings)
+      await this.coordinateResolvedRuntimeBindings(
+        worldId,
+        activeBackend,
+        startCount,
+        0,
+        resolvedRuntimeBindings,
+        'startWorld'
+      )
+      coordinatedRuntimeBindings.push(...resolvedRuntimeBindings)
+
+      await entry.start?.({
+        activeBackend,
+        worldId,
+        startCount,
+        registeredBodyCount,
+        backendBindings: resolvedBindings.map((binding) => binding.snapshot),
+        bodies: this.getBodySnapshotsForWorld(worldId, worldId),
+        runtimeBindings: entry.boundRuntimeBindings,
+      })
+
+      const completedAt = Date.now()
+      entry.status = 'active'
+      entry.startCount = startCount
+      entry.lastDurationMs = completedAt - startedAt
+      entry.boundBackends = resolvedBindings.map((binding) => binding.snapshot)
+
+      this.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'PhysicsManager',
+        event: 'physicsWorldStarted',
+        message: `Physics world "${worldId}" started successfully.`,
+        phase: 'runtime',
+        context: {
+          worldId,
+          startCount,
+          activeBackend,
+          registeredBodyCount,
+          boundBackendCount: entry.boundBackends.length,
+          runtimeBindingCount: entry.boundRuntimeBindings.length,
+          durationMs: entry.lastDurationMs,
+        },
+      })
+    } catch (error) {
+      await this.decoordinateResolvedRuntimeBindings(
+        worldId,
+        activeBackend,
+        startCount,
+        0,
+        coordinatedRuntimeBindings
+      )
+      await this.releaseResolvedBindings(
+        worldId,
+        activeBackend,
+        startCount,
+        registeredBodyCount,
+        acquiredBindings
+      )
+
+      const completedAt = Date.now()
+      entry.status = 'failed'
+      entry.startCount = startCount
+      entry.lastDurationMs = completedAt - startedAt
+      entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
+      entry.boundBackends = []
+      this.clearWorldRuntimeBindings(entry)
+
+      const normalizedError = normalizeToCerebroErrorPayload(error, {
+        code: PHYSICS_ERROR_CODES.WORLD_START_FAILED,
+        level: 'error',
+        message: `Physics world "${worldId}" failed to start.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'startWorld',
+        context: {
+          worldId,
+          startCount,
+          activeBackend,
+          registeredBodyCount,
+          boundBackendCount: resolvedBindings.length,
+          runtimeBindingCount: resolvedRuntimeBindings.length,
+        },
+      })
+
+      const { timestamp: _timestamp, ...payload } = normalizedError
+      this.diagnosticsManager.recordError(payload)
+      throw new CerebroError(payload)
+    } finally {
+      this.startingWorldIds.delete(worldId)
+    }
+  }
+
+  public async stopWorld(worldId: string): Promise<boolean> {
+    const entry = this.worlds.get(worldId)
+
+    if (!entry || this.startingWorldIds.has(worldId) || entry.status !== 'active') {
+      return false
+    }
+
+    const activeBackend = this.capabilityManager.state.backend
+    this.refreshWorldRuntimeBindings(entry, activeBackend, entry.startCount, entry.stepCount, 'stopWorld')
+    const bodies = this.getBodySnapshotsForWorld(worldId, worldId)
+    await entry.stop?.({
+      activeBackend,
+      worldId,
+      startCount: entry.startCount,
+      stepCount: entry.stepCount,
+      backendBindings: entry.boundBackends,
+      bodies,
+      runtimeBindings: entry.boundRuntimeBindings,
+    })
+    await this.decoordinateWorldBoundRuntimeBindings(entry, activeBackend)
+    await this.releaseWorldBoundBackends(entry, activeBackend)
+    entry.status = 'idle'
+    entry.lastStoppedAt = Date.now()
+    entry.boundBackends = []
+    this.clearWorldRuntimeBindings(entry)
+
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsWorldStopped',
+      message: `Physics world "${worldId}" stopped successfully.`,
+      phase: 'runtime',
+      context: {
+        worldId,
+        stepCount: entry.stepCount,
+        boundBackendCount: 0,
+        runtimeBindingCount: 0,
+      },
+    })
+
+    return true
+  }
+
+  public async stepWorld(worldId: string, deltaSeconds: number): Promise<void> {
+    const entry = this.worlds.get(worldId)
+
+    if (!entry) {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.WORLD_NOT_FOUND,
+        level: 'error',
+        message: `Physics world "${worldId}" is not registered.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'stepWorld',
+        context: {
+          worldId,
+          deltaSeconds,
+        },
+      })
+    }
+
+    if (entry.status !== 'active' || this.startingWorldIds.has(worldId)) {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.WORLD_NOT_ACTIVE,
+        level: 'error',
+        message: `Physics world "${worldId}" must be active before stepping.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'stepWorld',
+        context: {
+          worldId,
+          status: entry.status,
+          deltaSeconds,
+        },
+      })
+    }
+
+    if (!(deltaSeconds > 0)) {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.INVALID_STEP_DELTA,
+        level: 'error',
+        message: `Physics world "${worldId}" requires a positive step delta, but received "${deltaSeconds}".`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'stepWorld',
+        context: {
+          worldId,
+          deltaSeconds,
+        },
+      })
+    }
+
+    const activeBackend = this.capabilityManager.state.backend
+    const stepCount = entry.stepCount + 1
+    const startedAt = Date.now()
+    const bodyCount = this.getRegisteredBodyCountForWorld(worldId)
+    const runtimeBindings = this.refreshWorldRuntimeBindings(
+      entry,
+      activeBackend,
+      entry.startCount,
+      stepCount,
+      'stepWorld'
+    )
+    const bodies = this.getBodySnapshotsForWorld(worldId, worldId)
+    this.steppingWorldIds.add(worldId)
+    entry.lastDurationMs = null
+    entry.lastErrorMessage = null
+
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event: 'physicsWorldStepRequested',
+      message: `Physics world "${worldId}" step requested.`,
+      phase: 'runtime',
+      context: {
+        worldId,
+        stepCount,
+        deltaSeconds,
+        bodyCount,
+        activeBackend,
+        boundBackendCount: entry.boundBackends.length,
+        runtimeBindingCount: runtimeBindings.length,
+      },
+    })
+
+    try {
+      await entry.step?.({
+        activeBackend,
+        worldId,
+        stepCount,
+        deltaSeconds,
+        bodyCount,
+        backendBindings: entry.boundBackends,
+        bodies,
+        runtimeBindings,
+      })
+
+      const completedAt = Date.now()
+      entry.stepCount = stepCount
+      entry.lastSteppedAt = completedAt
+      entry.lastDurationMs = completedAt - startedAt
+      entry.lastStepDeltaSeconds = deltaSeconds
+
+      this.diagnosticsManager.recordEvent({
+        level: 'info',
+        module: 'PhysicsManager',
+        event: 'physicsWorldStepped',
+        message: `Physics world "${worldId}" stepped successfully.`,
+        phase: 'runtime',
+        context: {
+          worldId,
+          stepCount,
+          deltaSeconds,
+          bodyCount,
+          activeBackend,
+          boundBackendCount: entry.boundBackends.length,
+          runtimeBindingCount: runtimeBindings.length,
+          durationMs: entry.lastDurationMs,
+        },
+      })
+    } catch (error) {
+      const completedAt = Date.now()
+      entry.lastSteppedAt = completedAt
+      entry.lastDurationMs = completedAt - startedAt
+      entry.lastStepDeltaSeconds = deltaSeconds
+      entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
+
+      const normalizedError = normalizeToCerebroErrorPayload(error, {
+        code: PHYSICS_ERROR_CODES.WORLD_STEP_FAILED,
+        level: 'error',
+        message: `Physics world "${worldId}" failed to step.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'stepWorld',
+        context: {
+          worldId,
+          stepCount,
+          deltaSeconds,
+          bodyCount,
+          activeBackend,
+          boundBackendCount: entry.boundBackends.length,
+          runtimeBindingCount: runtimeBindings.length,
+        },
+      })
+
+      const { timestamp: _timestamp, ...payload } = normalizedError
+      this.diagnosticsManager.recordError(payload)
+      throw new CerebroError(payload)
+    } finally {
+      this.steppingWorldIds.delete(worldId)
+    }
+  }
+
+  public async dispose(): Promise<void> {
+    for (const [worldId, world] of this.worlds.entries()) {
+      if (world.status === 'active') {
+        const activeBackend = this.capabilityManager.state.backend
+        this.refreshWorldRuntimeBindings(
+          world,
+          activeBackend,
+          world.startCount,
+          world.stepCount,
+          'stopWorld'
+        )
+        await world.stop?.({
+          activeBackend,
+          worldId,
+          startCount: world.startCount,
+          stepCount: world.stepCount,
+          backendBindings: world.boundBackends,
+          bodies: this.getBodySnapshotsForWorld(worldId, worldId),
+          runtimeBindings: world.boundRuntimeBindings,
+        })
+        await this.decoordinateWorldBoundRuntimeBindings(world, activeBackend)
+        await this.releaseWorldBoundBackends(world, activeBackend)
+      }
+
+      this.clearWorldRuntimeBindings(world)
+
+      this.worlds.delete(worldId)
+    }
+
+    this.bodies.clear()
+    this.startingWorldIds.clear()
+    this.steppingWorldIds.clear()
+    this.activeBackendClaims.clear()
+    this.backends.clear()
+  }
+
+  private toBackendSnapshot(backend: InternalPhysicsBackendEntry): PhysicsBackendSnapshot {
+    const claims = this.activeBackendClaims.get(backend.id) ?? []
+
+    return {
+      id: backend.id,
+      label: backend.label,
+      kind: backend.kind,
+      activeBindingCount: claims.length,
+      ownerWorldIds: claims.map((claim) => claim.worldId),
+      lastAcquiredAt: backend.lastAcquiredAt,
+      lastReleasedAt: backend.lastReleasedAt,
+      lastErrorMessage: backend.lastErrorMessage,
+    }
+  }
+
+  private toWorldSnapshot(world: InternalPhysicsWorldEntry): PhysicsWorldSnapshot {
+    return {
+      id: world.id,
+      label: world.label,
+      status: world.status,
+      startCount: world.startCount,
+      stepCount: world.stepCount,
+      registeredBodyCount: this.getRegisteredBodyCountForWorld(world.id),
+      activeBodyCount:
+        world.status === 'active' ? this.getRegisteredBodyCountForWorld(world.id) : 0,
+      lastStartedAt: world.lastStartedAt,
+      lastStoppedAt: world.lastStoppedAt,
+      lastSteppedAt: world.lastSteppedAt,
+      lastDurationMs: world.lastDurationMs,
+      lastStepDeltaSeconds: world.lastStepDeltaSeconds,
+      lastErrorMessage: world.lastErrorMessage,
+      boundBackendCount: world.boundBackends.length,
+      boundBackends:
+        world.boundBackends.length > 0
+          ? world.boundBackends
+          : world.backendBindings.map((binding) => this.toBackendBindingSnapshot(binding)),
+      boundRuntimeBindingCount: world.boundRuntimeBindings.length,
+      boundRuntimeBindings: world.boundRuntimeBindings,
+    }
+  }
+
+  private toBodySnapshot(
+    body: InternalPhysicsBodyEntry,
+    activeWorldId: string | null
+  ): PhysicsBodySnapshot {
+    return {
+      id: body.id,
+      worldId: body.worldId,
+      objectId: body.objectId,
+      objectName: body.objectName,
+      bodyType: body.bodyType,
+      mass: body.mass,
+      active: activeWorldId === body.worldId,
+      runtimeBindingActive: body.boundRuntimeBinding !== null,
+      resolvedObjectName: body.boundRuntimeBinding?.resolvedObjectName ?? null,
+      transform: body.boundRuntimeBinding?.transform ?? null,
+    }
+  }
+
+  private toBackendBindingSnapshot(
+    binding: PhysicsWorldBackendBindingDefinition
+  ): PhysicsWorldBackendBindingSnapshot {
+    const backendId = binding.backendId.trim()
+    const backend = this.backends.get(backendId)
+
+    return {
+      backendId,
+      backendLabel: backend?.label ?? null,
+      backendKind: backend?.kind ?? null,
+      alias: binding.alias?.trim() || null,
+      required: binding.required !== false,
+    }
+  }
+
+  private resolveWorldBindings(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    registeredBodyCount: number
+  ): ResolvedPhysicsBackendBinding[] {
+    return world.backendBindings.map((binding) => {
+      const backendId = binding.backendId.trim()
+
+      if (backendId.length === 0) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+          level: 'error',
+          message: `Physics world "${world.id}" contains an empty backend binding.`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action: 'startWorld',
+          context: {
+            worldId: world.id,
+            startCount,
+            activeBackend,
+            registeredBodyCount,
+          },
+        })
+      }
+
+      const backend = this.backends.get(backendId)
+
+      if (!backend) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.BACKEND_NOT_FOUND,
+          level: 'error',
+          message: `Physics world "${world.id}" references an unknown backend "${backendId}".`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action: 'startWorld',
+          context: {
+            worldId: world.id,
+            startCount,
+            activeBackend,
+            registeredBodyCount,
+            backendId,
+          },
+        })
+      }
+
+      return {
+        backend,
+        snapshot: this.toBackendBindingSnapshot(binding),
+      }
+    })
+  }
+
+  private hasBodiesForWorld(worldId: string): boolean {
+    return [...this.bodies.values()].some((body) => body.worldId === worldId)
+  }
+
+  private hasActiveBackendClaims(backendId: string): boolean {
+    return (this.activeBackendClaims.get(backendId) ?? []).length > 0
+  }
+
+  private getRegisteredBodyCountForWorld(worldId: string): number {
+    return [...this.bodies.values()].filter((body) => body.worldId === worldId).length
+  }
+
+  private getBodySnapshotsForWorld(
+    worldId: string,
+    activeWorldId: string | null
+  ): PhysicsBodySnapshot[] {
+    return [...this.bodies.values()]
+      .filter((body) => body.worldId === worldId)
+      .map((body) => this.toBodySnapshot(body, activeWorldId))
+  }
+
+  private resolveWorldRuntimeBindings(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): ResolvedPhysicsBodyRuntimeBinding[] {
+    const bodies = [...this.bodies.values()].filter((body) => body.worldId === world.id)
+
+    if (bodies.length === 0) {
+      return []
+    }
+
+    const objectResolver = this.objectResolver
+    if (!objectResolver) {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        level: 'error',
+        message: `Physics world "${world.id}" requires a scene object resolver for body runtime bindings, but none is available.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action,
+        context: {
+          worldId: world.id,
+          startCount,
+          stepCount,
+          activeBackend,
+          bodyCount: bodies.length,
+        },
+      })
+    }
+
+    return bodies.map((body) => {
+      const object =
+        objectResolver.findById(body.objectId) ??
+        (body.objectName ? objectResolver.findByName(body.objectName) : null)
+
+      if (!object) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+          level: 'error',
+          message: `Physics body "${body.id}" in world "${world.id}" does not resolve to a scene object.`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action,
+          context: {
+            worldId: world.id,
+            bodyId: body.id,
+            objectId: body.objectId,
+            objectName: body.objectName,
+            startCount,
+            stepCount,
+            activeBackend,
+          },
+        })
+      }
+
+      return {
+        body,
+        snapshot: {
+          bodyId: body.id,
+          objectId: body.objectId,
+          objectName: body.objectName,
+          resolvedObjectName: object.name || null,
+          bodyType: body.bodyType,
+          mass: body.mass,
+          transform: this.toBodyTransformSnapshot(object),
+        },
+      }
+    })
+  }
+
+  private refreshWorldRuntimeBindings(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): PhysicsBodyRuntimeBindingSnapshot[] {
+    const bindings = this.resolveWorldRuntimeBindings(
+      world,
+      activeBackend,
+      startCount,
+      stepCount,
+      action
+    )
+    this.assignWorldRuntimeBindings(world, bindings)
+    return world.boundRuntimeBindings
+  }
+
+  private findActiveWorldEntry(): InternalPhysicsWorldEntry | null {
+    for (const world of this.worlds.values()) {
+      if (world.status === 'active') {
+        return world
+      }
+    }
+
+    return null
+  }
+
+  private assignWorldRuntimeBindings(
+    world: InternalPhysicsWorldEntry,
+    bindings: ResolvedPhysicsBodyRuntimeBinding[]
+  ): void {
+    const snapshots = bindings.map((binding) => binding.snapshot)
+    world.boundRuntimeBindings = snapshots
+
+    for (const body of this.bodies.values()) {
+      if (body.worldId === world.id) {
+        body.boundRuntimeBinding = null
+      }
+    }
+
+    for (const binding of bindings) {
+      binding.body.boundRuntimeBinding = binding.snapshot
+    }
+  }
+
+  private clearWorldRuntimeBindings(world: InternalPhysicsWorldEntry): void {
+    world.boundRuntimeBindings = []
+
+    for (const body of this.bodies.values()) {
+      if (body.worldId === world.id) {
+        body.boundRuntimeBinding = null
+      }
+    }
+  }
+
+  private async acquireResolvedBindings(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    registeredBodyCount: number,
+    bindings: ResolvedPhysicsBackendBinding[]
+  ): Promise<void> {
+    const acquiredBindings: ResolvedPhysicsBackendBinding[] = []
+
+    try {
+      for (const binding of bindings) {
+        this.addActiveBackendClaim(binding.snapshot.backendId, { worldId })
+        await binding.backend.acquire?.(
+          this.toBackendLifecycleContext(
+            worldId,
+            activeBackend,
+            startCount,
+            registeredBodyCount,
+            binding.snapshot
+          )
+        )
+        binding.backend.lastAcquiredAt = Date.now()
+        binding.backend.lastErrorMessage = null
+        acquiredBindings.push(binding)
+      }
+    } catch (error) {
+      const failedBinding = bindings[acquiredBindings.length]
+
+      if (failedBinding) {
+        this.removeActiveBackendClaim(failedBinding.snapshot.backendId, worldId)
+        failedBinding.backend.lastErrorMessage =
+          error instanceof Error ? error.message : String(error)
+      }
+
+      await this.releaseResolvedBindings(
+        worldId,
+        activeBackend,
+        startCount,
+        registeredBodyCount,
+        acquiredBindings
+      )
+
+      if (error instanceof CerebroError) {
+        throw error
+      }
+
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+        level: 'error',
+        message: `Physics world "${worldId}" failed while acquiring a bound backend.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'startWorld',
+        cause: error,
+        context: {
+          worldId,
+          startCount,
+          activeBackend,
+          registeredBodyCount,
+          backendId: failedBinding?.snapshot.backendId ?? null,
+        },
+      })
+    }
+  }
+
+  private async releaseResolvedBindings(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    registeredBodyCount: number,
+    bindings: ResolvedPhysicsBackendBinding[]
+  ): Promise<void> {
+    for (const binding of [...bindings].reverse()) {
+      this.removeActiveBackendClaim(binding.snapshot.backendId, worldId)
+      await binding.backend.release?.(
+        this.toBackendLifecycleContext(
+          worldId,
+          activeBackend,
+          startCount,
+          registeredBodyCount,
+          binding.snapshot
+        )
+      )
+      binding.backend.lastReleasedAt = Date.now()
+    }
+  }
+
+  private async releaseWorldBoundBackends(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState
+  ): Promise<void> {
+    const bindings = world.boundBackends
+      .map((binding) => {
+        const backend = this.backends.get(binding.backendId)
+
+        if (!backend) {
+          return null
+        }
+
+        return {
+          backend,
+          snapshot: binding,
+        }
+      })
+      .filter(
+        (
+          binding
+        ): binding is {
+          backend: InternalPhysicsBackendEntry
+          snapshot: PhysicsWorldBackendBindingSnapshot
+        } => binding !== null
+      )
+
+    await this.releaseResolvedBindings(
+      world.id,
+      activeBackend,
+      world.startCount,
+      this.getRegisteredBodyCountForWorld(world.id),
+      bindings
+    )
+  }
+
+  private async coordinateResolvedRuntimeBindings(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    bindings: ResolvedPhysicsBodyRuntimeBinding[],
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): Promise<void> {
+    const coordinatedBindings: ResolvedPhysicsBodyRuntimeBinding[] = []
+
+    try {
+      for (const binding of bindings) {
+        await binding.body.coordinate?.(
+          this.toBodyRuntimeBindingContext(
+            worldId,
+            activeBackend,
+            startCount,
+            stepCount,
+            binding.snapshot
+          )
+        )
+        coordinatedBindings.push(binding)
+      }
+    } catch (error) {
+      await this.decoordinateResolvedRuntimeBindings(
+        worldId,
+        activeBackend,
+        startCount,
+        stepCount,
+        coordinatedBindings
+      )
+
+      if (error instanceof CerebroError) {
+        throw error
+      }
+
+      const failedBinding = bindings[coordinatedBindings.length]
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.BODY_COORDINATION_FAILED,
+        level: 'error',
+        message: `Physics world "${worldId}" failed while coordinating runtime body "${failedBinding?.snapshot.bodyId ?? 'unknown'}".`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action,
+        cause: error,
+        context: {
+          worldId,
+          bodyId: failedBinding?.snapshot.bodyId ?? null,
+          objectId: failedBinding?.snapshot.objectId ?? null,
+          startCount,
+          stepCount,
+          activeBackend,
+        },
+      })
+    }
+  }
+
+  private async decoordinateResolvedRuntimeBindings(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    bindings: ResolvedPhysicsBodyRuntimeBinding[]
+  ): Promise<void> {
+    for (const binding of [...bindings].reverse()) {
+      await binding.body.decoordinate?.(
+        this.toBodyRuntimeBindingContext(
+          worldId,
+          activeBackend,
+          startCount,
+          stepCount,
+          binding.snapshot
+        )
+      )
+    }
+  }
+
+  private async decoordinateWorldBoundRuntimeBindings(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState
+  ): Promise<void> {
+    const bindings = world.boundRuntimeBindings
+      .map((binding) => {
+        const body = this.bodies.get(binding.bodyId)
+
+        if (!body) {
+          return null
+        }
+
+        return {
+          body,
+          snapshot: binding,
+        }
+      })
+      .filter(
+        (
+          binding
+        ): binding is {
+          body: InternalPhysicsBodyEntry
+          snapshot: PhysicsBodyRuntimeBindingSnapshot
+        } => binding !== null
+      )
+
+    await this.decoordinateResolvedRuntimeBindings(
+      world.id,
+      activeBackend,
+      world.startCount,
+      world.stepCount,
+      bindings
+    )
+  }
+
+  private addActiveBackendClaim(
+    backendId: string,
+    claim: InternalActiveBackendClaim
+  ): void {
+    const claims = this.activeBackendClaims.get(backendId) ?? []
+    claims.push(claim)
+    this.activeBackendClaims.set(backendId, claims)
+  }
+
+  private removeActiveBackendClaim(backendId: string, worldId: string): void {
+    const claims = this.activeBackendClaims.get(backendId) ?? []
+    const nextClaims = claims.filter((claim) => claim.worldId !== worldId)
+
+    if (nextClaims.length === 0) {
+      this.activeBackendClaims.delete(backendId)
+      return
+    }
+
+    this.activeBackendClaims.set(backendId, nextClaims)
+  }
+
+  private toBackendLifecycleContext(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    registeredBodyCount: number,
+    binding: PhysicsWorldBackendBindingSnapshot
+  ): PhysicsBackendLifecycleContext {
+    return {
+      activeBackend,
+      worldId,
+      startCount,
+      backendId: binding.backendId,
+      alias: binding.alias,
+      required: binding.required,
+      registeredBodyCount,
+    }
+  }
+
+  private toBodyRuntimeBindingContext(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    binding: PhysicsBodyRuntimeBindingSnapshot
+  ): PhysicsBodyRuntimeBindingContext {
+    return {
+      activeBackend,
+      worldId,
+      startCount,
+      stepCount,
+      bodyId: binding.bodyId,
+      objectId: binding.objectId,
+      objectName: binding.objectName,
+      resolvedObjectName: binding.resolvedObjectName,
+      bodyType: binding.bodyType,
+      mass: binding.mass,
+      transform: binding.transform,
+    }
+  }
+
+  private toBodyTransformSnapshot(object: {
+    position: { x: number; y: number; z: number }
+    rotation: { x: number; y: number; z: number }
+    scale: { x: number; y: number; z: number }
+  }): PhysicsBodyTransformSnapshot {
+    return {
+      position: [object.position.x, object.position.y, object.position.z],
+      rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
+      scale: [object.scale.x, object.scale.y, object.scale.z],
+    }
+  }
+
+  private recordDegradation(
+    kind: DiagnosticDegradationRecord['kind'],
+    backend: RenderBackendState,
+    reason: string,
+    context: Record<string, unknown>
+  ): void {
+    const event =
+      kind === 'feature-disabled' ? 'physicsFeatureDisabled' : 'physicsCapabilityUnavailable'
+
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'PhysicsManager',
+      event,
+      message: reason,
+      phase: 'runtime',
+      context,
+    })
+    this.diagnosticsManager.recordDegradation({
+      module: 'PhysicsManager',
+      target: 'physics',
+      kind,
+      backend,
+      reason,
+      phase: 'runtime',
+      context,
+    })
+  }
+
+  private throwStructuredError(
+    payload: Omit<CerebroErrorPayload, 'timestamp'>
+  ): never {
+    this.diagnosticsManager.recordError(payload)
+    throw new CerebroError(payload)
+  }
+}
+
+function createPhysicsSupportState(
+  activeBackend: RenderBackendState,
+  featureEnabled: boolean
+): RenderFeatureSupportState {
+  if (!featureEnabled) {
+    return {
+      activeBackend,
+      mode: 'unsupported',
+      reason: 'PhysicsManager is disabled by config.features.physics.enabled.',
+    }
+  }
+
+  return {
+    activeBackend,
+    mode: 'native',
+    reason: null,
+  }
+}

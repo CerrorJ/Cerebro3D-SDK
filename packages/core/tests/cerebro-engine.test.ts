@@ -148,7 +148,9 @@ interface EngineKernelStub {
   stopSelectionAnimation: ReturnType<typeof vi.fn>
   stopAllAnimations: ReturnType<typeof vi.fn>
   getComputeState: ReturnType<typeof vi.fn>
+  registerComputeResource: ReturnType<typeof vi.fn>
   registerComputeTask: ReturnType<typeof vi.fn>
+  unregisterComputeResource: ReturnType<typeof vi.fn>
   unregisterComputeTask: ReturnType<typeof vi.fn>
   runComputeTask: ReturnType<typeof vi.fn>
   getTSLState: ReturnType<typeof vi.fn>
@@ -157,15 +159,29 @@ interface EngineKernelStub {
   activateTSLGraph: ReturnType<typeof vi.fn>
   deactivateTSLGraph: ReturnType<typeof vi.fn>
   getWebGPUPostFXState: ReturnType<typeof vi.fn>
+  registerWebGPUPostFXPipeline: ReturnType<typeof vi.fn>
   registerWebGPUPostFXEffect: ReturnType<typeof vi.fn>
+  unregisterWebGPUPostFXPipeline: ReturnType<typeof vi.fn>
   unregisterWebGPUPostFXEffect: ReturnType<typeof vi.fn>
   enableWebGPUPostFXEffect: ReturnType<typeof vi.fn>
   disableWebGPUPostFXEffect: ReturnType<typeof vi.fn>
   getXRState: ReturnType<typeof vi.fn>
+  registerXRCapability: ReturnType<typeof vi.fn>
   registerXRSession: ReturnType<typeof vi.fn>
+  unregisterXRCapability: ReturnType<typeof vi.fn>
   unregisterXRSession: ReturnType<typeof vi.fn>
   startXRSession: ReturnType<typeof vi.fn>
   stopXRSession: ReturnType<typeof vi.fn>
+  getPhysicsState: ReturnType<typeof vi.fn>
+  registerPhysicsBackend: ReturnType<typeof vi.fn>
+  registerPhysicsWorld: ReturnType<typeof vi.fn>
+  unregisterPhysicsBackend: ReturnType<typeof vi.fn>
+  unregisterPhysicsWorld: ReturnType<typeof vi.fn>
+  registerPhysicsBody: ReturnType<typeof vi.fn>
+  unregisterPhysicsBody: ReturnType<typeof vi.fn>
+  startPhysicsWorld: ReturnType<typeof vi.fn>
+  stopPhysicsWorld: ReturnType<typeof vi.fn>
+  stepPhysicsWorld: ReturnType<typeof vi.fn>
   getCanvasElement: ReturnType<typeof vi.fn>
   getViewportState: ReturnType<typeof vi.fn>
   resize: ReturnType<typeof vi.fn>
@@ -193,6 +209,9 @@ function createKernelStub(): EngineKernelStub {
       'feature:xr',
       'feature:xr:enabled',
       'support:xr:unsupported',
+      'feature:physics',
+      'feature:physics:enabled',
+      'support:physics:native',
     ],
     capabilities: {
       requestedBackend: 'auto',
@@ -221,6 +240,9 @@ function createKernelStub(): EngineKernelStub {
         enabled: true,
       },
       xr: {
+        enabled: true,
+      },
+      physics: {
         enabled: true,
       },
     },
@@ -280,6 +302,9 @@ function createKernelStub(): EngineKernelStub {
         'feature:xr',
         'feature:xr:enabled',
         'support:xr:unsupported',
+        'feature:physics',
+        'feature:physics:enabled',
+        'support:physics:native',
       ],
       summary: snapshot.capabilities,
     })),
@@ -302,7 +327,11 @@ function createKernelStub(): EngineKernelStub {
         feature === 'support:webgpuPostfx:unsupported' ||
         feature === 'feature:xr' ||
         feature === 'feature:xr:enabled' ||
-        feature === 'support:xr:unsupported'
+        feature === 'support:xr:unsupported' ||
+        feature === 'physics' ||
+        feature === 'feature:physics' ||
+        feature === 'feature:physics:enabled' ||
+        feature === 'support:physics:native'
     ),
     getSceneSummary: vi.fn(() => snapshot.scene),
     findSceneObjectByName: vi.fn((name: string) => ({
@@ -616,8 +645,25 @@ function createKernelStub(): EngineKernelStub {
     getComputeState: vi.fn(() => ({
       activeBackend: 'webgl',
       computeSupported: false,
+      registeredResourceCount: 1,
       registeredTaskCount: 1,
       runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      resources: [
+        {
+          id: 'cloth-positions',
+          label: 'Cloth Positions',
+          kind: 'storage-buffer',
+          size: 4096,
+          format: null,
+          activeBindingCount: 0,
+          ownerTaskIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       tasks: [
         {
           id: 'simulate-cloth',
@@ -629,10 +675,26 @@ function createKernelStub(): EngineKernelStub {
           lastCompletedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundResourceCount: 1,
+          boundResources: [
+            {
+              resourceId: 'cloth-positions',
+              resourceLabel: 'Cloth Positions',
+              resourceKind: 'storage-buffer',
+              access: 'read-write',
+              alias: 'positions',
+              size: 4096,
+              format: null,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })),
+    registerComputeResource: vi.fn(() => true),
     registerComputeTask: vi.fn(() => true),
+    unregisterComputeResource: vi.fn(() => true),
     unregisterComputeTask: vi.fn(() => true),
     runComputeTask: vi.fn(async () => undefined),
     getTSLState: vi.fn(() => ({
@@ -640,6 +702,8 @@ function createKernelStub(): EngineKernelStub {
       tslSupported: false,
       registeredGraphCount: 1,
       activeGraphCount: 0,
+      totalBoundObjectCount: 0,
+      activeRuntimeBindingCount: 0,
       graphs: [
         {
           id: 'toon-surface',
@@ -651,6 +715,10 @@ function createKernelStub(): EngineKernelStub {
           lastDeactivatedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundObjectCount: 0,
+          boundObjects: [],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })),
@@ -667,8 +735,23 @@ function createKernelStub(): EngineKernelStub {
           'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
       },
       webgpuPostFXSupported: false,
+      registeredPipelineCount: 1,
       registeredEffectCount: 1,
       enabledEffectCount: 0,
+      activeBindingCount: 0,
+      pipelines: [
+        {
+          id: 'bloom-composite',
+          label: 'Bloom Composite',
+          kind: 'render',
+          stage: 'composite',
+          activeBindingCount: 0,
+          ownerEffectIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       effects: [
         {
           id: 'webgpu-bloom',
@@ -680,10 +763,22 @@ function createKernelStub(): EngineKernelStub {
           lastDisabledAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundPipelineCount: 1,
+          boundPipelines: [
+            {
+              pipelineId: 'bloom-composite',
+              pipelineLabel: 'Bloom Composite',
+              pipelineKind: 'render',
+              stage: 'composite',
+              alias: 'composite',
+            },
+          ],
         },
       ],
     })),
+    registerWebGPUPostFXPipeline: vi.fn(() => true),
     registerWebGPUPostFXEffect: vi.fn(() => true),
+    unregisterWebGPUPostFXPipeline: vi.fn(() => true),
     unregisterWebGPUPostFXEffect: vi.fn(() => true),
     enableWebGPUPostFXEffect: vi.fn(async () => undefined),
     disableWebGPUPostFXEffect: vi.fn(async () => true),
@@ -697,9 +792,24 @@ function createKernelStub(): EngineKernelStub {
       },
       xrApiAvailable: false,
       xrSupported: false,
+      registeredCapabilityCount: 1,
       registeredSessionCount: 1,
       activeSessionId: null,
       activeSessionMode: null,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      capabilities: [
+        {
+          id: 'local-floor',
+          label: 'Local Floor',
+          kind: 'reference-space',
+          activeBindingCount: 0,
+          ownerSessionIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       sessions: [
         {
           id: 'showroom-vr',
@@ -711,13 +821,106 @@ function createKernelStub(): EngineKernelStub {
           lastStoppedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundCapabilityCount: 1,
+          boundCapabilities: [
+            {
+              capabilityId: 'local-floor',
+              capabilityLabel: 'Local Floor',
+              capabilityKind: 'reference-space',
+              alias: 'floorSpace',
+              required: true,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })),
+    registerXRCapability: vi.fn(() => true),
     registerXRSession: vi.fn(() => true),
+    unregisterXRCapability: vi.fn(() => true),
     unregisterXRSession: vi.fn(() => true),
     startXRSession: vi.fn(async () => undefined),
     stopXRSession: vi.fn(async () => true),
+    getPhysicsState: vi.fn(() => ({
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'native',
+        reason: null,
+      },
+      physicsSupported: true,
+      registeredBackendCount: 1,
+      registeredWorldCount: 1,
+      registeredBodyCount: 1,
+      activeWorldId: null,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      backends: [
+        {
+          id: 'rapier-runtime',
+          label: 'Rapier Runtime',
+          kind: 'rigid-body',
+          activeBindingCount: 0,
+          ownerWorldIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
+      worlds: [
+        {
+          id: 'default-world',
+          label: 'Default World',
+          status: 'idle',
+          startCount: 0,
+          stepCount: 0,
+          registeredBodyCount: 1,
+          activeBodyCount: 0,
+          lastStartedAt: null,
+          lastStoppedAt: null,
+          lastSteppedAt: null,
+          lastDurationMs: null,
+          lastStepDeltaSeconds: null,
+          lastErrorMessage: null,
+          boundBackendCount: 1,
+          boundBackends: [
+            {
+              backendId: 'rapier-runtime',
+              backendLabel: 'Rapier Runtime',
+              backendKind: 'rigid-body',
+              alias: 'main',
+              required: true,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
+        },
+      ],
+      bodies: [
+        {
+          id: 'robot-body',
+          worldId: 'default-world',
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          bodyType: 'dynamic',
+          mass: 10,
+          active: false,
+          runtimeBindingActive: false,
+          resolvedObjectName: null,
+          transform: null,
+        },
+      ],
+    })),
+    registerPhysicsBackend: vi.fn(() => true),
+    registerPhysicsWorld: vi.fn(() => true),
+    unregisterPhysicsBackend: vi.fn(() => true),
+    unregisterPhysicsWorld: vi.fn(() => true),
+    registerPhysicsBody: vi.fn(() => true),
+    unregisterPhysicsBody: vi.fn(() => true),
+    startPhysicsWorld: vi.fn(async () => undefined),
+    stopPhysicsWorld: vi.fn(async () => true),
+    stepPhysicsWorld: vi.fn(async () => undefined),
     getCanvasElement: vi.fn(() => ({ id: 'canvas' }) as HTMLCanvasElement),
     getViewportState: vi.fn(() => ({
       width: 800,
@@ -765,6 +968,9 @@ describe('CerebroEngine facade', () => {
       'feature:xr',
       'feature:xr:enabled',
       'support:xr:unsupported',
+      'feature:physics',
+      'feature:physics:enabled',
+      'support:physics:native',
     ])
     expect(engine.capabilities.hasFeature('baseline-webgl')).toBe(true)
     expect(engine.capabilities.hasFeature('environment')).toBe(true)
@@ -1287,7 +1493,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -1426,7 +1636,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -1483,7 +1697,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -1718,7 +1936,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -1989,7 +2211,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -2405,7 +2631,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -2639,7 +2869,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -2877,7 +3111,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -3115,7 +3353,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -3353,7 +3595,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -3585,7 +3831,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -3821,7 +4071,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -4059,7 +4313,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -4279,7 +4537,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -4491,7 +4753,11 @@ describe('CerebroEngine facade', () => {
         webgpuPostfx: {
           enabled: true,
         },
-        xr: {
+        xr:
+        {
+          enabled: true,
+        },
+        physics: {
           enabled: true,
         },
       },
@@ -4678,18 +4944,48 @@ describe('CerebroEngine facade', () => {
   it('bridges compute task operations through the stable facade', async () => {
     const kernel = createKernelStub()
     const engine = createEngine(kernel)
+    const resourceDefinition = {
+      id: 'cloth-positions',
+      label: 'Cloth Positions',
+      kind: 'storage-buffer' as const,
+      size: 4096,
+    }
     const definition = {
       id: 'simulate-cloth',
       label: 'Simulate Cloth',
       backend: 'webgpu' as const,
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          access: 'read-write' as const,
+          alias: 'positions',
+        },
+      ],
       run: vi.fn(),
     }
 
     expect(engine.compute.state).toEqual({
       activeBackend: 'webgl',
       computeSupported: false,
+      registeredResourceCount: 1,
       registeredTaskCount: 1,
       runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      resources: [
+        {
+          id: 'cloth-positions',
+          label: 'Cloth Positions',
+          kind: 'storage-buffer',
+          size: 4096,
+          format: null,
+          activeBindingCount: 0,
+          ownerTaskIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       tasks: [
         {
           id: 'simulate-cloth',
@@ -4701,15 +4997,33 @@ describe('CerebroEngine facade', () => {
           lastCompletedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundResourceCount: 1,
+          boundResources: [
+            {
+              resourceId: 'cloth-positions',
+              resourceLabel: 'Cloth Positions',
+              resourceKind: 'storage-buffer',
+              access: 'read-write',
+              alias: 'positions',
+              size: 4096,
+              format: null,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })
+    expect(engine.compute.registerResource(resourceDefinition)).toBe(true)
     expect(engine.compute.registerTask(definition)).toBe(true)
+    expect(engine.compute.unregisterResource('cloth-positions')).toBe(true)
     expect(engine.compute.unregisterTask('simulate-cloth')).toBe(true)
     await expect(engine.compute.runTask('simulate-cloth')).resolves.toBeUndefined()
 
     expect(kernel.getComputeState).toHaveBeenCalled()
+    expect(kernel.registerComputeResource).toHaveBeenCalledWith(resourceDefinition)
     expect(kernel.registerComputeTask).toHaveBeenCalledWith(definition)
+    expect(kernel.unregisterComputeResource).toHaveBeenCalledWith('cloth-positions')
     expect(kernel.unregisterComputeTask).toHaveBeenCalledWith('simulate-cloth')
     expect(kernel.runComputeTask).toHaveBeenCalledWith('simulate-cloth')
   })
@@ -4730,6 +5044,8 @@ describe('CerebroEngine facade', () => {
       tslSupported: false,
       registeredGraphCount: 1,
       activeGraphCount: 0,
+      totalBoundObjectCount: 0,
+      activeRuntimeBindingCount: 0,
       graphs: [
         {
           id: 'toon-surface',
@@ -4741,6 +5057,10 @@ describe('CerebroEngine facade', () => {
           lastDeactivatedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundObjectCount: 0,
+          boundObjects: [],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })
@@ -4759,10 +5079,23 @@ describe('CerebroEngine facade', () => {
   it('bridges webgpu post-fx effect operations through the stable facade', async () => {
     const kernel = createKernelStub()
     const engine = createEngine(kernel)
+    const pipelineDefinition = {
+      id: 'bloom-composite',
+      label: 'Bloom Composite',
+      kind: 'render' as const,
+      stage: 'composite' as const,
+    }
     const definition = {
       id: 'webgpu-bloom',
       label: 'WebGPU Bloom',
       backend: 'webgpu' as const,
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite' as const,
+          alias: 'composite',
+        },
+      ],
       enable: vi.fn(),
       disable: vi.fn(),
     }
@@ -4776,8 +5109,23 @@ describe('CerebroEngine facade', () => {
           'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
       },
       webgpuPostFXSupported: false,
+      registeredPipelineCount: 1,
       registeredEffectCount: 1,
       enabledEffectCount: 0,
+      activeBindingCount: 0,
+      pipelines: [
+        {
+          id: 'bloom-composite',
+          label: 'Bloom Composite',
+          kind: 'render',
+          stage: 'composite',
+          activeBindingCount: 0,
+          ownerEffectIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       effects: [
         {
           id: 'webgpu-bloom',
@@ -4789,28 +5137,53 @@ describe('CerebroEngine facade', () => {
           lastDisabledAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundPipelineCount: 1,
+          boundPipelines: [
+            {
+              pipelineId: 'bloom-composite',
+              pipelineLabel: 'Bloom Composite',
+              pipelineKind: 'render',
+              stage: 'composite',
+              alias: 'composite',
+            },
+          ],
         },
       ],
     })
+    expect(engine.webgpuPostfx.registerPipeline(pipelineDefinition)).toBe(true)
     expect(engine.webgpuPostfx.registerEffect(definition)).toBe(true)
+    expect(engine.webgpuPostfx.unregisterPipeline('bloom-composite')).toBe(true)
     expect(engine.webgpuPostfx.unregisterEffect('webgpu-bloom')).toBe(true)
     await expect(engine.webgpuPostfx.enableEffect('webgpu-bloom')).resolves.toBeUndefined()
     await expect(engine.webgpuPostfx.disableEffect('webgpu-bloom')).resolves.toBe(true)
 
     expect(kernel.getWebGPUPostFXState).toHaveBeenCalled()
+    expect(kernel.registerWebGPUPostFXPipeline).toHaveBeenCalledWith(pipelineDefinition)
     expect(kernel.registerWebGPUPostFXEffect).toHaveBeenCalledWith(definition)
+    expect(kernel.unregisterWebGPUPostFXPipeline).toHaveBeenCalledWith('bloom-composite')
     expect(kernel.unregisterWebGPUPostFXEffect).toHaveBeenCalledWith('webgpu-bloom')
     expect(kernel.enableWebGPUPostFXEffect).toHaveBeenCalledWith('webgpu-bloom')
     expect(kernel.disableWebGPUPostFXEffect).toHaveBeenCalledWith('webgpu-bloom')
   })
 
-  it('bridges xr session operations through the stable facade', async () => {
+  it('bridges xr capability and session operations through the stable facade', async () => {
     const kernel = createKernelStub()
     const engine = createEngine(kernel)
+    const capabilityDefinition = {
+      id: 'local-floor',
+      label: 'Local Floor',
+      kind: 'reference-space' as const,
+    }
     const definition = {
       id: 'showroom-vr',
       label: 'Showroom VR',
       mode: 'immersive-vr' as const,
+      capabilityBindings: [
+        {
+          capabilityId: 'local-floor',
+          alias: 'floorSpace',
+        },
+      ],
       start: vi.fn(),
       stop: vi.fn(),
     }
@@ -4825,9 +5198,24 @@ describe('CerebroEngine facade', () => {
       },
       xrApiAvailable: false,
       xrSupported: false,
+      registeredCapabilityCount: 1,
       registeredSessionCount: 1,
       activeSessionId: null,
       activeSessionMode: null,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      capabilities: [
+        {
+          id: 'local-floor',
+          label: 'Local Floor',
+          kind: 'reference-space',
+          activeBindingCount: 0,
+          ownerSessionIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       sessions: [
         {
           id: 'showroom-vr',
@@ -4839,18 +5227,156 @@ describe('CerebroEngine facade', () => {
           lastStoppedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundCapabilityCount: 1,
+          boundCapabilities: [
+            {
+              capabilityId: 'local-floor',
+              capabilityLabel: 'Local Floor',
+              capabilityKind: 'reference-space',
+              alias: 'floorSpace',
+              required: true,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })
+    expect(engine.xr.registerCapability(capabilityDefinition)).toBe(true)
     expect(engine.xr.registerSession(definition)).toBe(true)
+    expect(engine.xr.unregisterCapability('local-floor')).toBe(true)
     expect(engine.xr.unregisterSession('showroom-vr')).toBe(true)
     await expect(engine.xr.startSession('showroom-vr')).resolves.toBeUndefined()
     await expect(engine.xr.stopSession('showroom-vr')).resolves.toBe(true)
 
     expect(kernel.getXRState).toHaveBeenCalled()
+    expect(kernel.registerXRCapability).toHaveBeenCalledWith(capabilityDefinition)
     expect(kernel.registerXRSession).toHaveBeenCalledWith(definition)
+    expect(kernel.unregisterXRCapability).toHaveBeenCalledWith('local-floor')
     expect(kernel.unregisterXRSession).toHaveBeenCalledWith('showroom-vr')
     expect(kernel.startXRSession).toHaveBeenCalledWith('showroom-vr')
     expect(kernel.stopXRSession).toHaveBeenCalledWith('showroom-vr')
+  })
+
+  it('bridges physics backend, world, and body operations through the stable facade', async () => {
+    const kernel = createKernelStub()
+    const engine = createEngine(kernel)
+    const backendDefinition = {
+      id: 'rapier-runtime',
+      label: 'Rapier Runtime',
+      kind: 'rigid-body' as const,
+    }
+    const worldDefinition = {
+      id: 'default-world',
+      label: 'Default World',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+          alias: 'main',
+        },
+      ],
+      start: vi.fn(),
+      step: vi.fn(),
+      stop: vi.fn(),
+    }
+    const bodyDefinition = {
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      objectName: 'robot',
+      bodyType: 'dynamic' as const,
+      mass: 10,
+    }
+
+    expect(engine.physics.state).toEqual({
+      activeBackend: 'webgl',
+      support: {
+        activeBackend: 'webgl',
+        mode: 'native',
+        reason: null,
+      },
+      physicsSupported: true,
+      registeredBackendCount: 1,
+      registeredWorldCount: 1,
+      registeredBodyCount: 1,
+      activeWorldId: null,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      backends: [
+        {
+          id: 'rapier-runtime',
+          label: 'Rapier Runtime',
+          kind: 'rigid-body',
+          activeBindingCount: 0,
+          ownerWorldIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
+      worlds: [
+        {
+          id: 'default-world',
+          label: 'Default World',
+          status: 'idle',
+          startCount: 0,
+          stepCount: 0,
+          registeredBodyCount: 1,
+          activeBodyCount: 0,
+          lastStartedAt: null,
+          lastStoppedAt: null,
+          lastSteppedAt: null,
+          lastDurationMs: null,
+          lastStepDeltaSeconds: null,
+          lastErrorMessage: null,
+          boundBackendCount: 1,
+          boundBackends: [
+            {
+              backendId: 'rapier-runtime',
+              backendLabel: 'Rapier Runtime',
+              backendKind: 'rigid-body',
+              alias: 'main',
+              required: true,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
+        },
+      ],
+      bodies: [
+        {
+          id: 'robot-body',
+          worldId: 'default-world',
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          bodyType: 'dynamic',
+          mass: 10,
+          active: false,
+          runtimeBindingActive: false,
+          resolvedObjectName: null,
+          transform: null,
+        },
+      ],
+    })
+    expect(engine.physics.registerBackend(backendDefinition)).toBe(true)
+    expect(engine.physics.registerWorld(worldDefinition)).toBe(true)
+    expect(engine.physics.unregisterBackend('rapier-runtime')).toBe(true)
+    expect(engine.physics.unregisterWorld('default-world')).toBe(true)
+    expect(engine.physics.registerBody(bodyDefinition)).toBe(true)
+    expect(engine.physics.unregisterBody('robot-body')).toBe(true)
+    await expect(engine.physics.startWorld('default-world')).resolves.toBeUndefined()
+    await expect(engine.physics.stepWorld('default-world', 1 / 60)).resolves.toBeUndefined()
+    await expect(engine.physics.stopWorld('default-world')).resolves.toBe(true)
+
+    expect(kernel.getPhysicsState).toHaveBeenCalled()
+    expect(kernel.registerPhysicsBackend).toHaveBeenCalledWith(backendDefinition)
+    expect(kernel.registerPhysicsWorld).toHaveBeenCalledWith(worldDefinition)
+    expect(kernel.unregisterPhysicsBackend).toHaveBeenCalledWith('rapier-runtime')
+    expect(kernel.unregisterPhysicsWorld).toHaveBeenCalledWith('default-world')
+    expect(kernel.registerPhysicsBody).toHaveBeenCalledWith(bodyDefinition)
+    expect(kernel.unregisterPhysicsBody).toHaveBeenCalledWith('robot-body')
+    expect(kernel.startPhysicsWorld).toHaveBeenCalledWith('default-world')
+    expect(kernel.stepPhysicsWorld).toHaveBeenCalledWith('default-world', 1 / 60)
+    expect(kernel.stopPhysicsWorld).toHaveBeenCalledWith('default-world')
   })
 })

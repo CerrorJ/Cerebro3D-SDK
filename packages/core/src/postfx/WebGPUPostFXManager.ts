@@ -6,17 +6,49 @@ import type { LifecycleParticipant } from '../lifecycle/types'
 import type { CapabilityManager } from '../capabilities/CapabilityManager'
 import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
 import type {
+  PostProcessingManager,
+} from '../postprocessing/PostProcessingManager'
+import type {
+  PostProcessingOutputColorSpace,
+  PostProcessingOutputStyle,
+  PostProcessingQualityProfile,
+  PostProcessingResolutionStrategy,
+  PostProcessingState,
+  PostProcessingToneMapping,
+} from '../postprocessing/types'
+import type {
   WebGPUPostFXBackend,
   WebGPUPostFXEffectDefinition,
+  WebGPUPostFXEffectPipelineBindingDefinition,
+  WebGPUPostFXEffectPipelineBindingSnapshot,
+  WebGPUPostFXEffectPostProcessingBindingDefinition,
+  WebGPUPostFXEffectPostProcessingBindingSnapshot,
   WebGPUPostFXEffectSnapshot,
   WebGPUPostFXEffectStatus,
+  WebGPUPostFXPipelineDefinition,
+  WebGPUPostFXPipelineLifecycleContext,
+  WebGPUPostFXPipelineSnapshot,
   WebGPUPostFXState,
 } from './types'
+
+interface InternalWebGPUPostFXPipelineEntry {
+  id: string
+  label: string | null
+  kind: WebGPUPostFXPipelineDefinition['kind']
+  stage: NonNullable<WebGPUPostFXPipelineDefinition['stage']>
+  acquire: WebGPUPostFXPipelineDefinition['acquire']
+  release: WebGPUPostFXPipelineDefinition['release']
+  lastAcquiredAt: number | null
+  lastReleasedAt: number | null
+  lastErrorMessage: string | null
+}
 
 interface InternalWebGPUPostFXEffectEntry {
   id: string
   label: string | null
   backend: WebGPUPostFXBackend
+  pipelineBindings: WebGPUPostFXEffectPipelineBindingDefinition[]
+  postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingDefinition[]
   enable: WebGPUPostFXEffectDefinition['enable']
   disable: WebGPUPostFXEffectDefinition['disable']
   status: WebGPUPostFXEffectStatus
@@ -25,16 +57,49 @@ interface InternalWebGPUPostFXEffectEntry {
   lastDisabledAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  boundPipelines: WebGPUPostFXEffectPipelineBindingSnapshot[]
+  boundPostProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[]
 }
+
+interface InternalActivePipelineClaim {
+  effectId: string
+}
+
+interface ResolvedWebGPUPostFXPipelineBinding {
+  pipeline: InternalWebGPUPostFXPipelineEntry
+  snapshot: WebGPUPostFXEffectPipelineBindingSnapshot
+}
+
+interface ResolvedWebGPUPostFXPostProcessingBinding {
+  snapshot: WebGPUPostFXEffectPostProcessingBindingSnapshot
+}
+
+type PostProcessingCoordinator = Pick<
+  PostProcessingManager,
+  | 'state'
+  | 'setEnabled'
+  | 'applyQualityProfile'
+  | 'setResolutionStrategy'
+  | 'setResolutionScale'
+  | 'applyOutputStyle'
+  | 'setToneMapping'
+  | 'setToneMappingExposure'
+  | 'setOutputColorSpace'
+>
 
 interface WebGPUPostFXManagerOptions {
   featureEnabled?: boolean
+  postProcessingCoordinator?: PostProcessingCoordinator
 }
 
 export class WebGPUPostFXManager implements LifecycleParticipant {
+  private readonly pipelines = new Map<string, InternalWebGPUPostFXPipelineEntry>()
   private readonly effects = new Map<string, InternalWebGPUPostFXEffectEntry>()
   private readonly enablingEffectIds = new Set<string>()
+  private readonly activePipelineClaims = new Map<string, InternalActivePipelineClaim[]>()
   private readonly featureEnabled: boolean
+  private readonly postProcessingCoordinator: PostProcessingCoordinator | null
+  private activePostProcessingOwnerEffectId: string | null = null
 
   constructor(
     private readonly capabilityManager: Pick<CapabilityManager, 'state'>,
@@ -42,21 +107,71 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
     options: WebGPUPostFXManagerOptions = {}
   ) {
     this.featureEnabled = options.featureEnabled ?? true
+    this.postProcessingCoordinator = options.postProcessingCoordinator ?? null
   }
 
   public get state(): Readonly<WebGPUPostFXState> {
     const activeBackend = this.capabilityManager.state.backend
     const support = createWebGPUPostFXSupportState(activeBackend, this.featureEnabled)
+    const pipelines = [...this.pipelines.values()].map((pipeline) =>
+      this.toPipelineSnapshot(pipeline)
+    )
     const effects = [...this.effects.values()].map((effect) => this.toEffectSnapshot(effect))
 
     return {
       activeBackend,
       support,
       webgpuPostFXSupported: support.mode === 'native',
+      registeredPipelineCount: pipelines.length,
       registeredEffectCount: effects.length,
       enabledEffectCount: effects.filter((effect) => effect.status === 'enabled').length,
+      activeBindingCount: [...this.activePipelineClaims.values()].reduce(
+        (count, claims) => count + claims.length,
+        0
+      ),
+      activePostProcessingBindingCount: effects.reduce(
+        (count, effect) => count + effect.boundPostProcessingCount,
+        0
+      ),
+      pipelines,
       effects,
     }
+  }
+
+  public registerPipeline(definition: WebGPUPostFXPipelineDefinition): boolean {
+    const id = definition.id.trim()
+
+    if (id.length === 0 || this.pipelines.has(id)) {
+      return false
+    }
+
+    const entry: InternalWebGPUPostFXPipelineEntry = {
+      id,
+      label: definition.label?.trim() || null,
+      kind: definition.kind,
+      stage: definition.stage ?? 'main',
+      acquire: definition.acquire,
+      release: definition.release,
+      lastAcquiredAt: null,
+      lastReleasedAt: null,
+      lastErrorMessage: null,
+    }
+
+    this.pipelines.set(id, entry)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'WebGPUPostFXManager',
+      event: 'webgpuPostFxPipelineRegistered',
+      message: `WebGPU post-FX pipeline "${id}" registered successfully.`,
+      phase: 'runtime',
+      context: {
+        pipelineId: id,
+        pipelineKind: entry.kind,
+        stage: entry.stage,
+      },
+    })
+
+    return true
   }
 
   public registerEffect(definition: WebGPUPostFXEffectDefinition): boolean {
@@ -70,6 +185,8 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       id,
       label: definition.label?.trim() || null,
       backend: definition.backend ?? 'webgpu',
+      pipelineBindings: definition.pipelineBindings ?? [],
+      postProcessingBindings: definition.postProcessingBindings ?? [],
       enable: definition.enable,
       disable: definition.disable,
       status: 'idle',
@@ -78,6 +195,8 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       lastDisabledAt: null,
       lastDurationMs: null,
       lastErrorMessage: null,
+      boundPipelines: [],
+      boundPostProcessingBindings: [],
     }
 
     this.effects.set(id, entry)
@@ -90,6 +209,32 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       context: {
         effectId: id,
         backend: entry.backend,
+        boundPipelineCount: entry.pipelineBindings.length,
+        postProcessingBindingCount: entry.postProcessingBindings.length,
+      },
+    })
+
+    return true
+  }
+
+  public unregisterPipeline(pipelineId: string): boolean {
+    const entry = this.pipelines.get(pipelineId)
+
+    if (!entry || this.hasActivePipelineClaims(pipelineId)) {
+      return false
+    }
+
+    this.pipelines.delete(pipelineId)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'WebGPUPostFXManager',
+      event: 'webgpuPostFxPipelineUnregistered',
+      message: `WebGPU post-FX pipeline "${pipelineId}" unregistered successfully.`,
+      phase: 'runtime',
+      context: {
+        pipelineId,
+        pipelineKind: entry.kind,
+        stage: entry.stage,
       },
     })
 
@@ -113,6 +258,7 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       context: {
         effectId,
         backend: entry.backend,
+        postProcessingBindingCount: entry.postProcessingBindings.length,
       },
     })
 
@@ -201,11 +347,25 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
 
     const enableCount = entry.enableCount + 1
     const startedAt = Date.now()
+    const resolvedBindings = this.resolveEffectBindings(entry, enableCount)
+    const resolvedPostProcessingBindings = this.resolveEffectPostProcessingBindings(
+      entry,
+      enableCount
+    )
+    entry.boundPostProcessingBindings = resolvedPostProcessingBindings.map(
+      (binding) => binding.snapshot
+    )
+    if (entry.boundPostProcessingBindings.length > 0) {
+      this.activePostProcessingOwnerEffectId = effectId
+    }
+    const acquiredBindings: ResolvedWebGPUPostFXPipelineBinding[] = []
+    const coordinatedPostProcessingBindings: ResolvedWebGPUPostFXPostProcessingBinding[] = []
     this.enablingEffectIds.add(effectId)
     entry.status = 'enabling'
     entry.lastEnabledAt = startedAt
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
+    entry.boundPipelines = []
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -217,19 +377,37 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
         effectId,
         backend: entry.backend,
         enableCount,
+        boundPipelineCount: resolvedBindings.length,
+        postProcessingBindingCount: resolvedPostProcessingBindings.length,
       },
     })
 
     try {
+      await this.acquireResolvedBindings(effectId, entry.backend, enableCount, resolvedBindings)
+      acquiredBindings.push(...resolvedBindings)
+      await this.coordinateResolvedPostProcessingBindings(
+        effectId,
+        entry.backend,
+        enableCount,
+        resolvedPostProcessingBindings
+      )
+      coordinatedPostProcessingBindings.push(...resolvedPostProcessingBindings)
+
       await entry.enable({
         backend: entry.backend,
         enableCount,
+        pipelineBindings: resolvedBindings.map((binding) => binding.snapshot),
+        postProcessingBindings: entry.boundPostProcessingBindings,
       })
 
       const completedAt = Date.now()
       entry.status = 'enabled'
       entry.enableCount = enableCount
       entry.lastDurationMs = completedAt - startedAt
+      entry.boundPipelines = resolvedBindings.map((binding) => binding.snapshot)
+      entry.boundPostProcessingBindings = resolvedPostProcessingBindings.map(
+        (binding) => binding.snapshot
+      )
 
       this.diagnosticsManager.recordEvent({
         level: 'info',
@@ -241,15 +419,27 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
           effectId,
           backend: entry.backend,
           enableCount,
+          boundPipelineCount: entry.boundPipelines.length,
+          postProcessingBindingCount: entry.boundPostProcessingBindings.length,
           durationMs: entry.lastDurationMs,
         },
       })
     } catch (error) {
+      await this.decoordinateResolvedPostProcessingBindings(
+        effectId,
+        entry.backend,
+        enableCount,
+        coordinatedPostProcessingBindings
+      )
+      await this.releaseResolvedBindings(effectId, entry.backend, enableCount, acquiredBindings)
+
       const completedAt = Date.now()
       entry.status = 'failed'
       entry.enableCount = enableCount
       entry.lastDurationMs = completedAt - startedAt
       entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
+      entry.boundPipelines = []
+      entry.boundPostProcessingBindings = []
 
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
@@ -262,6 +452,8 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
           effectId,
           backend: entry.backend,
           enableCount,
+          boundPipelineCount: resolvedBindings.length,
+          postProcessingBindingCount: resolvedPostProcessingBindings.length,
         },
       })
 
@@ -280,9 +472,18 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       return false
     }
 
-    await entry.disable?.()
+    await entry.disable?.({
+      backend: entry.backend,
+      enableCount: entry.enableCount,
+      pipelineBindings: entry.boundPipelines,
+      postProcessingBindings: entry.boundPostProcessingBindings,
+    })
+    await this.decoordinateEffectBoundPostProcessing(entry)
+    await this.releaseEffectBoundPipelines(entry)
     entry.status = 'idle'
     entry.lastDisabledAt = Date.now()
+    entry.boundPipelines = []
+    entry.boundPostProcessingBindings = []
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -293,6 +494,7 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       context: {
         effectId,
         backend: entry.backend,
+        postProcessingBindingCount: 0,
       },
     })
 
@@ -302,13 +504,41 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
   public async dispose(): Promise<void> {
     for (const [effectId, entry] of this.effects.entries()) {
       if (entry.status === 'enabled') {
-        await entry.disable?.()
+        await entry.disable?.({
+          backend: entry.backend,
+          enableCount: entry.enableCount,
+          pipelineBindings: entry.boundPipelines,
+          postProcessingBindings: entry.boundPostProcessingBindings,
+        })
+        await this.decoordinateEffectBoundPostProcessing(entry)
+        await this.releaseEffectBoundPipelines(entry)
       }
 
       this.effects.delete(effectId)
     }
 
     this.enablingEffectIds.clear()
+    this.activePipelineClaims.clear()
+    this.activePostProcessingOwnerEffectId = null
+    this.pipelines.clear()
+  }
+
+  private toPipelineSnapshot(
+    pipeline: InternalWebGPUPostFXPipelineEntry
+  ): WebGPUPostFXPipelineSnapshot {
+    const claims = this.activePipelineClaims.get(pipeline.id) ?? []
+
+    return {
+      id: pipeline.id,
+      label: pipeline.label,
+      kind: pipeline.kind,
+      stage: pipeline.stage,
+      activeBindingCount: claims.length,
+      ownerEffectIds: claims.map((claim) => claim.effectId),
+      lastAcquiredAt: pipeline.lastAcquiredAt,
+      lastReleasedAt: pipeline.lastReleasedAt,
+      lastErrorMessage: pipeline.lastErrorMessage,
+    }
   }
 
   private toEffectSnapshot(
@@ -324,6 +554,673 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       lastDisabledAt: effect.lastDisabledAt,
       lastDurationMs: effect.lastDurationMs,
       lastErrorMessage: effect.lastErrorMessage,
+      boundPipelineCount: effect.boundPipelines.length,
+      boundPipelines:
+        effect.boundPipelines.length > 0
+          ? effect.boundPipelines
+          : effect.pipelineBindings.map((binding) => this.toEffectBindingSnapshot(binding)),
+      boundPostProcessingCount: effect.boundPostProcessingBindings.length,
+      boundPostProcessingBindings:
+        effect.boundPostProcessingBindings.length > 0
+          ? effect.boundPostProcessingBindings
+          : effect.postProcessingBindings.map((binding) =>
+              this.toEffectPostProcessingBindingSnapshot(binding)
+            ),
+    }
+  }
+
+  private toEffectBindingSnapshot(
+    binding: WebGPUPostFXEffectPipelineBindingDefinition
+  ): WebGPUPostFXEffectPipelineBindingSnapshot {
+    const pipelineId = binding.pipelineId.trim()
+    const pipeline = this.pipelines.get(pipelineId)
+
+    return {
+      pipelineId,
+      pipelineLabel: pipeline?.label ?? null,
+      pipelineKind: pipeline?.kind ?? null,
+      stage: binding.stage ?? pipeline?.stage ?? 'main',
+      alias: binding.alias?.trim() || null,
+    }
+  }
+
+  private toEffectPostProcessingBindingSnapshot(
+    binding: WebGPUPostFXEffectPostProcessingBindingDefinition
+  ): WebGPUPostFXEffectPostProcessingBindingSnapshot {
+    return {
+      id: binding.id.trim(),
+      kind: binding.kind,
+      alias: binding.alias?.trim() || null,
+      value: binding.value,
+      previousValue: binding.value,
+    }
+  }
+
+  private resolveEffectBindings(
+    effect: InternalWebGPUPostFXEffectEntry,
+    enableCount: number
+  ): ResolvedWebGPUPostFXPipelineBinding[] {
+    return effect.pipelineBindings.map((binding) => {
+      const pipelineId = binding.pipelineId.trim()
+
+      if (pipelineId.length === 0) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains an empty pipeline binding.`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+          },
+        })
+      }
+
+      const pipeline = this.pipelines.get(pipelineId)
+
+      if (!pipeline) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.PIPELINE_NOT_FOUND,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" references an unknown pipeline "${pipelineId}".`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            pipelineId,
+          },
+        })
+      }
+
+      if (this.hasPipelineConflict(pipelineId)) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" cannot bind pipeline "${pipelineId}" because it is already claimed by another enabled effect.`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            pipelineId,
+            ownerEffectIds: (this.activePipelineClaims.get(pipelineId) ?? []).map(
+              (claim) => claim.effectId
+            ),
+          },
+        })
+      }
+
+      return {
+        pipeline,
+        snapshot: this.toEffectBindingSnapshot(binding),
+      }
+    })
+  }
+
+  private resolveEffectPostProcessingBindings(
+    effect: InternalWebGPUPostFXEffectEntry,
+    enableCount: number
+  ): ResolvedWebGPUPostFXPostProcessingBinding[] {
+    if (effect.postProcessingBindings.length === 0) {
+      return []
+    }
+
+    if (!this.postProcessingCoordinator) {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX effect "${effect.id}" requires a PostProcessingManager coordination target, but none is available.`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId: effect.id,
+          backend: effect.backend,
+          enableCount,
+        },
+      })
+    }
+
+    if (
+      this.activePostProcessingOwnerEffectId &&
+      this.activePostProcessingOwnerEffectId !== effect.id
+    ) {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX effect "${effect.id}" cannot coordinate post-processing bindings while "${this.activePostProcessingOwnerEffectId}" already owns the shared post-processing coordination surface.`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId: effect.id,
+          backend: effect.backend,
+          enableCount,
+          ownerEffectId: this.activePostProcessingOwnerEffectId,
+        },
+      })
+    }
+
+    const currentState = this.postProcessingCoordinator.state
+    const bindingIds = new Set<string>()
+
+    return effect.postProcessingBindings.map((binding) => {
+      const bindingId = binding.id.trim()
+
+      if (bindingId.length === 0) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains an empty post-processing binding id.`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+          },
+        })
+      }
+
+      if (bindingIds.has(bindingId)) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains a duplicated post-processing binding id "${bindingId}".`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            bindingId,
+          },
+        })
+      }
+
+      bindingIds.add(bindingId)
+      this.assertValidPostProcessingBindingValue(effect.id, effect.backend, enableCount, binding)
+
+      return {
+        snapshot: {
+          id: bindingId,
+          kind: binding.kind,
+          alias: binding.alias?.trim() || null,
+          value: binding.value,
+          previousValue: this.getPostProcessingBindingValue(currentState, binding.kind),
+        },
+      }
+    })
+  }
+
+  private hasPipelineConflict(pipelineId: string): boolean {
+    return (this.activePipelineClaims.get(pipelineId) ?? []).length > 0
+  }
+
+  private hasActivePipelineClaims(pipelineId: string): boolean {
+    return (this.activePipelineClaims.get(pipelineId) ?? []).length > 0
+  }
+
+  private async acquireResolvedBindings(
+    effectId: string,
+    backend: WebGPUPostFXBackend,
+    enableCount: number,
+    bindings: ResolvedWebGPUPostFXPipelineBinding[]
+  ): Promise<void> {
+    const acquiredBindings: ResolvedWebGPUPostFXPipelineBinding[] = []
+
+    try {
+      for (const binding of bindings) {
+        this.addActivePipelineClaim(binding.snapshot.pipelineId, { effectId })
+        await binding.pipeline.acquire?.(
+          this.toPipelineLifecycleContext(effectId, backend, enableCount, binding.snapshot)
+        )
+        binding.pipeline.lastAcquiredAt = Date.now()
+        binding.pipeline.lastErrorMessage = null
+        acquiredBindings.push(binding)
+      }
+    } catch (error) {
+      const failedBinding = bindings[acquiredBindings.length]
+
+      if (failedBinding) {
+        this.removeActivePipelineClaim(failedBinding.snapshot.pipelineId, effectId)
+        failedBinding.pipeline.lastErrorMessage =
+          error instanceof Error ? error.message : String(error)
+      }
+
+      await this.releaseResolvedBindings(effectId, backend, enableCount, acquiredBindings)
+
+      if (error instanceof CerebroError) {
+        throw error
+      }
+
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX effect "${effectId}" failed while acquiring a bound pipeline.`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        cause: error,
+        context: {
+          effectId,
+          backend,
+          enableCount,
+          pipelineId: failedBinding?.snapshot.pipelineId ?? null,
+        },
+      })
+    }
+  }
+
+  private async coordinateResolvedPostProcessingBindings(
+    effectId: string,
+    backend: WebGPUPostFXBackend,
+    enableCount: number,
+    bindings: ResolvedWebGPUPostFXPostProcessingBinding[]
+  ): Promise<void> {
+    if (bindings.length === 0) {
+      return
+    }
+
+    const coordinator = this.postProcessingCoordinator
+    if (!coordinator) {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX effect "${effectId}" cannot coordinate post-processing bindings because no coordination target is available.`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId,
+          backend,
+          enableCount,
+        },
+      })
+    }
+
+    const coordinatedBindings: ResolvedWebGPUPostFXPostProcessingBinding[] = []
+
+    try {
+      for (const binding of bindings) {
+        this.applyPostProcessingBinding(coordinator, binding.snapshot)
+        const currentValue = this.getPostProcessingBindingValue(
+          coordinator.state,
+          binding.snapshot.kind
+        )
+
+        if (currentValue !== binding.snapshot.value) {
+          this.throwStructuredError({
+            code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_COORDINATION_FAILED,
+            level: 'error',
+            message: `WebGPU post-FX effect "${effectId}" failed to coordinate post-processing binding "${binding.snapshot.id}".`,
+            module: 'WebGPUPostFXManager',
+            phase: 'runtime',
+            action: 'enableEffect',
+            context: {
+              effectId,
+              backend,
+              enableCount,
+              bindingId: binding.snapshot.id,
+              bindingKind: binding.snapshot.kind,
+              expectedValue: binding.snapshot.value,
+              actualValue: currentValue,
+            },
+          })
+        }
+
+        coordinatedBindings.push(binding)
+      }
+    } catch (error) {
+      await this.decoordinateResolvedPostProcessingBindings(
+        effectId,
+        backend,
+        enableCount,
+        coordinatedBindings
+      )
+
+      if (error instanceof CerebroError) {
+        throw error
+      }
+
+      const failedBinding = bindings[coordinatedBindings.length]
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_COORDINATION_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX effect "${effectId}" failed while coordinating post-processing binding "${failedBinding?.snapshot.id ?? 'unknown'}".`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        cause: error,
+        context: {
+          effectId,
+          backend,
+          enableCount,
+          bindingId: failedBinding?.snapshot.id ?? null,
+          bindingKind: failedBinding?.snapshot.kind ?? null,
+        },
+      })
+    }
+  }
+
+  private async decoordinateResolvedPostProcessingBindings(
+    effectId: string,
+    _backend: WebGPUPostFXBackend,
+    _enableCount: number,
+    bindings: ResolvedWebGPUPostFXPostProcessingBinding[]
+  ): Promise<void> {
+    if (bindings.length === 0) {
+      if (this.activePostProcessingOwnerEffectId === effectId) {
+        this.activePostProcessingOwnerEffectId = null
+      }
+      return
+    }
+
+    const coordinator = this.postProcessingCoordinator
+    if (!coordinator) {
+      if (this.activePostProcessingOwnerEffectId === effectId) {
+        this.activePostProcessingOwnerEffectId = null
+      }
+      return
+    }
+
+    for (const binding of [...bindings].reverse()) {
+      this.applyPostProcessingBinding(
+        coordinator,
+        {
+          ...binding.snapshot,
+          value: binding.snapshot.previousValue,
+        }
+      )
+    }
+
+    if (this.activePostProcessingOwnerEffectId === effectId) {
+      this.activePostProcessingOwnerEffectId = null
+    }
+  }
+
+  private async releaseResolvedBindings(
+    effectId: string,
+    backend: WebGPUPostFXBackend,
+    enableCount: number,
+    bindings: ResolvedWebGPUPostFXPipelineBinding[]
+  ): Promise<void> {
+    for (const binding of [...bindings].reverse()) {
+      this.removeActivePipelineClaim(binding.snapshot.pipelineId, effectId)
+      await binding.pipeline.release?.(
+        this.toPipelineLifecycleContext(effectId, backend, enableCount, binding.snapshot)
+      )
+      binding.pipeline.lastReleasedAt = Date.now()
+    }
+  }
+
+  private async releaseEffectBoundPipelines(
+    effect: InternalWebGPUPostFXEffectEntry
+  ): Promise<void> {
+    const bindings = effect.boundPipelines
+      .map((binding) => {
+        const pipeline = this.pipelines.get(binding.pipelineId)
+
+        if (!pipeline) {
+          return null
+        }
+
+        return {
+          pipeline,
+          snapshot: binding,
+        }
+      })
+      .filter(
+        (
+          binding
+        ): binding is {
+          pipeline: InternalWebGPUPostFXPipelineEntry
+          snapshot: WebGPUPostFXEffectPipelineBindingSnapshot
+        } => binding !== null
+      )
+
+    await this.releaseResolvedBindings(effect.id, effect.backend, effect.enableCount, bindings)
+  }
+
+  private async decoordinateEffectBoundPostProcessing(
+    effect: InternalWebGPUPostFXEffectEntry
+  ): Promise<void> {
+    const bindings = effect.boundPostProcessingBindings.map((binding) => ({
+      snapshot: binding,
+    }))
+
+    await this.decoordinateResolvedPostProcessingBindings(
+      effect.id,
+      effect.backend,
+      effect.enableCount,
+      bindings
+    )
+  }
+
+  private addActivePipelineClaim(
+    pipelineId: string,
+    claim: InternalActivePipelineClaim
+  ): void {
+    const claims = this.activePipelineClaims.get(pipelineId) ?? []
+    claims.push(claim)
+    this.activePipelineClaims.set(pipelineId, claims)
+  }
+
+  private removeActivePipelineClaim(pipelineId: string, effectId: string): void {
+    const claims = this.activePipelineClaims.get(pipelineId) ?? []
+    const nextClaims = claims.filter((claim) => claim.effectId !== effectId)
+
+    if (nextClaims.length === 0) {
+      this.activePipelineClaims.delete(pipelineId)
+      return
+    }
+
+    this.activePipelineClaims.set(pipelineId, nextClaims)
+  }
+
+  private toPipelineLifecycleContext(
+    effectId: string,
+    backend: WebGPUPostFXBackend,
+    enableCount: number,
+    binding: WebGPUPostFXEffectPipelineBindingSnapshot
+  ): WebGPUPostFXPipelineLifecycleContext {
+    return {
+      backend,
+      effectId,
+      enableCount,
+      pipelineId: binding.pipelineId,
+      stage: binding.stage,
+      alias: binding.alias,
+    }
+  }
+
+  private assertValidPostProcessingBindingValue(
+    effectId: string,
+    backend: WebGPUPostFXBackend,
+    enableCount: number,
+    binding: WebGPUPostFXEffectPostProcessingBindingDefinition
+  ): void {
+    const fail = (reason: string): never => {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+        level: 'error',
+        message: reason,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId,
+          backend,
+          enableCount,
+          bindingId: binding.id.trim(),
+          bindingKind: binding.kind,
+          value: binding.value,
+        },
+      })
+    }
+
+    switch (binding.kind) {
+      case 'enabled':
+        if (typeof binding.value !== 'boolean') {
+          fail(
+            `WebGPU post-FX effect "${effectId}" requires a boolean post-processing value for binding "${binding.id.trim()}".`
+          )
+        }
+        return
+      case 'quality-profile':
+        if (
+          binding.value !== 'performance' &&
+          binding.value !== 'balanced' &&
+          binding.value !== 'quality'
+        ) {
+          fail(
+            `WebGPU post-FX effect "${effectId}" contains an invalid quality-profile binding value for "${binding.id.trim()}".`
+          )
+        }
+        return
+      case 'resolution-strategy':
+        if (
+          binding.value !== 'manual' &&
+          binding.value !== 'auto-performance' &&
+          binding.value !== 'auto-balanced' &&
+          binding.value !== 'auto-quality'
+        ) {
+          fail(
+            `WebGPU post-FX effect "${effectId}" contains an invalid resolution-strategy binding value for "${binding.id.trim()}".`
+          )
+        }
+        return
+      case 'resolution-scale':
+        if (
+          typeof binding.value !== 'number' ||
+          !Number.isFinite(binding.value) ||
+          binding.value < 0.5 ||
+          binding.value > 1.5
+        ) {
+          fail(
+            `WebGPU post-FX effect "${effectId}" requires a finite resolution-scale between 0.5 and 1.5 for binding "${binding.id.trim()}".`
+          )
+        }
+        return
+      case 'output-style':
+        if (
+          binding.value !== 'neutral' &&
+          binding.value !== 'vivid' &&
+          binding.value !== 'filmic'
+        ) {
+          fail(
+            `WebGPU post-FX effect "${effectId}" contains an invalid output-style binding value for "${binding.id.trim()}".`
+          )
+        }
+        return
+      case 'tone-mapping':
+        if (
+          binding.value !== 'none' &&
+          binding.value !== 'linear' &&
+          binding.value !== 'aces'
+        ) {
+          fail(
+            `WebGPU post-FX effect "${effectId}" contains an invalid tone-mapping binding value for "${binding.id.trim()}".`
+          )
+        }
+        return
+      case 'tone-mapping-exposure':
+        if (
+          typeof binding.value !== 'number' ||
+          !Number.isFinite(binding.value) ||
+          binding.value < 0 ||
+          binding.value > 5
+        ) {
+          fail(
+            `WebGPU post-FX effect "${effectId}" requires a finite tone-mapping-exposure between 0 and 5 for binding "${binding.id.trim()}".`
+          )
+        }
+        return
+      case 'output-color-space':
+        if (binding.value !== 'srgb' && binding.value !== 'linear-srgb') {
+          fail(
+            `WebGPU post-FX effect "${effectId}" contains an invalid output-color-space binding value for "${binding.id.trim()}".`
+          )
+        }
+        return
+      default:
+        fail(
+          `WebGPU post-FX effect "${effectId}" contains an unknown post-processing binding kind for "${binding.id.trim()}".`
+        )
+    }
+  }
+
+  private getPostProcessingBindingValue(
+    state: Readonly<PostProcessingState>,
+    kind: WebGPUPostFXEffectPostProcessingBindingDefinition['kind']
+  ):
+    | boolean
+    | number
+    | PostProcessingQualityProfile
+    | PostProcessingResolutionStrategy
+    | PostProcessingOutputStyle
+    | PostProcessingToneMapping
+    | PostProcessingOutputColorSpace
+    | null {
+    switch (kind) {
+      case 'enabled':
+        return state.enabled
+      case 'quality-profile':
+        return state.qualityProfile
+      case 'resolution-strategy':
+        return state.resolutionStrategy
+      case 'resolution-scale':
+        return state.resolutionScale
+      case 'output-style':
+        return state.outputStyle
+      case 'tone-mapping':
+        return state.toneMapping
+      case 'tone-mapping-exposure':
+        return state.toneMappingExposure
+      case 'output-color-space':
+        return state.outputColorSpace
+    }
+  }
+
+  private applyPostProcessingBinding(
+    coordinator: PostProcessingCoordinator,
+    binding: WebGPUPostFXEffectPostProcessingBindingSnapshot
+  ): void {
+    switch (binding.kind) {
+      case 'enabled':
+        coordinator.setEnabled(binding.value as boolean)
+        return
+      case 'quality-profile':
+        coordinator.applyQualityProfile(binding.value as PostProcessingQualityProfile)
+        return
+      case 'resolution-strategy':
+        coordinator.setResolutionStrategy(binding.value as PostProcessingResolutionStrategy)
+        return
+      case 'resolution-scale':
+        coordinator.setResolutionScale(binding.value as number)
+        return
+      case 'output-style':
+        coordinator.applyOutputStyle(binding.value as PostProcessingOutputStyle)
+        return
+      case 'tone-mapping':
+        coordinator.setToneMapping(binding.value as PostProcessingToneMapping)
+        return
+      case 'tone-mapping-exposure':
+        coordinator.setToneMappingExposure(binding.value as number)
+        return
+      case 'output-color-space':
+        coordinator.setOutputColorSpace(binding.value as PostProcessingOutputColorSpace)
+        return
     }
   }
 
@@ -377,27 +1274,18 @@ function createWebGPUPostFXSupportState(
     }
   }
 
-  if (activeBackend === 'webgpu') {
-    return {
-      activeBackend,
-      mode: 'native',
-      reason: null,
-    }
-  }
-
-  if (activeBackend === 'unknown') {
+  if (activeBackend !== 'webgpu') {
     return {
       activeBackend,
       mode: 'unsupported',
       reason:
-        'WebGPUPostFXManager is waiting for a resolved renderer backend before WebGPU post-FX effects can be enabled.',
+        'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
     }
   }
 
   return {
     activeBackend,
-    mode: 'unsupported',
-    reason:
-      'WebGPUPostFXManager requires an active "webgpu" backend before WebGPU post-FX effects can be enabled.',
+    mode: 'native',
+    reason: null,
   }
 }

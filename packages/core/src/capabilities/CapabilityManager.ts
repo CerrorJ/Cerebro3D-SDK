@@ -341,6 +341,7 @@ const MANAGED_FEATURE_NAMES: FeatureName[] = [
   'shadow',
   'webgpuPostfx',
   'xr',
+  'physics',
 ]
 
 function parseManagedFeatureQuery(
@@ -364,6 +365,10 @@ function parseManagedFeatureQuery(
 
   if (feature.startsWith(managedFeaturePrefix)) {
     const [, featureName, featureStatus] = feature.split(':')
+
+    if (!featureName) {
+      return null
+    }
 
     if (!(MANAGED_FEATURE_NAMES as string[]).includes(featureName)) {
       return null
@@ -393,6 +398,10 @@ function parseManagedFeatureQuery(
   }
 
   const [, featureName, supportMode] = feature.split(':')
+
+  if (!featureName) {
+    return null
+  }
 
   if (!(MANAGED_FEATURE_NAMES as string[]).includes(featureName)) {
     return null

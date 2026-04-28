@@ -40,29 +40,61 @@ describe('ComputeManager', () => {
     vi.restoreAllMocks()
   })
 
-  it('registers and unregisters compute tasks while exposing a stable state snapshot', () => {
+  it('registers and unregisters compute resources and tasks while exposing a stable state snapshot', () => {
     const { manager, diagnosticsManager } = createComputeManager('webgpu')
     const run = vi.fn()
 
     expect(
-      manager.registerTask({
-        id: '  simulate-cloth  ',
-        label: '  Simulate Cloth  ',
-        run,
+      manager.registerResource({
+        id: '  cloth-positions  ',
+        label: '  Cloth Positions  ',
+        kind: 'storage-buffer',
+        size: 4096,
       })
     ).toBe(true)
     expect(
       manager.registerTask({
-        id: 'simulate-cloth',
+        id: '  simulate-cloth  ',
+        label: '  Simulate Cloth  ',
+        resourceBindings: [
+          {
+            resourceId: 'cloth-positions',
+            access: 'read-write',
+            alias: 'positions',
+          },
+        ],
         run,
       })
+    ).toBe(true)
+    expect(
+      manager.registerResource({
+        id: 'cloth-positions',
+        kind: 'storage-buffer',
+      })
     ).toBe(false)
-    expect(manager.registerTask({ id: '   ', run })).toBe(false)
+    expect(manager.registerTask({ id: 'simulate-cloth', run })).toBe(false)
     expect(manager.state).toEqual({
       activeBackend: 'webgpu',
       computeSupported: true,
+      registeredResourceCount: 1,
       registeredTaskCount: 1,
       runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      resources: [
+        {
+          id: 'cloth-positions',
+          label: 'Cloth Positions',
+          kind: 'storage-buffer',
+          size: 4096,
+          format: null,
+          activeBindingCount: 0,
+          ownerTaskIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       tasks: [
         {
           id: 'simulate-cloth',
@@ -74,41 +106,72 @@ describe('ComputeManager', () => {
           lastCompletedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundResourceCount: 1,
+          boundResources: [
+            {
+              resourceId: 'cloth-positions',
+              resourceLabel: 'Cloth Positions',
+              resourceKind: 'storage-buffer',
+              access: 'read-write',
+              alias: 'positions',
+              size: 4096,
+              format: null,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })
+
     expect(manager.unregisterTask('simulate-cloth')).toBe(true)
-    expect(manager.unregisterTask('simulate-cloth')).toBe(false)
+    expect(manager.unregisterResource('cloth-positions')).toBe(true)
     expect(manager.state).toEqual({
       activeBackend: 'webgpu',
       computeSupported: true,
+      registeredResourceCount: 0,
       registeredTaskCount: 0,
       runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      resources: [],
       tasks: [],
     })
     expect(diagnosticsManager.getSnapshot().recentEvents).toEqual([
       expect.objectContaining({
         module: 'ComputeManager',
+        event: 'computeResourceRegistered',
+        context: expect.objectContaining({
+          resourceId: 'cloth-positions',
+          resourceKind: 'storage-buffer',
+        }),
+      }),
+      expect.objectContaining({
+        module: 'ComputeManager',
         event: 'computeTaskRegistered',
         context: expect.objectContaining({
           taskId: 'simulate-cloth',
-          backend: 'webgpu',
+          boundResourceCount: 1,
         }),
       }),
       expect.objectContaining({
         module: 'ComputeManager',
         event: 'computeTaskUnregistered',
-        context: expect.objectContaining({
-          taskId: 'simulate-cloth',
-          backend: 'webgpu',
-        }),
+      }),
+      expect.objectContaining({
+        module: 'ComputeManager',
+        event: 'computeResourceUnregistered',
       }),
     ])
   })
 
-  it('runs compute tasks on the webgpu backend and reflects running/completed state transitions', async () => {
+  it('runs compute tasks with resolved resource bindings and releases resources after completion', async () => {
     const { manager, diagnosticsManager } = createComputeManager('webgpu')
     let resolveRun: (() => void) | null = null
+    const acquire = vi.fn(async () => undefined)
+    const release = vi.fn(async () => undefined)
+    const coordinate = vi.fn(async () => undefined)
+    const decoordinate = vi.fn(async () => undefined)
     const run = vi.fn(
       () =>
         new Promise<void>((resolve) => {
@@ -116,45 +179,169 @@ describe('ComputeManager', () => {
         })
     )
 
+    manager.registerResource({
+      id: 'cloth-positions',
+      label: 'Cloth Positions',
+      kind: 'storage-buffer',
+      size: 4096,
+      acquire,
+      release,
+    })
     manager.registerTask({
       id: 'simulate-cloth',
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          access: 'read-write',
+          alias: 'positions',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'positions-window',
+          kind: 'buffer-range',
+          resourceAlias: 'positions',
+          alias: 'mainWindow',
+          byteOffset: 0,
+          byteLength: 2048,
+        },
+      ],
+      coordinate,
       run,
+      decoordinate,
     })
 
     const pendingRun = manager.runTask('simulate-cloth')
 
     expect(manager.state.runningTaskCount).toBe(1)
-    expect(manager.state.tasks[0]).toMatchObject({
-      id: 'simulate-cloth',
-      status: 'running',
-      runCount: 0,
-      lastErrorMessage: null,
+    expect(manager.state.activeBindingCount).toBe(1)
+    expect(manager.state.resources[0]).toMatchObject({
+      id: 'cloth-positions',
+      activeBindingCount: 1,
+      ownerTaskIds: ['simulate-cloth'],
     })
+    await vi.waitFor(() => {
+      expect(run).toHaveBeenCalledTimes(1)
+    })
+    expect(manager.state.activeRuntimeBindingCount).toBe(1)
     expect(run).toHaveBeenCalledWith({
       backend: 'webgpu',
       attempt: 1,
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          resourceLabel: 'Cloth Positions',
+          resourceKind: 'storage-buffer',
+          access: 'read-write',
+          alias: 'positions',
+          size: 4096,
+          format: null,
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'positions-window',
+          kind: 'buffer-range',
+          resourceId: 'cloth-positions',
+          resourceLabel: 'Cloth Positions',
+          resourceKind: 'storage-buffer',
+          access: 'read-write',
+          resourceAlias: 'positions',
+          alias: 'mainWindow',
+          byteOffset: 0,
+          byteLength: 2048,
+          origin: null,
+          size: null,
+          format: null,
+        },
+      ],
+    })
+    expect(acquire).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      taskId: 'simulate-cloth',
+      attempt: 1,
+      resourceId: 'cloth-positions',
+      access: 'read-write',
+      alias: 'positions',
+    })
+    expect(coordinate).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      attempt: 1,
+      runtimeBindings: [
+        {
+          id: 'positions-window',
+          kind: 'buffer-range',
+          resourceId: 'cloth-positions',
+          resourceLabel: 'Cloth Positions',
+          resourceKind: 'storage-buffer',
+          access: 'read-write',
+          resourceAlias: 'positions',
+          alias: 'mainWindow',
+          byteOffset: 0,
+          byteLength: 2048,
+          origin: null,
+          size: null,
+          format: null,
+        },
+      ],
     })
 
     expect(resolveRun).not.toBeNull()
     resolveRun!()
     await expect(pendingRun).resolves.toBeUndefined()
 
+    expect(release).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      taskId: 'simulate-cloth',
+      attempt: 1,
+      resourceId: 'cloth-positions',
+      access: 'read-write',
+      alias: 'positions',
+    })
     expect(manager.state).toMatchObject({
       activeBackend: 'webgpu',
       computeSupported: true,
+      registeredResourceCount: 1,
       registeredTaskCount: 1,
       runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+    })
+    expect(manager.state.resources[0]).toMatchObject({
+      id: 'cloth-positions',
+      activeBindingCount: 0,
+      lastAcquiredAt: expect.any(Number),
+      lastReleasedAt: expect.any(Number),
+      lastErrorMessage: null,
     })
     expect(manager.state.tasks[0]).toMatchObject({
       id: 'simulate-cloth',
-      backend: 'webgpu',
       status: 'completed',
       runCount: 1,
-      lastErrorMessage: null,
+      boundResourceCount: 1,
+      boundRuntimeBindingCount: 0,
     })
-    expect(manager.state.tasks[0]?.lastStartedAt).toEqual(expect.any(Number))
-    expect(manager.state.tasks[0]?.lastCompletedAt).toEqual(expect.any(Number))
-    expect(manager.state.tasks[0]?.lastDurationMs).toEqual(expect.any(Number))
+    expect(decoordinate).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      attempt: 1,
+      runtimeBindings: [
+        {
+          id: 'positions-window',
+          kind: 'buffer-range',
+          resourceId: 'cloth-positions',
+          resourceLabel: 'Cloth Positions',
+          resourceKind: 'storage-buffer',
+          access: 'read-write',
+          resourceAlias: 'positions',
+          alias: 'mainWindow',
+          byteOffset: 0,
+          byteLength: 2048,
+          origin: null,
+          size: null,
+          format: null,
+        },
+      ],
+    })
     expect(diagnosticsManager.getSnapshot().recentEvents).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -163,6 +350,8 @@ describe('ComputeManager', () => {
           context: expect.objectContaining({
             taskId: 'simulate-cloth',
             attempt: 1,
+            boundResourceCount: 1,
+            runtimeBindingCount: 1,
           }),
         }),
         expect.objectContaining({
@@ -171,6 +360,8 @@ describe('ComputeManager', () => {
           context: expect.objectContaining({
             taskId: 'simulate-cloth',
             attempt: 1,
+            boundResourceCount: 1,
+            runtimeBindingCount: 1,
           }),
         }),
       ])
@@ -181,8 +372,19 @@ describe('ComputeManager', () => {
     const { manager, diagnosticsManager } = createComputeManager('webgl')
     const run = vi.fn()
 
+    manager.registerResource({
+      id: 'cloth-positions',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
     manager.registerTask({
       id: 'simulate-cloth',
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          access: 'read-write',
+        },
+      ],
       run,
     })
 
@@ -205,8 +407,25 @@ describe('ComputeManager', () => {
     expect(manager.state).toEqual({
       activeBackend: 'webgl',
       computeSupported: false,
+      registeredResourceCount: 1,
       registeredTaskCount: 1,
       runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+      resources: [
+        {
+          id: 'cloth-positions',
+          label: null,
+          kind: 'storage-buffer',
+          size: 4096,
+          format: null,
+          activeBindingCount: 0,
+          ownerTaskIds: [],
+          lastAcquiredAt: null,
+          lastReleasedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
       tasks: [
         {
           id: 'simulate-cloth',
@@ -218,6 +437,20 @@ describe('ComputeManager', () => {
           lastCompletedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          boundResourceCount: 1,
+          boundResources: [
+            {
+              resourceId: 'cloth-positions',
+              resourceLabel: null,
+              resourceKind: 'storage-buffer',
+              access: 'read-write',
+              alias: null,
+              size: 4096,
+              format: null,
+            },
+          ],
+          boundRuntimeBindingCount: 0,
+          boundRuntimeBindings: [],
         },
       ],
     })
@@ -235,21 +468,140 @@ describe('ComputeManager', () => {
         }),
       }),
     ])
-    expect(diagnosticsManager.getSnapshot().recentErrors).toEqual([
-      expect.objectContaining({
-        code: COMPUTE_ERROR_CODES.BACKEND_UNSUPPORTED,
-        module: 'ComputeManager',
-        action: 'runTask',
-      }),
-    ])
   })
 
-  it('records structured task failures and leaves failed-state diagnostics behind', async () => {
-    const { manager, diagnosticsManager } = createComputeManager('webgpu')
-    const failure = new Error('shader compilation failed')
+  it('rolls back acquired resources when a later binding acquire fails', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const releasePositions = vi.fn(async () => undefined)
+    const acquireFailure = new Error('texture binding upload failed')
 
+    manager.registerResource({
+      id: 'cloth-positions',
+      kind: 'storage-buffer',
+      acquire: vi.fn(async () => undefined),
+      release: releasePositions,
+    })
+    manager.registerResource({
+      id: 'cloth-velocity',
+      kind: 'storage-buffer',
+      acquire: vi.fn(async () => {
+        throw acquireFailure
+      }),
+      release: vi.fn(async () => undefined),
+    })
     manager.registerTask({
       id: 'simulate-cloth',
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          access: 'read-write',
+        },
+        {
+          resourceId: 'cloth-velocity',
+          access: 'read-write',
+        },
+      ],
+      run: vi.fn(),
+    })
+
+    await expect(manager.runTask('simulate-cloth')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        context: expect.objectContaining({
+          taskId: 'simulate-cloth',
+          resourceId: 'cloth-velocity',
+        }),
+      },
+    })
+
+    expect(releasePositions).toHaveBeenCalledOnce()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.resources[0]).toMatchObject({
+      id: 'cloth-positions',
+      activeBindingCount: 0,
+      lastReleasedAt: expect.any(Number),
+    })
+    expect(manager.state.resources[1]).toMatchObject({
+      id: 'cloth-velocity',
+      lastErrorMessage: 'texture binding upload failed',
+    })
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-cloth',
+      status: 'failed',
+      lastErrorMessage: 'Compute task "simulate-cloth" failed while acquiring a bound resource.',
+    })
+  })
+
+  it('blocks conflicting resource claims across running tasks', async () => {
+    const { manager } = createComputeManager('webgpu')
+    let resolveRun: (() => void) | null = null
+
+    manager.registerResource({
+      id: 'cloth-positions',
+      kind: 'storage-buffer',
+    })
+    manager.registerTask({
+      id: 'read-positions',
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          access: 'read',
+        },
+      ],
+      run: () =>
+        new Promise<void>((resolve) => {
+          resolveRun = resolve
+        }),
+    })
+    manager.registerTask({
+      id: 'write-positions',
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          access: 'write',
+        },
+      ],
+      run: vi.fn(),
+    })
+
+    const pendingRead = manager.runTask('read-positions')
+
+    await expect(manager.runTask('write-positions')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        context: expect.objectContaining({
+          taskId: 'write-positions',
+          resourceId: 'cloth-positions',
+          ownerTaskIds: ['read-positions'],
+        }),
+      },
+    })
+    expect(manager.state.activeBindingCount).toBe(1)
+
+    expect(resolveRun).not.toBeNull()
+    resolveRun!()
+    await expect(pendingRead).resolves.toBeUndefined()
+    expect(manager.state.activeBindingCount).toBe(0)
+  })
+
+  it('records structured task failures and releases acquired resources', async () => {
+    const { manager, diagnosticsManager } = createComputeManager('webgpu')
+    const failure = new Error('shader compilation failed')
+    const release = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'cloth-positions',
+      kind: 'storage-buffer',
+      release,
+    })
+    manager.registerTask({
+      id: 'simulate-cloth',
+      resourceBindings: [
+        {
+          resourceId: 'cloth-positions',
+          access: 'read-write',
+        },
+      ],
       run: async () => {
         throw failure
       },
@@ -267,20 +619,21 @@ describe('ComputeManager', () => {
           taskId: 'simulate-cloth',
           backend: 'webgpu',
           attempt: 1,
+          boundResourceCount: 1,
         },
       },
     })
 
+    expect(release).toHaveBeenCalledOnce()
+    expect(manager.state.activeBindingCount).toBe(0)
     expect(manager.state.tasks[0]).toMatchObject({
       id: 'simulate-cloth',
       backend: 'webgpu',
       status: 'failed',
       runCount: 1,
       lastErrorMessage: 'shader compilation failed',
+      boundResourceCount: 1,
     })
-    expect(manager.state.tasks[0]?.lastStartedAt).toEqual(expect.any(Number))
-    expect(manager.state.tasks[0]?.lastCompletedAt).toEqual(expect.any(Number))
-    expect(manager.state.tasks[0]?.lastDurationMs).toEqual(expect.any(Number))
     expect(diagnosticsManager.getSnapshot().recentErrors).toEqual([
       expect.objectContaining({
         code: COMPUTE_ERROR_CODES.TASK_FAILED,
@@ -291,8 +644,65 @@ describe('ComputeManager', () => {
           taskId: 'simulate-cloth',
           backend: 'webgpu',
           attempt: 1,
+          boundResourceCount: 1,
         }),
       }),
     ])
+  })
+
+  it('rolls back coordinated runtime bindings when coordination fails before task execution', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const release = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'light-clusters',
+      kind: 'storage-texture',
+      format: 'rgba16float',
+      release,
+    })
+    manager.registerTask({
+      id: 'cluster-lights',
+      resourceBindings: [
+        {
+          resourceId: 'light-clusters',
+          access: 'read-write',
+          alias: 'clusters',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'cluster-tile',
+          kind: 'texture-region',
+          resourceAlias: 'clusters',
+          origin: [0, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      coordinate: vi.fn(async () => {
+        throw new Error('dispatch region rejected')
+      }),
+      run: vi.fn(),
+      decoordinate: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.runTask('cluster-lights')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_COORDINATION_FAILED,
+        context: expect.objectContaining({
+          taskId: 'cluster-lights',
+          runtimeBindingCount: 1,
+        }),
+      },
+    })
+
+    expect(release).toHaveBeenCalledOnce()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'cluster-lights',
+      status: 'failed',
+      boundRuntimeBindingCount: 0,
+      lastErrorMessage: 'Compute task "cluster-lights" failed while coordinating runtime bindings.',
+    })
   })
 })

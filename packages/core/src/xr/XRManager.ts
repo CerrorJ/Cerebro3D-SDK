@@ -6,16 +6,39 @@ import type { LifecycleParticipant } from '../lifecycle/types'
 import type { CapabilityManager } from '../capabilities/CapabilityManager'
 import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
 import type {
+  XRCapabilityDefinition,
+  XRCapabilityLifecycleContext,
+  XRCapabilityRuntimeBindingContext,
+  XRCapabilitySnapshot,
   XRSessionDefinition,
+  XRSessionCapabilityBindingDefinition,
+  XRSessionCapabilityBindingSnapshot,
+  XRSessionRuntimeBindingDefinition,
+  XRSessionRuntimeBindingSnapshot,
   XRSessionSnapshot,
   XRSessionStatus,
   XRState,
 } from './types'
 
+interface InternalXRCapabilityEntry {
+  id: string
+  label: string | null
+  kind: XRCapabilityDefinition['kind']
+  acquire: XRCapabilityDefinition['acquire']
+  release: XRCapabilityDefinition['release']
+  coordinate: XRCapabilityDefinition['coordinate']
+  decoordinate: XRCapabilityDefinition['decoordinate']
+  lastAcquiredAt: number | null
+  lastReleasedAt: number | null
+  lastErrorMessage: string | null
+}
+
 interface InternalXRSessionEntry {
   id: string
   label: string | null
   mode: XRSessionDefinition['mode']
+  capabilityBindings: XRSessionCapabilityBindingDefinition[]
+  runtimeBindings: XRSessionRuntimeBindingDefinition[]
   start: XRSessionDefinition['start']
   stop: XRSessionDefinition['stop']
   status: XRSessionStatus
@@ -24,6 +47,23 @@ interface InternalXRSessionEntry {
   lastStoppedAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  boundCapabilities: XRSessionCapabilityBindingSnapshot[]
+  boundRuntimeBindings: XRSessionRuntimeBindingSnapshot[]
+}
+
+interface InternalActiveCapabilityClaim {
+  sessionId: string
+}
+
+interface ResolvedXRCapabilityBinding {
+  capability: InternalXRCapabilityEntry
+  snapshot: XRSessionCapabilityBindingSnapshot
+}
+
+interface ResolvedXRRuntimeBinding {
+  capability: InternalXRCapabilityEntry
+  capabilityBinding: XRSessionCapabilityBindingSnapshot
+  snapshot: XRSessionRuntimeBindingSnapshot
 }
 
 interface XRManagerOptions {
@@ -31,13 +71,11 @@ interface XRManagerOptions {
   xrApiAvailable?: boolean
 }
 
-/**
- * 维护 WebXR 的最小稳定入口骨架。
- * 当前先统一承接 session 注册、启动/停止状态与 diagnostics，对真实 WebXR session 绑定保持开放。
- */
 export class XRManager implements LifecycleParticipant {
+  private readonly capabilities = new Map<string, InternalXRCapabilityEntry>()
   private readonly sessions = new Map<string, InternalXRSessionEntry>()
   private readonly startingSessionIds = new Set<string>()
+  private readonly activeCapabilityClaims = new Map<string, InternalActiveCapabilityClaim[]>()
   private readonly featureEnabled: boolean
   private readonly xrApiAvailable: boolean
 
@@ -53,6 +91,9 @@ export class XRManager implements LifecycleParticipant {
   public get state(): Readonly<XRState> {
     const activeBackend = this.capabilityManager.state.backend
     const support = createXRSupportState(activeBackend, this.featureEnabled, this.xrApiAvailable)
+    const capabilities = [...this.capabilities.values()].map((capability) =>
+      this.toCapabilitySnapshot(capability)
+    )
     const sessions = [...this.sessions.values()].map((session) => this.toSessionSnapshot(session))
     const activeSession = sessions.find((session) => session.status === 'active') ?? null
 
@@ -61,11 +102,57 @@ export class XRManager implements LifecycleParticipant {
       support,
       xrApiAvailable: this.xrApiAvailable,
       xrSupported: support.mode === 'native',
+      registeredCapabilityCount: capabilities.length,
       registeredSessionCount: sessions.length,
       activeSessionId: activeSession?.id ?? null,
       activeSessionMode: activeSession?.mode ?? null,
+      activeBindingCount: [...this.activeCapabilityClaims.values()].reduce(
+        (count, claims) => count + claims.length,
+        0
+      ),
+      activeRuntimeBindingCount: sessions.reduce(
+        (count, session) => count + session.boundRuntimeBindingCount,
+        0
+      ),
+      capabilities,
       sessions,
     }
+  }
+
+  public registerCapability(definition: XRCapabilityDefinition): boolean {
+    const id = definition.id.trim()
+
+    if (id.length === 0 || this.capabilities.has(id)) {
+      return false
+    }
+
+    const entry: InternalXRCapabilityEntry = {
+      id,
+      label: definition.label?.trim() || null,
+      kind: definition.kind,
+      acquire: definition.acquire,
+      release: definition.release,
+      coordinate: definition.coordinate,
+      decoordinate: definition.decoordinate,
+      lastAcquiredAt: null,
+      lastReleasedAt: null,
+      lastErrorMessage: null,
+    }
+
+    this.capabilities.set(id, entry)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'XRManager',
+      event: 'xrCapabilityRegistered',
+      message: `XR capability "${id}" registered successfully.`,
+      phase: 'runtime',
+      context: {
+        capabilityId: id,
+        capabilityKind: entry.kind,
+      },
+    })
+
+    return true
   }
 
   public registerSession(definition: XRSessionDefinition): boolean {
@@ -79,6 +166,8 @@ export class XRManager implements LifecycleParticipant {
       id,
       label: definition.label?.trim() || null,
       mode: definition.mode,
+      capabilityBindings: definition.capabilityBindings ?? [],
+      runtimeBindings: definition.runtimeBindings ?? [],
       start: definition.start,
       stop: definition.stop,
       status: 'idle',
@@ -87,6 +176,8 @@ export class XRManager implements LifecycleParticipant {
       lastStoppedAt: null,
       lastDurationMs: null,
       lastErrorMessage: null,
+      boundCapabilities: [],
+      boundRuntimeBindings: [],
     }
 
     this.sessions.set(id, entry)
@@ -99,6 +190,31 @@ export class XRManager implements LifecycleParticipant {
       context: {
         sessionId: id,
         mode: entry.mode,
+        boundCapabilityCount: entry.capabilityBindings.length,
+        runtimeBindingCount: entry.runtimeBindings.length,
+      },
+    })
+
+    return true
+  }
+
+  public unregisterCapability(capabilityId: string): boolean {
+    const entry = this.capabilities.get(capabilityId)
+
+    if (!entry || this.hasActiveCapabilityClaims(capabilityId)) {
+      return false
+    }
+
+    this.capabilities.delete(capabilityId)
+    this.diagnosticsManager.recordEvent({
+      level: 'info',
+      module: 'XRManager',
+      event: 'xrCapabilityUnregistered',
+      message: `XR capability "${capabilityId}" unregistered successfully.`,
+      phase: 'runtime',
+      context: {
+        capabilityId,
+        capabilityKind: entry.kind,
       },
     })
 
@@ -122,6 +238,8 @@ export class XRManager implements LifecycleParticipant {
       context: {
         sessionId,
         mode: entry.mode,
+        boundCapabilityCount: entry.capabilityBindings.length,
+        runtimeBindingCount: entry.runtimeBindings.length,
       },
     })
 
@@ -224,11 +342,22 @@ export class XRManager implements LifecycleParticipant {
 
     const startCount = entry.startCount + 1
     const startedAt = Date.now()
+    const resolvedBindings = this.resolveSessionBindings(entry, activeBackend, startCount)
+    const resolvedRuntimeBindings = this.resolveSessionRuntimeBindings(
+      entry,
+      activeBackend,
+      startCount,
+      resolvedBindings
+    )
+    const acquiredBindings: ResolvedXRCapabilityBinding[] = []
+    const coordinatedRuntimeBindings: ResolvedXRRuntimeBinding[] = []
     this.startingSessionIds.add(sessionId)
     entry.status = 'starting'
     entry.lastStartedAt = startedAt
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
+    entry.boundCapabilities = []
+    entry.boundRuntimeBindings = []
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -241,20 +370,44 @@ export class XRManager implements LifecycleParticipant {
         mode: entry.mode,
         startCount,
         activeBackend,
+        boundCapabilityCount: resolvedBindings.length,
+        runtimeBindingCount: resolvedRuntimeBindings.length,
       },
     })
 
     try {
+      await this.acquireResolvedBindings(
+        sessionId,
+        entry.mode,
+        activeBackend,
+        startCount,
+        resolvedBindings
+      )
+      acquiredBindings.push(...resolvedBindings)
+      await this.coordinateResolvedRuntimeBindings(
+        sessionId,
+        entry.mode,
+        activeBackend,
+        startCount,
+        resolvedRuntimeBindings
+      )
+      coordinatedRuntimeBindings.push(...resolvedRuntimeBindings)
+      entry.boundRuntimeBindings = resolvedRuntimeBindings.map((binding) => binding.snapshot)
+
       await entry.start({
         activeBackend,
         mode: entry.mode,
         startCount,
+        capabilityBindings: resolvedBindings.map((binding) => binding.snapshot),
+        runtimeBindings: entry.boundRuntimeBindings,
       })
 
       const completedAt = Date.now()
       entry.status = 'active'
       entry.startCount = startCount
       entry.lastDurationMs = completedAt - startedAt
+      entry.boundCapabilities = resolvedBindings.map((binding) => binding.snapshot)
+      entry.boundRuntimeBindings = resolvedRuntimeBindings.map((binding) => binding.snapshot)
 
       this.diagnosticsManager.recordEvent({
         level: 'info',
@@ -267,15 +420,34 @@ export class XRManager implements LifecycleParticipant {
           mode: entry.mode,
           startCount,
           activeBackend,
+          boundCapabilityCount: entry.boundCapabilities.length,
+          runtimeBindingCount: entry.boundRuntimeBindings.length,
           durationMs: entry.lastDurationMs,
         },
       })
     } catch (error) {
+      await this.decoordinateResolvedRuntimeBindings(
+        sessionId,
+        entry.mode,
+        activeBackend,
+        startCount,
+        coordinatedRuntimeBindings
+      )
+      await this.releaseResolvedBindings(
+        sessionId,
+        entry.mode,
+        activeBackend,
+        startCount,
+        acquiredBindings
+      )
+
       const completedAt = Date.now()
       entry.status = 'failed'
       entry.startCount = startCount
       entry.lastDurationMs = completedAt - startedAt
       entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
+      entry.boundCapabilities = []
+      entry.boundRuntimeBindings = []
 
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: XR_ERROR_CODES.SESSION_START_FAILED,
@@ -289,6 +461,8 @@ export class XRManager implements LifecycleParticipant {
           mode: entry.mode,
           startCount,
           activeBackend,
+          boundCapabilityCount: resolvedBindings.length,
+          runtimeBindingCount: resolvedRuntimeBindings.length,
         },
       })
 
@@ -307,9 +481,20 @@ export class XRManager implements LifecycleParticipant {
       return false
     }
 
-    await entry.stop?.()
+    const activeBackend = this.capabilityManager.state.backend
+    await entry.stop?.({
+      activeBackend,
+      mode: entry.mode,
+      startCount: entry.startCount,
+      capabilityBindings: entry.boundCapabilities,
+      runtimeBindings: entry.boundRuntimeBindings,
+    })
+    await this.decoordinateSessionRuntimeBindings(entry, activeBackend)
+    await this.releaseSessionBoundCapabilities(entry, activeBackend)
     entry.status = 'idle'
     entry.lastStoppedAt = Date.now()
+    entry.boundCapabilities = []
+    entry.boundRuntimeBindings = []
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -320,6 +505,8 @@ export class XRManager implements LifecycleParticipant {
       context: {
         sessionId,
         mode: entry.mode,
+        boundCapabilityCount: 0,
+        runtimeBindingCount: 0,
       },
     })
 
@@ -329,13 +516,41 @@ export class XRManager implements LifecycleParticipant {
   public async dispose(): Promise<void> {
     for (const [sessionId, entry] of this.sessions.entries()) {
       if (entry.status === 'active') {
-        await entry.stop?.()
+        const activeBackend = this.capabilityManager.state.backend
+        await entry.stop?.({
+          activeBackend,
+          mode: entry.mode,
+          startCount: entry.startCount,
+          capabilityBindings: entry.boundCapabilities,
+          runtimeBindings: entry.boundRuntimeBindings,
+        })
+        await this.decoordinateSessionRuntimeBindings(entry, activeBackend)
+        await this.releaseSessionBoundCapabilities(entry, activeBackend)
       }
 
       this.sessions.delete(sessionId)
     }
 
     this.startingSessionIds.clear()
+    this.activeCapabilityClaims.clear()
+    this.capabilities.clear()
+  }
+
+  private toCapabilitySnapshot(
+    capability: InternalXRCapabilityEntry
+  ): XRCapabilitySnapshot {
+    const claims = this.activeCapabilityClaims.get(capability.id) ?? []
+
+    return {
+      id: capability.id,
+      label: capability.label,
+      kind: capability.kind,
+      activeBindingCount: claims.length,
+      ownerSessionIds: claims.map((claim) => claim.sessionId),
+      lastAcquiredAt: capability.lastAcquiredAt,
+      lastReleasedAt: capability.lastReleasedAt,
+      lastErrorMessage: capability.lastErrorMessage,
+    }
   }
 
   private toSessionSnapshot(session: InternalXRSessionEntry): XRSessionSnapshot {
@@ -349,7 +564,225 @@ export class XRManager implements LifecycleParticipant {
       lastStoppedAt: session.lastStoppedAt,
       lastDurationMs: session.lastDurationMs,
       lastErrorMessage: session.lastErrorMessage,
+      boundCapabilityCount: session.boundCapabilities.length,
+      boundCapabilities:
+        session.boundCapabilities.length > 0
+          ? session.boundCapabilities
+          : session.capabilityBindings.map((binding) => this.toCapabilityBindingSnapshot(binding)),
+      boundRuntimeBindingCount: session.boundRuntimeBindings.length,
+      boundRuntimeBindings:
+        session.boundRuntimeBindings.length > 0
+          ? session.boundRuntimeBindings
+          : session.runtimeBindings.map((binding) =>
+              this.toRuntimeBindingSnapshot(session, binding)
+            ),
     }
+  }
+
+  private toCapabilityBindingSnapshot(
+    binding: XRSessionCapabilityBindingDefinition
+  ): XRSessionCapabilityBindingSnapshot {
+    const capabilityId = binding.capabilityId.trim()
+    const capability = this.capabilities.get(capabilityId)
+
+    return {
+      capabilityId,
+      capabilityLabel: capability?.label ?? null,
+      capabilityKind: capability?.kind ?? null,
+      alias: binding.alias?.trim() || null,
+      required: binding.required !== false,
+    }
+  }
+
+  private toRuntimeBindingSnapshot(
+    session: InternalXRSessionEntry,
+    binding: XRSessionRuntimeBindingDefinition
+  ): XRSessionRuntimeBindingSnapshot {
+    const capabilityBinding = this.resolveRuntimeBindingCapabilitySnapshot(session, binding)
+
+    return {
+      id: binding.id.trim(),
+      kind: binding.kind,
+      capabilityId: capabilityBinding?.capabilityId ?? binding.capabilityId?.trim() ?? '',
+      capabilityLabel: capabilityBinding?.capabilityLabel ?? null,
+      capabilityKind: capabilityBinding?.capabilityKind ?? null,
+      capabilityAlias: capabilityBinding?.alias ?? null,
+      alias: binding.alias?.trim() || null,
+      required: binding.required !== false,
+      referenceSpaceType: binding.referenceSpaceType ?? null,
+      handedness: binding.handedness ?? null,
+      targetRayMode: binding.targetRayMode ?? null,
+      profile: binding.profile?.trim() || null,
+      entityTypes: binding.entityTypes ? [...binding.entityTypes] : [],
+      referenceSpaceBindingId: binding.referenceSpaceBindingId?.trim() || null,
+    }
+  }
+
+  private resolveSessionBindings(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number
+  ): ResolvedXRCapabilityBinding[] {
+    return session.capabilityBindings.map((binding) => {
+      const capabilityId = binding.capabilityId.trim()
+
+      if (capabilityId.length === 0) {
+        this.throwStructuredError({
+          code: XR_ERROR_CODES.SESSION_BINDING_FAILED,
+          level: 'error',
+          message: `XR session "${session.id}" contains an empty capability binding.`,
+          module: 'XRManager',
+          phase: 'runtime',
+          action: 'startSession',
+          context: {
+            sessionId: session.id,
+            mode: session.mode,
+            startCount,
+            activeBackend,
+          },
+        })
+      }
+
+      const capability = this.capabilities.get(capabilityId)
+
+      if (!capability) {
+        this.throwStructuredError({
+          code: XR_ERROR_CODES.CAPABILITY_NOT_FOUND,
+          level: 'error',
+          message: `XR session "${session.id}" references an unknown capability "${capabilityId}".`,
+          module: 'XRManager',
+          phase: 'runtime',
+          action: 'startSession',
+          context: {
+            sessionId: session.id,
+            mode: session.mode,
+            startCount,
+            activeBackend,
+            capabilityId,
+          },
+        })
+      }
+
+      return {
+        capability,
+        snapshot: this.toCapabilityBindingSnapshot(binding),
+      }
+    })
+  }
+
+  private resolveSessionRuntimeBindings(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    capabilityBindings: ResolvedXRCapabilityBinding[]
+  ): ResolvedXRRuntimeBinding[] {
+    const bindingsById = new Map<string, ResolvedXRRuntimeBinding>()
+    const resolvedBindings = session.runtimeBindings.map((binding) => {
+      const bindingId = binding.id.trim()
+
+      if (bindingId.length === 0) {
+        this.throwStructuredError({
+          code: XR_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `XR session "${session.id}" contains an empty runtime binding id.`,
+          module: 'XRManager',
+          phase: 'runtime',
+          action: 'startSession',
+          context: {
+            sessionId: session.id,
+            mode: session.mode,
+            startCount,
+            activeBackend,
+          },
+        })
+      }
+
+      if (bindingsById.has(bindingId)) {
+        this.throwStructuredError({
+          code: XR_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `XR session "${session.id}" contains a duplicated runtime binding id "${bindingId}".`,
+          module: 'XRManager',
+          phase: 'runtime',
+          action: 'startSession',
+          context: {
+            sessionId: session.id,
+            mode: session.mode,
+            startCount,
+            activeBackend,
+            bindingId,
+          },
+        })
+      }
+
+      const capabilityBinding = this.resolveRuntimeBindingCapabilityBinding(
+        session,
+        binding,
+        capabilityBindings,
+        activeBackend,
+        startCount
+      )
+
+      if (capabilityBinding.capability.kind !== binding.kind) {
+        this.throwStructuredError({
+          code: XR_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `XR runtime binding "${bindingId}" expects capability kind "${binding.kind}", but "${capabilityBinding.capability.id}" is "${capabilityBinding.capability.kind}".`,
+          module: 'XRManager',
+          phase: 'runtime',
+          action: 'startSession',
+          context: {
+            sessionId: session.id,
+            mode: session.mode,
+            startCount,
+            activeBackend,
+            bindingId,
+            capabilityId: capabilityBinding.capability.id,
+            expectedKind: binding.kind,
+            actualKind: capabilityBinding.capability.kind,
+          },
+        })
+      }
+
+      const resolvedBinding = {
+        capability: capabilityBinding.capability,
+        capabilityBinding: capabilityBinding.snapshot,
+        snapshot: this.toResolvedRuntimeBindingSnapshot(binding, capabilityBinding.snapshot),
+      }
+
+      bindingsById.set(bindingId, resolvedBinding)
+      return resolvedBinding
+    })
+
+    for (const binding of resolvedBindings) {
+      const referenceSpaceBindingId = binding.snapshot.referenceSpaceBindingId
+
+      if (!referenceSpaceBindingId) {
+        continue
+      }
+
+      const referencedBinding = bindingsById.get(referenceSpaceBindingId)
+      if (!referencedBinding || referencedBinding.snapshot.kind !== 'reference-space') {
+        this.throwStructuredError({
+          code: XR_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `XR runtime binding "${binding.snapshot.id}" references an unknown reference-space binding "${referenceSpaceBindingId}".`,
+          module: 'XRManager',
+          phase: 'runtime',
+          action: 'startSession',
+          context: {
+            sessionId: session.id,
+            mode: session.mode,
+            startCount,
+            activeBackend,
+            bindingId: binding.snapshot.id,
+            referenceSpaceBindingId,
+          },
+        })
+      }
+    }
+
+    return resolvedBindings
   }
 
   private findActiveSessionEntry(): InternalXRSessionEntry | null {
@@ -360,6 +793,422 @@ export class XRManager implements LifecycleParticipant {
     }
 
     return null
+  }
+
+  private hasActiveCapabilityClaims(capabilityId: string): boolean {
+    return (this.activeCapabilityClaims.get(capabilityId) ?? []).length > 0
+  }
+
+  private async acquireResolvedBindings(
+    sessionId: string,
+    sessionMode: XRSessionDefinition['mode'],
+    activeBackend: RenderBackendState,
+    startCount: number,
+    bindings: ResolvedXRCapabilityBinding[]
+  ): Promise<void> {
+    const acquiredBindings: ResolvedXRCapabilityBinding[] = []
+
+    try {
+      for (const binding of bindings) {
+        this.addActiveCapabilityClaim(binding.snapshot.capabilityId, { sessionId })
+        await binding.capability.acquire?.(
+          this.toCapabilityLifecycleContext(
+            sessionId,
+            sessionMode,
+            activeBackend,
+            startCount,
+            binding.snapshot
+          )
+        )
+        binding.capability.lastAcquiredAt = Date.now()
+        binding.capability.lastErrorMessage = null
+        acquiredBindings.push(binding)
+      }
+    } catch (error) {
+      const failedBinding = bindings[acquiredBindings.length]
+
+      if (failedBinding) {
+        this.removeActiveCapabilityClaim(failedBinding.snapshot.capabilityId, sessionId)
+        failedBinding.capability.lastErrorMessage =
+          error instanceof Error ? error.message : String(error)
+      }
+
+      await this.releaseResolvedBindings(
+        sessionId,
+        sessionMode,
+        activeBackend,
+        startCount,
+        acquiredBindings
+      )
+
+      if (error instanceof CerebroError) {
+        throw error
+      }
+
+      this.throwStructuredError({
+        code: XR_ERROR_CODES.SESSION_BINDING_FAILED,
+        level: 'error',
+        message: `XR session "${sessionId}" failed while acquiring a bound capability.`,
+        module: 'XRManager',
+        phase: 'runtime',
+        action: 'startSession',
+        cause: error,
+        context: {
+          sessionId,
+          mode: sessionMode,
+          startCount,
+          activeBackend,
+          capabilityId: failedBinding?.snapshot.capabilityId ?? null,
+        },
+      })
+    }
+  }
+
+  private async coordinateResolvedRuntimeBindings(
+    sessionId: string,
+    sessionMode: XRSessionDefinition['mode'],
+    activeBackend: RenderBackendState,
+    startCount: number,
+    bindings: ResolvedXRRuntimeBinding[]
+  ): Promise<void> {
+    const coordinatedBindings: ResolvedXRRuntimeBinding[] = []
+
+    try {
+      for (const binding of bindings) {
+        await binding.capability.coordinate?.(
+          this.toRuntimeBindingLifecycleContext(
+            sessionId,
+            sessionMode,
+            activeBackend,
+            startCount,
+            binding.capabilityBinding,
+            binding.snapshot
+          )
+        )
+        coordinatedBindings.push(binding)
+      }
+    } catch (error) {
+      await this.decoordinateResolvedRuntimeBindings(
+        sessionId,
+        sessionMode,
+        activeBackend,
+        startCount,
+        coordinatedBindings
+      )
+
+      if (error instanceof CerebroError) {
+        throw error
+      }
+
+      const failedBinding = bindings[coordinatedBindings.length]
+      this.throwStructuredError({
+        code: XR_ERROR_CODES.RUNTIME_COORDINATION_FAILED,
+        level: 'error',
+        message: `XR session "${sessionId}" failed while coordinating runtime binding "${failedBinding?.snapshot.id ?? 'unknown'}".`,
+        module: 'XRManager',
+        phase: 'runtime',
+        action: 'startSession',
+        cause: error,
+        context: {
+          sessionId,
+          mode: sessionMode,
+          startCount,
+          activeBackend,
+          bindingId: failedBinding?.snapshot.id ?? null,
+          capabilityId: failedBinding?.snapshot.capabilityId ?? null,
+          bindingKind: failedBinding?.snapshot.kind ?? null,
+        },
+      })
+    }
+  }
+
+  private async decoordinateResolvedRuntimeBindings(
+    sessionId: string,
+    sessionMode: XRSessionDefinition['mode'],
+    activeBackend: RenderBackendState,
+    startCount: number,
+    bindings: ResolvedXRRuntimeBinding[]
+  ): Promise<void> {
+    for (const binding of [...bindings].reverse()) {
+      await binding.capability.decoordinate?.(
+        this.toRuntimeBindingLifecycleContext(
+          sessionId,
+          sessionMode,
+          activeBackend,
+          startCount,
+          binding.capabilityBinding,
+          binding.snapshot
+        )
+      )
+    }
+  }
+
+  private async releaseResolvedBindings(
+    sessionId: string,
+    sessionMode: XRSessionDefinition['mode'],
+    activeBackend: RenderBackendState,
+    startCount: number,
+    bindings: ResolvedXRCapabilityBinding[]
+  ): Promise<void> {
+    for (const binding of [...bindings].reverse()) {
+      this.removeActiveCapabilityClaim(binding.snapshot.capabilityId, sessionId)
+      await binding.capability.release?.(
+        this.toCapabilityLifecycleContext(
+          sessionId,
+          sessionMode,
+          activeBackend,
+          startCount,
+          binding.snapshot
+        )
+      )
+      binding.capability.lastReleasedAt = Date.now()
+    }
+  }
+
+  private async releaseSessionBoundCapabilities(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState
+  ): Promise<void> {
+    const bindings = session.boundCapabilities
+      .map((binding) => {
+        const capability = this.capabilities.get(binding.capabilityId)
+
+        if (!capability) {
+          return null
+        }
+
+        return {
+          capability,
+          snapshot: binding,
+        }
+      })
+      .filter(
+        (
+          binding
+        ): binding is {
+          capability: InternalXRCapabilityEntry
+          snapshot: XRSessionCapabilityBindingSnapshot
+        } => binding !== null
+      )
+
+    await this.releaseResolvedBindings(
+      session.id,
+      session.mode,
+      activeBackend,
+      session.startCount,
+      bindings
+    )
+  }
+
+  private async decoordinateSessionRuntimeBindings(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState
+  ): Promise<void> {
+    const bindings = session.boundRuntimeBindings
+      .map((binding) => {
+        const capability = this.capabilities.get(binding.capabilityId)
+
+        if (!capability) {
+          return null
+        }
+
+        const capabilityBinding =
+          session.boundCapabilities.find(
+            (candidate) => candidate.capabilityId === binding.capabilityId
+          ) ?? null
+
+        if (!capabilityBinding) {
+          return null
+        }
+
+        return {
+          capability,
+          capabilityBinding,
+          snapshot: binding,
+        }
+      })
+      .filter(
+        (
+          binding
+        ): binding is {
+          capability: InternalXRCapabilityEntry
+          capabilityBinding: XRSessionCapabilityBindingSnapshot
+          snapshot: XRSessionRuntimeBindingSnapshot
+        } => binding !== null
+      )
+
+    await this.decoordinateResolvedRuntimeBindings(
+      session.id,
+      session.mode,
+      activeBackend,
+      session.startCount,
+      bindings
+    )
+  }
+
+  private addActiveCapabilityClaim(
+    capabilityId: string,
+    claim: InternalActiveCapabilityClaim
+  ): void {
+    const claims = this.activeCapabilityClaims.get(capabilityId) ?? []
+    claims.push(claim)
+    this.activeCapabilityClaims.set(capabilityId, claims)
+  }
+
+  private removeActiveCapabilityClaim(capabilityId: string, sessionId: string): void {
+    const claims = this.activeCapabilityClaims.get(capabilityId) ?? []
+    const nextClaims = claims.filter((claim) => claim.sessionId !== sessionId)
+
+    if (nextClaims.length === 0) {
+      this.activeCapabilityClaims.delete(capabilityId)
+      return
+    }
+
+    this.activeCapabilityClaims.set(capabilityId, nextClaims)
+  }
+
+  private resolveRuntimeBindingCapabilitySnapshot(
+    session: InternalXRSessionEntry,
+    binding: XRSessionRuntimeBindingDefinition
+  ): XRSessionCapabilityBindingSnapshot | null {
+    const capabilityAlias = binding.capabilityAlias?.trim()
+    if (capabilityAlias) {
+      const aliasBinding = session.capabilityBindings.find(
+        (candidate) => candidate.alias?.trim() === capabilityAlias
+      )
+
+      if (aliasBinding) {
+        return this.toCapabilityBindingSnapshot(aliasBinding)
+      }
+    }
+
+    const capabilityId = binding.capabilityId?.trim()
+    if (!capabilityId) {
+      return null
+    }
+
+    const directBinding = session.capabilityBindings.find(
+      (candidate) => candidate.capabilityId.trim() === capabilityId
+    )
+
+    return directBinding ? this.toCapabilityBindingSnapshot(directBinding) : null
+  }
+
+  private resolveRuntimeBindingCapabilityBinding(
+    session: InternalXRSessionEntry,
+    binding: XRSessionRuntimeBindingDefinition,
+    capabilityBindings: ResolvedXRCapabilityBinding[],
+    activeBackend: RenderBackendState,
+    startCount: number
+  ): ResolvedXRCapabilityBinding {
+    const capabilityAlias = binding.capabilityAlias?.trim()
+
+    if (capabilityAlias) {
+      const aliasBinding = capabilityBindings.find(
+        (candidate) => candidate.snapshot.alias === capabilityAlias
+      )
+
+      if (aliasBinding) {
+        return aliasBinding
+      }
+    }
+
+    const capabilityId = binding.capabilityId?.trim()
+    if (capabilityId) {
+      const directBinding = capabilityBindings.find(
+        (candidate) => candidate.snapshot.capabilityId === capabilityId
+      )
+
+      if (directBinding) {
+        return directBinding
+      }
+    }
+
+    this.throwStructuredError({
+      code: XR_ERROR_CODES.RUNTIME_BINDING_FAILED,
+      level: 'error',
+      message: `XR runtime binding "${binding.id.trim()}" in session "${session.id}" does not reference a bound capability.`,
+      module: 'XRManager',
+      phase: 'runtime',
+      action: 'startSession',
+      context: {
+        sessionId: session.id,
+        mode: session.mode,
+        startCount,
+        activeBackend,
+        bindingId: binding.id.trim(),
+        capabilityId: capabilityId ?? null,
+        capabilityAlias: capabilityAlias ?? null,
+      },
+    })
+  }
+
+  private toResolvedRuntimeBindingSnapshot(
+    binding: XRSessionRuntimeBindingDefinition,
+    capabilityBinding: XRSessionCapabilityBindingSnapshot
+  ): XRSessionRuntimeBindingSnapshot {
+    return {
+      id: binding.id.trim(),
+      kind: binding.kind,
+      capabilityId: capabilityBinding.capabilityId,
+      capabilityLabel: capabilityBinding.capabilityLabel,
+      capabilityKind: capabilityBinding.capabilityKind,
+      capabilityAlias: capabilityBinding.alias,
+      alias: binding.alias?.trim() || null,
+      required: binding.required !== false,
+      referenceSpaceType: binding.referenceSpaceType ?? null,
+      handedness: binding.handedness ?? null,
+      targetRayMode: binding.targetRayMode ?? null,
+      profile: binding.profile?.trim() || null,
+      entityTypes: binding.entityTypes ? [...binding.entityTypes] : [],
+      referenceSpaceBindingId: binding.referenceSpaceBindingId?.trim() || null,
+    }
+  }
+
+  private toCapabilityLifecycleContext(
+    sessionId: string,
+    sessionMode: XRSessionDefinition['mode'],
+    activeBackend: RenderBackendState,
+    startCount: number,
+    binding: XRSessionCapabilityBindingSnapshot
+  ): XRCapabilityLifecycleContext {
+    return {
+      activeBackend,
+      sessionId,
+      sessionMode,
+      startCount,
+      capabilityId: binding.capabilityId,
+      alias: binding.alias,
+      required: binding.required,
+    }
+  }
+
+  private toRuntimeBindingLifecycleContext(
+    sessionId: string,
+    sessionMode: XRSessionDefinition['mode'],
+    activeBackend: RenderBackendState,
+    startCount: number,
+    capabilityBinding: XRSessionCapabilityBindingSnapshot,
+    binding: XRSessionRuntimeBindingSnapshot
+  ): XRCapabilityRuntimeBindingContext {
+    return {
+      activeBackend,
+      sessionId,
+      sessionMode,
+      startCount,
+      capabilityId: capabilityBinding.capabilityId,
+      capabilityAlias: capabilityBinding.alias,
+      bindingId: binding.id,
+      bindingKind: binding.kind,
+      bindingAlias: binding.alias,
+      required: binding.required,
+      referenceSpaceType: binding.referenceSpaceType,
+      handedness: binding.handedness,
+      targetRayMode: binding.targetRayMode,
+      profile: binding.profile,
+      entityTypes: [...binding.entityTypes],
+      referenceSpaceBindingId: binding.referenceSpaceBindingId,
+    }
   }
 
   private recordDegradation(

@@ -301,6 +301,9 @@ function cloneFeatureConfigSummary(summary: FeatureConfigSummary): FeatureConfig
     xr: {
       ...summary.xr,
     },
+    physics: {
+      ...summary.physics,
+    },
   }
 }
 
