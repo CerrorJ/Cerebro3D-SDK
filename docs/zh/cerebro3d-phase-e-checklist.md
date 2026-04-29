@@ -526,3 +526,162 @@
   - 有能力入口
   - 有可解释结果
   - 有可扩展的 scenario registry / example 结构
+
+## 22. 2026-04-28 Phase E Recommended Suite Update
+
+- `apps/playground` 的阶段 `E` scenario registry 继续新增一个更正式的回归入口：
+  - `Run Recommended Suite`
+  - 按顺序串联：
+    - `Unsupported Sweep`
+    - `Selection Lifecycle Sweep`
+    - `Repeatability Sweep`
+- 这条 suite 的价值是：
+  - 不再只提供“单条 scenario”按钮
+  - 而是提供一个默认可执行的阶段 `E` 标准回归路径
+  - 适合作为后续 example / demo / dogfood 验证的统一入口
+- 当前消费层结构进一步收口为：
+  - scenario registry
+  - single-scenario execution
+  - recommended-suite execution
+  - UI-based result interpretation
+
+## 23. 2026-04-28 Phase E Scenario Dispatch Update
+
+- `phase-e-scenarios.ts` 继续从“有 registry”推进到“registry 可直接调度执行”：
+  - 新增按 `scenario id` 获取 running state 的入口
+  - 新增按 `scenario id` 直接执行 scenario 的统一入口
+- `App.vue` 因此不再维护 scenario 分支逻辑：
+  - 页面只负责读取 registry
+  - 读取 running state
+  - 调用统一 runner
+- 这次收口的意义是：
+  - playground 已经不只是“页面里能点”
+  - 而是开始具备可被后续 example / demo module / 自动化回归复用的执行层接口
+
+## 24. 2026-04-28 Phase E Scenario History Update
+
+- `apps/playground` 的阶段 `E` scenario 面板继续补了一层消费侧观察能力：
+  - 保留最近几次 scenario / suite 的 summary history
+  - 每条历史记录同时展示：
+    - scenario title
+    - summary detail
+    - `passed / blocked / failed / total` counts
+    - timestamp
+- 这层能力的意义是：
+  - 不再只看“当前一次运行结果”
+  - 开始能在 playground 中直接对照最近几次回归信号
+  - 更适合作为后续 demo / dogfood / 手工回归的日常观察面板
+
+## 25. 2026-04-28 Phase E Scenario Report Snapshot Update
+
+- `phase-e-scenarios.ts` 继续补齐了更正式的消费层输出结构：
+  - `PhaseEScenarioRunRecord`
+  - `PhaseEScenarioReportSnapshot`
+  - 基于当前结果与最近历史生成结构化 report snapshot 的 helper
+- `apps/playground` 当前也会直接展示这份 report snapshot 预览：
+  - 便于人工查看
+  - 也为后续 example / demo module / 自动化回归复用打底
+- 这意味着阶段 `E` dogfood 的消费层已经不只是在“展示当前状态”，而是开始生成可复用的结构化运行报告
+
+## 26. 2026-04-28 Phase E Scenario Report Export Update
+
+- `apps/playground` 的 scenario report 继续从“可预览”推进到“可带出”：
+  - 支持复制 report JSON
+  - 支持复制文本摘要
+  - 支持下载 report JSON 文件
+- 这层能力的价值是：
+  - 手工 dogfood 结果可以直接沉淀到外部记录
+  - 后续 example / demo / 自动化消费可以直接复用这套导出结果
+  - playground 开始具备更完整的“运行 -> 观察 -> 导出”闭环
+
+## 27. 2026-04-29 Phase E Report Export Module Update
+
+- `apps/playground` 的 report export 继续从“页面内联导出”推进到“独立导出模块”：
+  - 新增 `apps/playground/src/phase-e-report.ts`
+  - 统一封装：
+    - JSON export
+    - text summary export
+    - markdown export
+    - file naming
+- `App.vue` 现在只负责：
+  - 调用统一 serializer
+  - 调用统一 copy / download 入口
+  - 展示 report preview
+- 本轮新增的 markdown 价值是：
+  - 更适合直接沉淀到文档、issue、handoff 或外部记录
+  - 让 Phase E dogfood 产物更接近正式 example/demo 输出
+
+## 28. 2026-04-29 Phase E Dogfood Report Context Update
+
+- `phase-e-report.ts` 继续从“scenario report export”推进到“完整 dogfood report export”：
+  - 导出内容现在同时包含：
+    - scenario report snapshot
+    - backend / features / selection / runtime labels
+    - recent diagnostics summary
+- `App.vue` 当前也已经同步把消费层口径切到 `Dogfood Report`：
+  - report preview 直接预览完整 dogfood snapshot
+  - copy / download 入口统一走 dogfood serializer
+  - 下载入口已覆盖 `JSON / text / markdown`
+- 这层升级的意义是：
+  - 导出的不再只是“某次 scenario 运行结果”
+  - 而是更接近真正可沉淀的阶段 `E` dogfood 报告
+  - 后续无论接 example、demo module 还是外部记录，都更容易复用
+
+## 29. 2026-04-29 Phase E Suite Export Shortcut Update
+
+- `apps/playground` 当前继续把阶段 `E` dogfood 从“可单独运行 suite + 手动导出 report”推进到“可一键回归并带出报告”：
+  - 新增 `Run Suite + Copy Markdown`
+  - 新增 `Run Suite + Download Markdown`
+- 这层收口的意义是：
+  - 推荐回归路径与 dogfood report 导出已经可以串成一次操作
+  - 更接近后续 example / demo / handoff 的标准消费入口
+
+## 30. 2026-04-29 Phase E Dogfood Session Module Update
+
+- `apps/playground` 当前继续把阶段 `E` dogfood 从“页面内承接运行状态”推进到“独立 session 执行层”：
+  - 新增 `apps/playground/src/phase-e-dogfood-session.ts`
+  - 统一封装：
+    - runtime context 组装
+    - scenario history 截断策略
+    - current report snapshot 构造
+    - scenario/suite 运行后产出 dogfood report session
+- `App.vue` 因此继续收口为：
+  - 负责触发执行
+  - 负责承接 UI 状态
+  - 负责 copy / download 等界面动作
+- 这层升级的意义是：
+  - Phase E dogfood 已开始具备更正式的 example / demo execution surface
+  - 后续若接自动化回归或外部 demo module，不必再从页面组件里回收执行逻辑
+
+## 31. 2026-04-29 Phase E Dogfood Action Registry Update
+
+- `apps/playground` 当前继续把阶段 `E` dogfood 从“report 区域硬编码按钮”推进到“注册式 action plan”：
+  - 新增 `apps/playground/src/phase-e-dogfood-actions.ts`
+  - 统一封装：
+    - suite shortcut action
+    - report copy action
+    - report download action
+    - action id -> operation / report format / optional scenario pre-run 的 plan 映射
+- `App.vue` 因此继续收口为：
+  - 通过 action registry 渲染 report action cards
+  - 通过统一 action executor 执行 copy / download / suite shortcut
+- 这层升级的意义是：
+  - report 区域已经开始具备更正式的 example / demo quick-action surface
+  - 后续继续补更多 dogfood/export 快捷流时，不必回到页面里继续堆按钮分支
+
+## 32. 2026-04-29 Phase E Dogfood Workflow Manifest Update
+
+- `apps/playground` 当前继续把阶段 `E` dogfood 从“已有 scenario registry + action registry”推进到“标准 workflow manifest”：
+  - 新增 `apps/playground/src/phase-e-dogfood-workflows.ts`
+  - 统一封装：
+    - 推荐回归流
+    - runtime support probe 流
+    - selection lifecycle 验证流
+    - repeatability 验证流
+    - workflow -> 主入口按钮文案 / 预期信号 / 步骤说明 的映射
+- `App.vue` 因此继续收口为：
+  - 通过 workflow manifest 渲染标准入口
+  - 通过统一 workflow executor 复用既有 scenario/action 执行层
+- 这层升级的意义是：
+  - Phase E dogfood 已开始具备更正式的 example / demo / handoff workflow surface
+  - 后续继续扩展标准消费路径时，不必把流程说明和入口分散回页面逻辑

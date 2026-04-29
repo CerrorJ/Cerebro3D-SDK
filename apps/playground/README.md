@@ -24,12 +24,17 @@ playground 现在内置了一组最小的阶段 E 样例注册：
 - `Physics`
   注册 `backend/world/body`，验证 `world/body runtime coordination` 与 step 链路。
 
-同时 playground 现在还提供两类预设验证流：
+同时 playground 现在还提供四类预设验证流：
+
+- `Run Recommended Suite`
+  按推荐顺序串联 `Unsupported Sweep -> Selection Lifecycle Sweep -> Repeatability Sweep`，适合作为阶段 E 的默认回归入口。
 
 - `Run Unsupported Sweep`
   在当前 backend / API 条件下顺序触发 `Compute / WebGPU PostFX / XR`，快速观察 unsupported、feature-disabled 或成功路径。
 - `Run Selection Lifecycle Sweep`
   基于当前选中对象顺序触发 `TSL activate -> Physics start -> step -> stop -> TSL deactivate`，快速验证对象参与的 runtime lifecycle。
+- `Run Repeatability Sweep`
+  在一次 cleanup 之后再次进入 `TSL / Physics` 路径，验证同一条 runtime path 是否具备稳定重入能力。
 
 这些样例继续遵守以下边界：
 
@@ -52,8 +57,13 @@ pnpm --filter playground run build
 ## 使用建议
 
 - 先加载模型，再点击对象，方便测试 `TSL` 与 `Physics` 的选中对象绑定语义。
+- 如果只是想先跑一轮标准回归，优先点击 `Run Recommended Suite`。
 - 在 `WebGL` backend 下，部分阶段 E 能力会按设计返回 `unsupported` / `degraded`，这是当前 dogfood 要验证的内容之一。
 - 优先用预设验证流做一轮复现，再根据 `Recent Issues / Recent Events` 面板查看结构化诊断轨迹。
+- 如果只是想走一条最短 dogfood 路径，可以直接用 `Run Suite + Copy Markdown` 或 `Run Suite + Download Markdown`，一次完成回归与报告带出。
+- 运行完 scenario 或 suite 后，可以直接复制或下载 `Dogfood Report`，把 runtime context、scenario history 与 diagnostics 摘要一起带出 playground。
+- report 区域当前也已经改成注册式 action 列表，后续如果继续补 example / demo 快捷流，优先在 action registry 上扩展，而不是继续往页面里硬编码按钮。
+- scenario 与 report action 之外，playground 当前也补了 `Workflow Manifest`，把推荐回归流、支持探测流、生命周期验证流与重入验证流沉淀成标准入口。
 - 如果想确认 cleanup 后是否还能稳定重入同一条能力路径，再补跑一轮 `Run Repeatability Sweep`。
 - 如果后续继续推进阶段 E，优先在这个 playground 里先消费一轮，再决定是否继续深化 manager 侧 runtime semantics。
 

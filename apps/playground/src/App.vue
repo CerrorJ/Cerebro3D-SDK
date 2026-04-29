@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import {
   CerebroEngine,
   CerebroError,
@@ -39,15 +39,31 @@ import {
   preparePhaseEDogfoodTSLGraph,
 } from './phase-e-dogfood'
 import {
+  getPhaseEDogfoodActionPlan,
+  PHASE_E_DOGFOOD_ACTION_DEFINITIONS,
+  type PhaseEDogfoodActionId,
+} from './phase-e-dogfood-actions'
+import { buildPhaseEDogfoodWorkflowDisplayDefinitions } from './phase-e-dogfood-workflows'
+import {
   PHASE_E_SCENARIO_DEFINITIONS,
-  runPhaseESelectionSweepScenario,
-  runPhaseERepeatabilitySweepScenario,
-  runPhaseEUnsupportedSweepScenario,
-  type PhaseEScenarioDefinition,
+  type PhaseEScenarioId,
+  type PhaseEScenarioOutcomeCounts,
+  type PhaseEScenarioRunRecord,
   type PhaseEScenarioRunResult,
   type PhaseEScenarioStepResult,
   type PhaseEScenarioSummary,
 } from './phase-e-scenarios'
+import {
+  createPhaseEDogfoodReportFileName,
+  serializePhaseEDogfoodReport,
+  type PhaseEDogfoodReportFormat,
+} from './phase-e-report'
+import {
+  buildCurrentPhaseEDogfoodReport,
+  createPhaseEDogfoodRuntimeContext,
+  getPhaseEDogfoodScenarioRunningState,
+  runPhaseEDogfoodScenarioSession,
+} from './phase-e-dogfood-session'
 
 interface PhaseEDogfoodCard {
   id: string
@@ -63,6 +79,15 @@ interface PhaseEDiagnosticEntry {
   tone: 'info' | 'warn' | 'error'
   title: string
   detail: string
+  timestampLabel: string
+}
+
+interface PhaseEScenarioHistoryEntry {
+  id: string
+  tone: 'passed' | 'blocked' | 'failed'
+  title: string
+  detail: string
+  countsLabel: string
   timestampLabel: string
 }
 
@@ -99,12 +124,26 @@ const phaseEDogfoodCards = ref<PhaseEDogfoodCard[]>([])
 const phaseERecentIssueEntries = ref<PhaseEDiagnosticEntry[]>([])
 const phaseERecentEventEntries = ref<PhaseEDiagnosticEntry[]>([])
 const phaseEScenarioDefinitions = PHASE_E_SCENARIO_DEFINITIONS
+const phaseEDogfoodActionDefinitions = PHASE_E_DOGFOOD_ACTION_DEFINITIONS
+const phaseEDogfoodWorkflowDefinitions =
+  buildPhaseEDogfoodWorkflowDisplayDefinitions(
+    phaseEScenarioDefinitions,
+    phaseEDogfoodActionDefinitions
+  )
 const phaseEScenarioLabel = ref('idle')
 const phaseEScenarioSteps = ref<PhaseEScenarioStepResult[]>([])
+const phaseEScenarioCounts = ref<PhaseEScenarioOutcomeCounts>({
+  passed: 0,
+  blocked: 0,
+  failed: 0,
+  total: 0,
+})
 const phaseEScenarioExpectation = ref(
   'Use a scenario to verify whether the current runtime reaches a supported path, an expected blocked path, or an unexpected failure.'
 )
 const phaseEScenarioSummary = ref<PhaseEScenarioSummary | null>(null)
+const phaseEScenarioCurrentRecord = ref<PhaseEScenarioRunRecord | null>(null)
+const phaseEScenarioHistoryRecords = ref<PhaseEScenarioRunRecord[]>([])
 const useAltBackground = ref(false)
 const backgroundIntensity = ref(1)
 const environmentIntensity = ref(1)
@@ -1575,6 +1614,7 @@ const applyPhaseEScenarioResult = (result: PhaseEScenarioRunResult) => {
   phaseEScenarioLabel.value = result.label
   phaseEScenarioExpectation.value = result.expectation
   phaseEScenarioSteps.value = result.steps
+  phaseEScenarioCounts.value = result.counts
   phaseEScenarioSummary.value = result.summary
   statusMessage.value = result.statusMessage
 }
@@ -1585,43 +1625,170 @@ const preparePhaseEScenarioRun = (
 ) => {
   phaseEScenarioLabel.value = label
   phaseEScenarioSteps.value = []
+  phaseEScenarioCounts.value = {
+    passed: 0,
+    blocked: 0,
+    failed: 0,
+    total: 0,
+  }
   phaseEScenarioExpectation.value = expectation
   phaseEScenarioSummary.value = null
 }
 
-const runPhaseEScenario = async (scenarioId: PhaseEScenarioDefinition['id']) => {
+const phaseEScenarioHistoryEntries = computed<PhaseEScenarioHistoryEntry[]>(() =>
+  phaseEScenarioHistoryRecords.value.map((record) => ({
+    id: `${record.scenarioId}-${record.timestamp}`,
+    tone: record.summary.tone,
+    title: record.scenarioTitle,
+    detail: record.summary.detail,
+    countsLabel: [
+      `${record.counts.passed} passed`,
+      `${record.counts.blocked} blocked`,
+      `${record.counts.failed} failed`,
+      `${record.counts.total} total`,
+    ].join(' / '),
+    timestampLabel: formatDiagnosticTime(record.timestamp),
+  }))
+)
+
+const phaseEDogfoodRuntimeContext = computed(() =>
+  createPhaseEDogfoodRuntimeContext({
+    backend: backendLabel.value,
+    features: featureLabel.value,
+    scene: sceneLabel.value,
+    viewport: viewportLabel.value,
+    selection: selectionLabel.value,
+    runtimes: {
+      tsl: tslRuntimeLabel.value,
+      compute: computeRuntimeLabel.value,
+      webgpuPostfx: webgpuPostfxRuntimeLabel.value,
+      xr: xrRuntimeLabel.value,
+      physics: physicsRuntimeLabel.value,
+    },
+    diagnostics: {
+      recentIssueCount: phaseERecentIssueEntries.value.length,
+      recentEventCount: phaseERecentEventEntries.value.length,
+      latestIssueTitle: phaseERecentIssueEntries.value[0]?.title ?? null,
+      latestEventTitle: phaseERecentEventEntries.value[0]?.title ?? null,
+    },
+  })
+)
+
+const phaseEDogfoodReportSnapshot = computed(() =>
+  buildCurrentPhaseEDogfoodReport(
+    phaseEScenarioCurrentRecord.value,
+    phaseEScenarioHistoryRecords.value,
+    phaseEDogfoodRuntimeContext.value
+  )
+)
+
+const phaseEDogfoodReportPreview = computed(() =>
+  serializePhaseEDogfoodReport(phaseEDogfoodReportSnapshot.value, 'json').content
+)
+
+const copyPhaseEDogfoodReport = async (format: PhaseEDogfoodReportFormat) => {
+  if (!navigator.clipboard) {
+    statusMessage.value = 'Clipboard API is not available in this browser context'
+    return
+  }
+
+  const payload = serializePhaseEDogfoodReport(
+    phaseEDogfoodReportSnapshot.value,
+    format
+  )
+
+  await navigator.clipboard.writeText(payload.content)
+  statusMessage.value =
+    format === 'json'
+      ? 'Copied Phase E dogfood report JSON'
+      : format === 'markdown'
+        ? 'Copied Phase E dogfood report markdown'
+        : 'Copied Phase E dogfood report summary'
+}
+
+const downloadPhaseEDogfoodReport = (format: PhaseEDogfoodReportFormat) => {
+  const payload = serializePhaseEDogfoodReport(
+    phaseEDogfoodReportSnapshot.value,
+    format
+  )
+  const blob = new Blob([payload.content], {
+    type: payload.contentType,
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = createPhaseEDogfoodReportFileName(
+    phaseEDogfoodReportSnapshot.value.generatedAt,
+    format
+  )
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+  statusMessage.value =
+    format === 'json'
+      ? 'Downloaded Phase E dogfood report JSON'
+      : format === 'markdown'
+        ? 'Downloaded Phase E dogfood report markdown'
+        : 'Downloaded Phase E dogfood report summary'
+}
+
+const executePhaseEDogfoodAction = async (actionId: PhaseEDogfoodActionId) => {
+  const plan = getPhaseEDogfoodActionPlan(actionId)
+
+  if (plan.runScenarioId) {
+    if (!engineRef.value) {
+      statusMessage.value = 'Engine is not ready yet'
+      return
+    }
+
+    await runPhaseEScenario(plan.runScenarioId)
+    await nextTick()
+  }
+
+  if (plan.operation === 'copy-report') {
+    await copyPhaseEDogfoodReport(plan.format)
+    return
+  }
+
+  downloadPhaseEDogfoodReport(plan.format)
+}
+
+const executePhaseEDogfoodWorkflow = async (
+  workflow: (typeof phaseEDogfoodWorkflowDefinitions)[number]
+) => {
+  if (workflow.primaryActionId) {
+    await executePhaseEDogfoodAction(workflow.primaryActionId)
+    return
+  }
+
+  if (workflow.primaryScenarioId) {
+    await runPhaseEScenario(workflow.primaryScenarioId)
+  }
+}
+
+const runPhaseEScenario = async (scenarioId: PhaseEScenarioId) => {
   const engine = engineRef.value
 
   if (!engine) {
     return
   }
 
-  if (scenarioId === 'unsupported-sweep') {
-    preparePhaseEScenarioRun(
-      'unsupported sweep running',
-      'Blocked results are expected on WebGL, on missing WebXR APIs, or when feature gates disable a capability. Only unexpected failures require investigation.'
-    )
-  } else if (scenarioId === 'selection-lifecycle-sweep') {
-    preparePhaseEScenarioRun(
-      'selection sweep running',
-      'This flow requires a current selection. TSL and Physics may still report blocked when support or lifecycle preconditions are not satisfied; that is an expected result, not a regression by itself.'
-    )
-  } else {
-    preparePhaseEScenarioRun(
-      'repeatability sweep running',
-      'This flow verifies that Phase E sample coordination can be entered, cleaned up, and entered again. Blocked is acceptable when selection or support preconditions are not satisfied; unexpected failures indicate cleanup asymmetry or re-entry regressions.'
-    )
-  }
+  const runningState = getPhaseEDogfoodScenarioRunningState(scenarioId)
+  preparePhaseEScenarioRun(runningState.label, runningState.expectation)
 
   try {
-    const result =
-      scenarioId === 'unsupported-sweep'
-        ? await runPhaseEUnsupportedSweepScenario(engine)
-        : scenarioId === 'selection-lifecycle-sweep'
-          ? await runPhaseESelectionSweepScenario(engine)
-          : await runPhaseERepeatabilitySweepScenario(engine)
-
-    applyPhaseEScenarioResult(result)
+    const session = await runPhaseEDogfoodScenarioSession(engine, scenarioId, {
+      existingHistory: phaseEScenarioHistoryRecords.value,
+      getRuntimeContext: () => phaseEDogfoodRuntimeContext.value,
+      onAfterRun: () => {
+        syncRuntimeSnapshot(engine)
+      },
+    })
+    applyPhaseEScenarioResult(session.result)
+    phaseEScenarioCurrentRecord.value = session.record
+    phaseEScenarioHistoryRecords.value = session.history
   } finally {
     syncRuntimeSnapshot(engine)
   }
@@ -2512,9 +2679,63 @@ const resolveErrorMessage = (error: unknown): string => {
         <p class="subsection-description">
           用预设流快速复现阶段 E 的两类核心状态：一类是 WebGL / API 不满足时的退化路径，一类是选中对象参与的 runtime lifecycle。
         </p>
+        <div class="subsection-title">Workflow Manifest</div>
+        <p class="subsection-description">
+          这些 workflow 代表当前 Phase E dogfood 已沉淀出的标准消费路径，适合作为后续 example、demo 或 handoff 的统一入口。
+        </p>
+        <div class="phase-e-scenario-actions">
+          <article
+            v-for="workflow in phaseEDogfoodWorkflowDefinitions"
+            :key="workflow.id"
+            class="phase-e-scenario-action-card"
+          >
+            <div class="phase-e-scenario-action-title-row">
+              <div class="phase-e-scenario-action-title">{{ workflow.title }}</div>
+              <span
+                class="phase-e-scenario-action-badge"
+                :data-tone="workflow.recommended ? 'recommended' : 'neutral'"
+              >
+                {{ workflow.badge }}
+              </span>
+            </div>
+            <p class="phase-e-scenario-action-detail">{{ workflow.description }}</p>
+            <p class="phase-e-scenario-step-expectation">{{ workflow.expectation }}</p>
+            <div class="phase-e-workflow-steps">
+              <article
+                v-for="step in workflow.steps"
+                :key="`${workflow.id}-${step.label}`"
+                class="phase-e-workflow-step"
+              >
+                <div class="phase-e-workflow-step-label">{{ step.label }}</div>
+                <p class="phase-e-workflow-step-detail">{{ step.detail }}</p>
+              </article>
+            </div>
+            <button
+              :class="workflow.recommended ? 'action-button' : 'secondary-button'"
+              type="button"
+              @click="executePhaseEDogfoodWorkflow(workflow)"
+            >
+              {{ workflow.primaryButtonLabel }}
+            </button>
+          </article>
+        </div>
         <div class="phase-e-scenario-header">
           <span class="phase-e-scenario-label">{{ phaseEScenarioLabel }}</span>
           <span class="phase-e-scenario-count">{{ phaseEScenarioSteps.length }} steps</span>
+        </div>
+        <div class="phase-e-scenario-counts">
+          <span class="phase-e-scenario-count-chip" data-tone="passed">
+            {{ phaseEScenarioCounts.passed }} passed
+          </span>
+          <span class="phase-e-scenario-count-chip" data-tone="blocked">
+            {{ phaseEScenarioCounts.blocked }} blocked
+          </span>
+          <span class="phase-e-scenario-count-chip" data-tone="failed">
+            {{ phaseEScenarioCounts.failed }} failed
+          </span>
+          <span class="phase-e-scenario-count-chip" data-tone="neutral">
+            {{ phaseEScenarioCounts.total }} total
+          </span>
         </div>
         <article class="phase-e-scenario-summary" data-tone="info">
           <div class="phase-e-scenario-summary-title">Scenario expectation</div>
@@ -2534,7 +2755,15 @@ const resolveErrorMessage = (error: unknown): string => {
             :key="scenario.id"
             class="phase-e-scenario-action-card"
           >
-            <div class="phase-e-scenario-action-title">{{ scenario.title }}</div>
+            <div class="phase-e-scenario-action-title-row">
+              <div class="phase-e-scenario-action-title">{{ scenario.title }}</div>
+              <span
+                v-if="scenario.recommended"
+                class="phase-e-scenario-action-badge"
+              >
+                Recommended
+              </span>
+            </div>
             <p class="phase-e-scenario-action-detail">{{ scenario.description }}</p>
             <button
               class="action-button"
@@ -2560,6 +2789,61 @@ const resolveErrorMessage = (error: unknown): string => {
             <p class="phase-e-scenario-step-expectation">{{ step.expectation }}</p>
           </article>
         </div>
+        <div class="subsection-title">Scenario History</div>
+        <div class="phase-e-scenario-history">
+          <div
+            v-if="phaseEScenarioHistoryEntries.length === 0"
+            class="phase-e-log-empty"
+          >
+            No scenario runs recorded yet.
+          </div>
+          <article
+            v-for="entry in phaseEScenarioHistoryEntries"
+            :key="entry.id"
+            class="phase-e-scenario-history-entry"
+            :data-tone="entry.tone"
+          >
+            <div class="phase-e-scenario-step-header">
+              <span class="phase-e-scenario-step-label">{{ entry.title }}</span>
+              <span class="phase-e-scenario-step-outcome">{{ entry.timestampLabel }}</span>
+            </div>
+            <p class="phase-e-scenario-step-detail">{{ entry.detail }}</p>
+            <p class="phase-e-scenario-step-expectation">{{ entry.countsLabel }}</p>
+          </article>
+        </div>
+        <div class="subsection-title">Dogfood Report</div>
+        <article class="phase-e-scenario-report">
+          <div class="phase-e-scenario-summary-title">Runtime + scenario snapshot</div>
+          <p class="phase-e-scenario-step-expectation">
+            Use the suite shortcut when you want a single “run -> summarize -> export” dogfood path.
+          </p>
+          <div class="phase-e-scenario-report-actions">
+            <article
+              v-for="action in phaseEDogfoodActionDefinitions"
+              :key="action.id"
+              class="phase-e-scenario-action-card"
+            >
+              <div class="phase-e-scenario-action-title-row">
+                <div class="phase-e-scenario-action-title">{{ action.title }}</div>
+                <span
+                  v-if="action.recommended"
+                  class="phase-e-scenario-action-badge"
+                >
+                  Recommended
+                </span>
+              </div>
+              <p class="phase-e-scenario-action-detail">{{ action.description }}</p>
+              <button
+                :class="action.tone === 'primary' ? 'action-button' : 'secondary-button'"
+                type="button"
+                @click="executePhaseEDogfoodAction(action.id)"
+              >
+                {{ action.buttonLabel }}
+              </button>
+            </article>
+          </div>
+          <pre class="phase-e-scenario-report-preview">{{ phaseEDogfoodReportPreview }}</pre>
+        </article>
         <button class="action-button" type="button" @click="activatePhaseEDogfoodTSL">Activate Phase E TSL Graph</button>
         <button class="secondary-button" type="button" @click="deactivatePhaseEDogfoodTSL">Deactivate Phase E TSL Graph</button>
         <button class="action-button" type="button" @click="runPhaseEDogfoodCompute">Run Phase E Compute Task</button>
@@ -2977,9 +3261,122 @@ h2 {
 }
 
 .phase-e-scenario-actions,
-.phase-e-scenario-list {
+.phase-e-scenario-list,
+.phase-e-scenario-history {
   display: grid;
   gap: 10px;
+}
+
+.phase-e-workflow-steps {
+  display: grid;
+  gap: 8px;
+}
+
+.phase-e-workflow-step {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.phase-e-workflow-step-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #eff6fc;
+}
+
+.phase-e-workflow-step-detail {
+  margin: 8px 0 0;
+  font-size: 0.77rem;
+  line-height: 1.55;
+  color: #a9bfd0;
+}
+
+.phase-e-scenario-history-entry {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.phase-e-scenario-history-entry[data-tone='passed'] {
+  border-color: rgba(110, 216, 170, 0.22);
+}
+
+.phase-e-scenario-history-entry[data-tone='blocked'] {
+  border-color: rgba(255, 196, 107, 0.22);
+}
+
+.phase-e-scenario-history-entry[data-tone='failed'] {
+  border-color: rgba(255, 127, 127, 0.22);
+}
+
+.phase-e-scenario-report {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background: rgba(4, 11, 19, 0.74);
+}
+
+.phase-e-scenario-report-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.phase-e-scenario-report-preview {
+  margin: 10px 0 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #dce8f4;
+  font-size: 0.72rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.phase-e-scenario-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.phase-e-scenario-count-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #dce8f4;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.phase-e-scenario-count-chip[data-tone='passed'] {
+  border-color: rgba(110, 216, 170, 0.24);
+  color: #96efc3;
+}
+
+.phase-e-scenario-count-chip[data-tone='blocked'] {
+  border-color: rgba(255, 196, 107, 0.24);
+  color: #ffd38f;
+}
+
+.phase-e-scenario-count-chip[data-tone='failed'] {
+  border-color: rgba(255, 127, 127, 0.24);
+  color: #ffb1b1;
+}
+
+.phase-e-scenario-count-chip[data-tone='neutral'] {
+  color: #a9bfd0;
 }
 
 .phase-e-scenario-action-card {
@@ -2991,12 +3388,41 @@ h2 {
   gap: 10px;
 }
 
+.phase-e-scenario-action-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
 .phase-e-scenario-action-title {
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #eff6fc;
+}
+
+.phase-e-scenario-action-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 196, 107, 0.28);
+  background: rgba(255, 196, 107, 0.12);
+  color: #ffd38f;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.phase-e-scenario-action-badge[data-tone='neutral'] {
+  border-color: rgba(139, 211, 255, 0.24);
+  background: rgba(139, 211, 255, 0.08);
+  color: #8bd3ff;
 }
 
 .phase-e-scenario-action-detail {

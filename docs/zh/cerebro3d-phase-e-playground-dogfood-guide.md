@@ -29,6 +29,11 @@
 
 当前 Phase E dogfood 主要由四块组成：
 
+- `Workflow Manifest`
+  - 把当前已沉淀出的推荐消费路径组织成更正式的 workflow 入口。
+  - 当前覆盖推荐回归、运行时支持探测、selection lifecycle 验证与 repeatability 验证。
+  - 更适合作为后续 example、demo module 或 handoff 的标准入口。
+
 - `Runtime cards`
   - 展示五条能力线的 sample 注册、激活、运行与 runtime binding 概况。
 - `Recent Issues`
@@ -37,6 +42,12 @@
   - 聚合阶段 `E` 五条能力线的 recent runtime events。
 - `Scenarios`
   - 用预设流快速复现“支持 / 阻塞 / 生命周期”三类路径。
+  - 当前也会同步显示结构化 `passed / blocked / failed / total` outcome counts，便于快速判断这轮回归的整体信号。
+  - 同时保留最近几次 scenario/suite 的 summary history，便于横向对照回归结果。
+  - 也会直接给出一个结构化 dogfood report snapshot 预览，方便后续 example、demo module 或自动化消费继续复用。
+  - 当前还能直接复制 report JSON、文本摘要、markdown 报告，或下载 JSON / text / markdown 文件，方便把结果带出 playground。
+  - 当前也提供 “`Run Suite + Copy Markdown` / `Run Suite + Download Markdown`” 快捷入口，便于把推荐回归路径与 dogfood 报告串成一次操作。
+  - 导出的已经不只是 scenario 结果本身，也包含 backend、feature、runtime label 与最近 diagnostics 的 dogfood context。
 
 ## 3. 如何解读状态
 
@@ -74,6 +85,12 @@
 - 是否 cleanup / rollback / decoordinate 链路不对称
 
 ## 4. 三条预设 Scenario
+
+当前 playground 也提供一个更正式的入口：
+
+- `Run Recommended Suite`
+  - 依次执行 `Unsupported Sweep -> Selection Lifecycle Sweep -> Repeatability Sweep`
+  - 适合在每次推进阶段 `E` 后先跑一轮标准回归
 
 ### 4.1 Run Unsupported Sweep
 
@@ -132,11 +149,12 @@
 
 1. 打开 playground 并加载模型
 2. 选中一个对象
-3. 运行 `Run Unsupported Sweep`
-4. 运行 `Run Selection Lifecycle Sweep`
-5. 运行 `Run Repeatability Sweep`
-6. 检查 `Recent Issues / Recent Events / Scenario Steps`
-7. 再决定是继续补消费层，还是回到某条能力线深化 manager 语义
+3. 优先运行 `Run Recommended Suite`
+4. 如需单独定位，再分别运行 `Run Unsupported Sweep`
+5. 再运行 `Run Selection Lifecycle Sweep`
+6. 如需确认 cleanup / re-entry，再运行 `Run Repeatability Sweep`
+7. 检查 `Recent Issues / Recent Events / Scenario Steps`
+8. 再决定是继续补消费层，还是回到某条能力线深化 manager 语义
 
 ## 6. 当前价值
 
@@ -153,11 +171,21 @@
 
 ## 7. 当前实现落点
 
-为了避免 `App.vue` 持续膨胀，当前阶段 `E` dogfood 的实现已经拆成两层：
+为了避免 `App.vue` 持续膨胀，当前阶段 `E` dogfood 的实现已经拆成三层：
 
 - `apps/playground/src/phase-e-dogfood.ts`
   - 负责 sample registration、runtime label formatting，以及 selection 驱动的 TSL / Physics 预处理。
 - `apps/playground/src/phase-e-scenarios.ts`
-  - 负责 `Unsupported Sweep`、`Selection Lifecycle Sweep`、`Repeatability Sweep` 的 scenario orchestration、step expectation、summary 归纳，以及 scenario registry。
+  - 负责 `Recommended Suite`、`Unsupported Sweep`、`Selection Lifecycle Sweep`、`Repeatability Sweep` 的 scenario orchestration、step expectation、summary 归纳，以及 scenario registry。
+  - 同时提供按 `scenario id` 调度的运行入口，便于后续 example、demo module 或自动化回归直接复用。
+- `apps/playground/src/phase-e-dogfood-session.ts`
+  - 负责把 scenario 结果、history、runtime context 与 dogfood report snapshot 组装成统一 session。
+  - 同时提供 “运行 scenario/suite -> 同步 runtime snapshot -> 产出 dogfood report” 的执行层封装，便于后续 example、demo module 或自动化回归直接消费。
+- `apps/playground/src/phase-e-dogfood-actions.ts`
+  - 负责把 report copy / download 与 suite shortcut 收口成注册式 action plan。
+  - 后续如果继续补正式 example / demo 快捷流，优先扩展 action registry，而不是回到页面里硬编码按钮。
+- `apps/playground/src/phase-e-dogfood-workflows.ts`
+  - 负责把 scenario registry 与 action registry 继续收口成 workflow manifest。
+  - 同时给出“推荐跑哪条流、预期看什么信号、主入口是什么”的标准化定义，便于后续 example、demo module 或 handoff 直接复用。
 
 这意味着后续如果继续补第三条 scenario、补 example，或继续细化 blocked / failed 判定，优先应继续落在独立模块，而不是把复杂度重新堆回 `App.vue`。

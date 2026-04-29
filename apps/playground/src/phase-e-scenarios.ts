@@ -19,25 +19,69 @@ export interface PhaseEScenarioSummary {
   detail: string
 }
 
+export interface PhaseEScenarioOutcomeCounts {
+  passed: number
+  blocked: number
+  failed: number
+  total: number
+}
+
 export interface PhaseEScenarioRunResult {
   label: string
   expectation: string
   summary: PhaseEScenarioSummary
   statusMessage: string
   steps: PhaseEScenarioStepResult[]
+  counts: PhaseEScenarioOutcomeCounts
+}
+
+export interface PhaseEScenarioRunRecord {
+  scenarioId: PhaseEScenarioId
+  scenarioTitle: string
+  label: string
+  expectation: string
+  summary: PhaseEScenarioSummary
+  statusMessage: string
+  counts: PhaseEScenarioOutcomeCounts
+  timestamp: number
+  steps: Array<{
+    label: string
+    outcome: PhaseEScenarioStepResult['outcome']
+    detail: string
+    expectation: string
+  }>
+}
+
+export interface PhaseEScenarioReportSnapshot {
+  generatedAt: number
+  currentScenario: PhaseEScenarioRunRecord | null
+  recentHistory: PhaseEScenarioRunRecord[]
 }
 
 export interface PhaseEScenarioDefinition {
-  id: string
+  id: PhaseEScenarioId
   title: string
   buttonLabel: string
   description: string
+  recommended?: boolean
 }
+
+export type PhaseEScenarioId =
+  | 'phase-e-suite'
+  | 'unsupported-sweep'
+  | 'selection-lifecycle-sweep'
+  | 'repeatability-sweep'
 
 interface PhaseEScenarioAccumulator {
   label: string
   expectation: string
   steps: PhaseEScenarioStepResult[]
+}
+
+interface PhaseEScenarioRegistration extends PhaseEScenarioDefinition {
+  runningLabel: string
+  runningExpectation: string
+  run: (engine: CerebroEngine) => Promise<PhaseEScenarioRunResult>
 }
 
 const PHASE_E_EXPECTED_BLOCKED_TOKENS = [
@@ -111,6 +155,12 @@ const buildScenarioResult = (
   const failedCount = scenario.steps.filter(
     (step) => step.outcome === 'failed'
   ).length
+  const counts: PhaseEScenarioOutcomeCounts = {
+    passed: passedCount,
+    blocked: blockedCount,
+    failed: failedCount,
+    total: scenario.steps.length,
+  }
 
   if (failedCount > 0) {
     return {
@@ -123,6 +173,7 @@ const buildScenarioResult = (
       },
       statusMessage: `${completedStatusMessage} with unexpected failures`,
       steps: scenario.steps,
+      counts,
     }
   }
 
@@ -137,6 +188,7 @@ const buildScenarioResult = (
       },
       statusMessage: `${completedStatusMessage} with expected blocked paths`,
       steps: scenario.steps,
+      counts,
     }
   }
 
@@ -150,6 +202,7 @@ const buildScenarioResult = (
     },
     statusMessage: completedStatusMessage,
     steps: scenario.steps,
+    counts,
   }
 }
 
@@ -166,31 +219,23 @@ const buildSelectionRequiredScenarioResult = (
   },
   statusMessage: 'Select an object before running the Phase E selection sweep',
   steps: scenario.steps,
+  counts: {
+    passed: 0,
+    blocked: scenario.steps.length,
+    failed: 0,
+    total: scenario.steps.length,
+  },
 })
 
-export const PHASE_E_SCENARIO_DEFINITIONS: PhaseEScenarioDefinition[] = [
-  {
-    id: 'unsupported-sweep',
-    title: 'Unsupported Sweep',
-    buttonLabel: 'Run Unsupported Sweep',
-    description:
-      'Probe Compute, WebGPU PostFX, and XR on the current runtime to distinguish supported paths from expected blocked paths.',
-  },
-  {
-    id: 'selection-lifecycle-sweep',
-    title: 'Selection Lifecycle Sweep',
-    buttonLabel: 'Run Selection Lifecycle Sweep',
-    description:
-      'Use the current selection to verify the TSL and Physics lifecycle path from activation to cleanup.',
-  },
-  {
-    id: 'repeatability-sweep',
-    title: 'Repeatability Sweep',
-    buttonLabel: 'Run Repeatability Sweep',
-    description:
-      'Re-enter TSL and Physics sample coordination after cleanup to verify that the same runtime path can be exercised repeatedly.',
-  },
-]
+const prefixScenarioSteps = (
+  prefix: string,
+  steps: PhaseEScenarioStepResult[]
+): PhaseEScenarioStepResult[] =>
+  steps.map((step, index) => ({
+    ...step,
+    id: `${prefix}-${index}-${step.id}`,
+    label: `${prefix} / ${step.label}`,
+  }))
 
 export async function runPhaseEUnsupportedSweepScenario(
   engine: CerebroEngine
@@ -600,4 +645,254 @@ export async function runPhaseERepeatabilitySweepScenario(
     'repeatability sweep',
     'Completed Phase E repeatability sweep'
   )
+}
+
+export async function runPhaseERecommendedSuiteScenario(
+  engine: CerebroEngine
+): Promise<PhaseEScenarioRunResult> {
+  const scenario = createScenarioAccumulator(
+    'phase e recommended suite running',
+    'This suite runs the recommended Phase E dogfood order: unsupported path probing, selection lifecycle validation, and repeatability verification. Expected blocked results remain acceptable when runtime preconditions are missing; unexpected failures indicate contract regressions that deserve follow-up.'
+  )
+
+  const unsupportedSweep = await runPhaseEUnsupportedSweepScenario(engine)
+  scenario.steps.push(
+    ...prefixScenarioSteps('Unsupported Sweep', unsupportedSweep.steps)
+  )
+  pushScenarioStep(
+    scenario,
+    'Unsupported Sweep summary',
+    unsupportedSweep.summary.tone === 'passed'
+      ? 'passed'
+      : unsupportedSweep.summary.tone === 'blocked'
+        ? 'blocked'
+        : 'failed',
+    unsupportedSweep.summary.detail,
+    'This summary condenses the current runtime support probe for Compute, WebGPU PostFX, and XR.'
+  )
+
+  const selectionSweep = await runPhaseESelectionSweepScenario(engine)
+  scenario.steps.push(
+    ...prefixScenarioSteps('Selection Lifecycle Sweep', selectionSweep.steps)
+  )
+  pushScenarioStep(
+    scenario,
+    'Selection Lifecycle Sweep summary',
+    selectionSweep.summary.tone === 'passed'
+      ? 'passed'
+      : selectionSweep.summary.tone === 'blocked'
+        ? 'blocked'
+        : 'failed',
+    selectionSweep.summary.detail,
+    'This summary condenses whether the current selection can drive the TSL and Physics lifecycle path cleanly.'
+  )
+
+  const repeatabilitySweep = await runPhaseERepeatabilitySweepScenario(engine)
+  scenario.steps.push(
+    ...prefixScenarioSteps('Repeatability Sweep', repeatabilitySweep.steps)
+  )
+  pushScenarioStep(
+    scenario,
+    'Repeatability Sweep summary',
+    repeatabilitySweep.summary.tone === 'passed'
+      ? 'passed'
+      : repeatabilitySweep.summary.tone === 'blocked'
+        ? 'blocked'
+        : 'failed',
+    repeatabilitySweep.summary.detail,
+    'This summary condenses whether cleanup released enough coordination to re-enter the same runtime path safely.'
+  )
+
+  return buildScenarioResult(
+    scenario,
+    'phase e recommended suite',
+    'Completed the Phase E recommended suite'
+  )
+}
+
+const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
+  {
+    id: 'phase-e-suite',
+    title: 'Phase E Recommended Suite',
+    buttonLabel: 'Run Recommended Suite',
+    description:
+      'Run the recommended Phase E regression path in order: unsupported path probing, selection lifecycle validation, and repeatability verification.',
+    recommended: true,
+    runningLabel: 'phase e recommended suite running',
+    runningExpectation:
+      'This suite runs the recommended Phase E dogfood order: unsupported path probing, selection lifecycle validation, and repeatability verification. Expected blocked results remain acceptable when runtime preconditions are missing; unexpected failures indicate contract regressions that deserve follow-up.',
+    run: runPhaseERecommendedSuiteScenario,
+  },
+  {
+    id: 'unsupported-sweep',
+    title: 'Unsupported Sweep',
+    buttonLabel: 'Run Unsupported Sweep',
+    description:
+      'Probe Compute, WebGPU PostFX, and XR on the current runtime to distinguish supported paths from expected blocked paths.',
+    runningLabel: 'unsupported sweep running',
+    runningExpectation:
+      'Blocked results are expected on WebGL, on missing WebXR APIs, or when feature gates disable a capability. Only unexpected failures require investigation.',
+    run: runPhaseEUnsupportedSweepScenario,
+  },
+  {
+    id: 'selection-lifecycle-sweep',
+    title: 'Selection Lifecycle Sweep',
+    buttonLabel: 'Run Selection Lifecycle Sweep',
+    description:
+      'Use the current selection to verify the TSL and Physics lifecycle path from activation to cleanup.',
+    runningLabel: 'selection sweep running',
+    runningExpectation:
+      'This flow requires a current selection. TSL and Physics may still report blocked when support or lifecycle preconditions are not satisfied; that is an expected result, not a regression by itself.',
+    run: runPhaseESelectionSweepScenario,
+  },
+  {
+    id: 'repeatability-sweep',
+    title: 'Repeatability Sweep',
+    buttonLabel: 'Run Repeatability Sweep',
+    description:
+      'Re-enter TSL and Physics sample coordination after cleanup to verify that the same runtime path can be exercised repeatedly.',
+    runningLabel: 'repeatability sweep running',
+    runningExpectation:
+      'This flow verifies that Phase E sample coordination can be entered, cleaned up, and entered again. Blocked is acceptable when selection or support preconditions are not satisfied; unexpected failures indicate cleanup asymmetry or re-entry regressions.',
+    run: runPhaseERepeatabilitySweepScenario,
+  },
+]
+
+export const PHASE_E_SCENARIO_DEFINITIONS: PhaseEScenarioDefinition[] =
+  PHASE_E_SCENARIO_REGISTRATIONS.map(
+    ({ run, runningExpectation, runningLabel, ...definition }) => definition
+  )
+
+export function getPhaseEScenarioDefinition(
+  scenarioId: PhaseEScenarioId
+): PhaseEScenarioDefinition {
+  const registration = PHASE_E_SCENARIO_REGISTRATIONS.find(
+    (scenario) => scenario.id === scenarioId
+  )
+
+  if (!registration) {
+    throw new Error(`Unknown Phase E scenario: ${scenarioId}`)
+  }
+
+  const { run, runningExpectation, runningLabel, ...definition } = registration
+
+  return definition
+}
+
+export function getPhaseEScenarioRunningState(
+  scenarioId: PhaseEScenarioId
+): { label: string; expectation: string } {
+  const registration = PHASE_E_SCENARIO_REGISTRATIONS.find(
+    (scenario) => scenario.id === scenarioId
+  )
+
+  if (!registration) {
+    throw new Error(`Unknown Phase E scenario: ${scenarioId}`)
+  }
+
+  return {
+    label: registration.runningLabel,
+    expectation: registration.runningExpectation,
+  }
+}
+
+export async function runPhaseEScenarioById(
+  engine: CerebroEngine,
+  scenarioId: PhaseEScenarioId
+): Promise<PhaseEScenarioRunResult> {
+  const registration = PHASE_E_SCENARIO_REGISTRATIONS.find(
+    (scenario) => scenario.id === scenarioId
+  )
+
+  if (!registration) {
+    throw new Error(`Unknown Phase E scenario: ${scenarioId}`)
+  }
+
+  return registration.run(engine)
+}
+
+export function createPhaseEScenarioRunRecord(
+  scenarioId: PhaseEScenarioId,
+  result: PhaseEScenarioRunResult,
+  timestamp = Date.now()
+): PhaseEScenarioRunRecord {
+  const definition = getPhaseEScenarioDefinition(scenarioId)
+
+  return {
+    scenarioId,
+    scenarioTitle: definition.title,
+    label: result.label,
+    expectation: result.expectation,
+    summary: result.summary,
+    statusMessage: result.statusMessage,
+    counts: result.counts,
+    timestamp,
+    steps: result.steps.map((step) => ({
+      label: step.label,
+      outcome: step.outcome,
+      detail: step.detail,
+      expectation: step.expectation,
+    })),
+  }
+}
+
+export function buildPhaseEScenarioReportSnapshot(
+  currentScenario: PhaseEScenarioRunRecord | null,
+  recentHistory: PhaseEScenarioRunRecord[],
+  generatedAt = Date.now()
+): PhaseEScenarioReportSnapshot {
+  return {
+    generatedAt,
+    currentScenario,
+    recentHistory,
+  }
+}
+
+export function formatPhaseEScenarioReportText(
+  snapshot: PhaseEScenarioReportSnapshot
+): string {
+  const lines: string[] = []
+  const generatedAtLabel = new Date(snapshot.generatedAt).toLocaleString('zh-CN', {
+    hour12: false,
+  })
+
+  lines.push(`Phase E Scenario Report`)
+  lines.push(`Generated At: ${generatedAtLabel}`)
+  lines.push('')
+
+  if (snapshot.currentScenario) {
+    lines.push(`Current Scenario: ${snapshot.currentScenario.scenarioTitle}`)
+    lines.push(`Status: ${snapshot.currentScenario.label}`)
+    lines.push(
+      `Counts: ${snapshot.currentScenario.counts.passed} passed / ${snapshot.currentScenario.counts.blocked} blocked / ${snapshot.currentScenario.counts.failed} failed / ${snapshot.currentScenario.counts.total} total`
+    )
+    lines.push(`Summary: ${snapshot.currentScenario.summary.detail}`)
+    lines.push(`Expectation: ${snapshot.currentScenario.expectation}`)
+    lines.push('')
+  } else {
+    lines.push(`Current Scenario: none`)
+    lines.push('')
+  }
+
+  lines.push(`Recent History:`)
+
+  if (snapshot.recentHistory.length === 0) {
+    lines.push(`- none`)
+    return lines.join('\n')
+  }
+
+  snapshot.recentHistory.forEach((record) => {
+    const timestampLabel = new Date(record.timestamp).toLocaleString('zh-CN', {
+      hour12: false,
+    })
+
+    lines.push(`- ${record.scenarioTitle} @ ${timestampLabel}`)
+    lines.push(`  Status: ${record.label}`)
+    lines.push(
+      `  Counts: ${record.counts.passed} passed / ${record.counts.blocked} blocked / ${record.counts.failed} failed / ${record.counts.total} total`
+    )
+    lines.push(`  Summary: ${record.summary.detail}`)
+  })
+
+  return lines.join('\n')
 }
