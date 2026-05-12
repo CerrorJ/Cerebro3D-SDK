@@ -600,6 +600,9 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
     effect: InternalWebGPUPostFXEffectEntry,
     enableCount: number
   ): ResolvedWebGPUPostFXPipelineBinding[] {
+    const pipelineIds = new Set<string>()
+    const bindingAliases = new Set<string>()
+
     return effect.pipelineBindings.map((binding) => {
       const pipelineId = binding.pipelineId.trim()
 
@@ -638,6 +641,44 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
         })
       }
 
+      if (pipelineIds.has(pipelineId)) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains a duplicated pipeline binding target "${pipelineId}".`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            pipelineId,
+          },
+        })
+      }
+
+      pipelineIds.add(pipelineId)
+
+      if (binding.stage && binding.stage !== pipeline.stage) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains a pipeline binding stage mismatch for pipeline "${pipelineId}".`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            pipelineId,
+            bindingStage: binding.stage,
+            pipelineStage: pipeline.stage,
+          },
+        })
+      }
+
       if (this.hasPipelineConflict(pipelineId)) {
         this.throwStructuredError({
           code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
@@ -658,9 +699,36 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
         })
       }
 
+      const bindingAlias = binding.alias?.trim() || null
+
+      if (bindingAlias && bindingAliases.has(bindingAlias)) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains a duplicated pipeline binding alias "${bindingAlias}".`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            pipelineId,
+            alias: bindingAlias,
+          },
+        })
+      }
+
+      if (bindingAlias) {
+        bindingAliases.add(bindingAlias)
+      }
+
       return {
         pipeline,
-        snapshot: this.toEffectBindingSnapshot(binding),
+        snapshot: {
+          ...this.toEffectBindingSnapshot(binding),
+          alias: bindingAlias,
+        },
       }
     })
   }
@@ -711,6 +779,8 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
 
     const currentState = this.postProcessingCoordinator.state
     const bindingIds = new Set<string>()
+    const bindingKinds = new Set<WebGPUPostFXEffectPostProcessingBindingDefinition['kind']>()
+    const bindingAliases = new Set<string>()
 
     return effect.postProcessingBindings.map((binding) => {
       const bindingId = binding.id.trim()
@@ -749,13 +819,57 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       }
 
       bindingIds.add(bindingId)
+
+      if (bindingKinds.has(binding.kind)) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains a duplicated post-processing binding kind "${binding.kind}".`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            bindingId,
+            bindingKind: binding.kind,
+          },
+        })
+      }
+
+      bindingKinds.add(binding.kind)
+      const bindingAlias = binding.alias?.trim() || null
+
+      if (bindingAlias && bindingAliases.has(bindingAlias)) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains a duplicated post-processing binding alias "${bindingAlias}".`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            bindingId,
+            alias: bindingAlias,
+          },
+        })
+      }
+
       this.assertValidPostProcessingBindingValue(effect.id, effect.backend, enableCount, binding)
+
+      if (bindingAlias) {
+        bindingAliases.add(bindingAlias)
+      }
 
       return {
         snapshot: {
           id: bindingId,
           kind: binding.kind,
-          alias: binding.alias?.trim() || null,
+          alias: bindingAlias,
           value: binding.value,
           previousValue: this.getPostProcessingBindingValue(currentState, binding.kind),
         },

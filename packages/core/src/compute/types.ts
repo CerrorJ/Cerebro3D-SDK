@@ -10,6 +10,8 @@ export type ComputeResourceAccess = 'read' | 'write' | 'read-write'
 
 export type ComputeTaskRuntimeBindingKind = 'buffer-range' | 'texture-region'
 
+export type ComputeTextureExtent = [number, number, number]
+
 export interface ComputeResourceBindingLifecycleContext {
   backend: ComputeTaskBackend
   taskId: string
@@ -25,6 +27,8 @@ export interface ComputeResourceDefinition {
   kind: ComputeResourceKind
   size?: number | null
   format?: string | null
+  bufferAlignment?: number | null
+  textureExtent?: ComputeTextureExtent | null
   acquire?(
     context: ComputeResourceBindingLifecycleContext
   ): void | Promise<void>
@@ -47,6 +51,8 @@ export interface ComputeTaskResourceBindingSnapshot {
   alias: string | null
   size: number | null
   format: string | null
+  bufferAlignment: number | null
+  textureExtent: ComputeTextureExtent | null
 }
 
 export interface ComputeTaskRuntimeBindingDefinition {
@@ -75,6 +81,8 @@ export interface ComputeTaskRuntimeBindingSnapshot {
   origin: [number, number, number] | null
   size: [number, number, number] | null
   format: string | null
+  bufferAlignment: number | null
+  textureExtent: ComputeTextureExtent | null
 }
 
 export interface ComputeResourceSnapshot {
@@ -83,6 +91,8 @@ export interface ComputeResourceSnapshot {
   kind: ComputeResourceKind
   size: number | null
   format: string | null
+  bufferAlignment: number | null
+  textureExtent: ComputeTextureExtent | null
   activeBindingCount: number
   ownerTaskIds: string[]
   lastAcquiredAt: number | null

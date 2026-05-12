@@ -88,6 +88,8 @@ describe('ComputeManager', () => {
           kind: 'storage-buffer',
           size: 4096,
           format: null,
+          bufferAlignment: null,
+          textureExtent: null,
           activeBindingCount: 0,
           ownerTaskIds: [],
           lastAcquiredAt: null,
@@ -116,6 +118,8 @@ describe('ComputeManager', () => {
               alias: 'positions',
               size: 4096,
               format: null,
+              bufferAlignment: null,
+              textureExtent: null,
             },
           ],
           boundRuntimeBindingCount: 0,
@@ -236,6 +240,8 @@ describe('ComputeManager', () => {
           alias: 'positions',
           size: 4096,
           format: null,
+          bufferAlignment: null,
+          textureExtent: null,
         },
       ],
       runtimeBindings: [
@@ -253,6 +259,8 @@ describe('ComputeManager', () => {
           origin: null,
           size: null,
           format: null,
+          bufferAlignment: null,
+          textureExtent: null,
         },
       ],
     })
@@ -282,6 +290,8 @@ describe('ComputeManager', () => {
           origin: null,
           size: null,
           format: null,
+          bufferAlignment: null,
+          textureExtent: null,
         },
       ],
     })
@@ -339,6 +349,8 @@ describe('ComputeManager', () => {
           origin: null,
           size: null,
           format: null,
+          bufferAlignment: null,
+          textureExtent: null,
         },
       ],
     })
@@ -419,6 +431,8 @@ describe('ComputeManager', () => {
           kind: 'storage-buffer',
           size: 4096,
           format: null,
+          bufferAlignment: null,
+          textureExtent: null,
           activeBindingCount: 0,
           ownerTaskIds: [],
           lastAcquiredAt: null,
@@ -447,6 +461,8 @@ describe('ComputeManager', () => {
               alias: null,
               size: 4096,
               format: null,
+              bufferAlignment: null,
+              textureExtent: null,
             },
           ],
           boundRuntimeBindingCount: 0,
@@ -658,6 +674,7 @@ describe('ComputeManager', () => {
       id: 'light-clusters',
       kind: 'storage-texture',
       format: 'rgba16float',
+      textureExtent: [16, 16, 1],
       release,
     })
     manager.registerTask({
@@ -704,5 +721,502 @@ describe('ComputeManager', () => {
       boundRuntimeBindingCount: 0,
       lastErrorMessage: 'Compute task "cluster-lights" failed while coordinating runtime bindings.',
     })
+  })
+
+  it('rejects buffer runtime bindings that exceed the declared resource range', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 1024,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 768,
+          byteLength: 512,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute runtime binding "particle-window" contains an invalid buffer range.',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          bindingId: 'particle-window',
+          resourceId: 'particles',
+          resourceSize: 1024,
+          byteOffset: 768,
+          byteLength: 512,
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects buffer runtime bindings without a valid storage-buffer alignment metadata value', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 1024,
+      bufferAlignment: 1,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 512,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute runtime binding "particle-window" requires a valid storage-buffer alignment metadata value.',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          bindingId: 'particle-window',
+          resourceId: 'particles',
+          bufferAlignment: 1,
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects buffer runtime bindings that do not satisfy the declared storage-buffer alignment', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 1024,
+      bufferAlignment: 256,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 128,
+          byteLength: 512,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute runtime binding "particle-window" contains an invalid buffer range.',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          bindingId: 'particle-window',
+          resourceId: 'particles',
+          bufferAlignment: 256,
+          byteOffset: 128,
+          byteLength: 512,
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects texture runtime bindings with non-integer regions', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'histogram',
+      kind: 'storage-texture',
+      format: 'rgba8unorm',
+      textureExtent: [16, 16, 1],
+    })
+    manager.registerTask({
+      id: 'build-histogram',
+      resourceBindings: [
+        {
+          resourceId: 'histogram',
+          access: 'read-write',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceId: 'histogram',
+          origin: [0.5, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('build-histogram')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute runtime binding "histogram-region" contains an invalid texture region.',
+        context: expect.objectContaining({
+          taskId: 'build-histogram',
+          bindingId: 'histogram-region',
+          origin: [0.5, 0, 0],
+          size: [16, 16, 1],
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects texture runtime bindings without storage-texture format metadata', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'histogram',
+      kind: 'storage-texture',
+      textureExtent: [16, 16, 1],
+    })
+    manager.registerTask({
+      id: 'build-histogram',
+      resourceBindings: [
+        {
+          resourceId: 'histogram',
+          access: 'read-write',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceId: 'histogram',
+          origin: [0, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('build-histogram')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute runtime binding "histogram-region" requires storage-texture format metadata.',
+        context: expect.objectContaining({
+          taskId: 'build-histogram',
+          bindingId: 'histogram-region',
+          resourceId: 'histogram',
+          resourceKind: 'storage-texture',
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects texture runtime bindings without a valid storage-texture extent', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'histogram',
+      kind: 'storage-texture',
+      format: 'rgba8unorm',
+    })
+    manager.registerTask({
+      id: 'build-histogram',
+      resourceBindings: [
+        {
+          resourceId: 'histogram',
+          access: 'read-write',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceId: 'histogram',
+          origin: [0, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('build-histogram')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute runtime binding "histogram-region" requires a valid storage-texture extent.',
+        context: expect.objectContaining({
+          taskId: 'build-histogram',
+          bindingId: 'histogram-region',
+          resourceId: 'histogram',
+          textureExtent: null,
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects texture runtime bindings that exceed the declared texture extent', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'histogram',
+      kind: 'storage-texture',
+      format: 'rgba8unorm',
+      textureExtent: [16, 16, 1],
+    })
+    manager.registerTask({
+      id: 'build-histogram',
+      resourceBindings: [
+        {
+          resourceId: 'histogram',
+          access: 'read-write',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceId: 'histogram',
+          origin: [8, 0, 0],
+          size: [12, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('build-histogram')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute runtime binding "histogram-region" contains an invalid texture region.',
+        context: expect.objectContaining({
+          taskId: 'build-histogram',
+          bindingId: 'histogram-region',
+          origin: [8, 0, 0],
+          size: [12, 16, 1],
+          textureExtent: [16, 16, 1],
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects duplicated resource bindings within the same compute task', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 2048,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read',
+          alias: 'inputParticles',
+        },
+        {
+          resourceId: 'particles',
+          access: 'write',
+          alias: 'outputParticles',
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        message:
+          'Compute task "simulate-particles" contains a duplicated resource binding for "particles".',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          resourceId: 'particles',
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects duplicated resource aliases within the same compute task', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'positions',
+      kind: 'storage-buffer',
+      size: 2048,
+    })
+    manager.registerResource({
+      id: 'velocities',
+      kind: 'storage-buffer',
+      size: 2048,
+    })
+    manager.registerTask({
+      id: 'integrate-particles',
+      resourceBindings: [
+        {
+          resourceId: 'positions',
+          access: 'read-write',
+          alias: 'particles',
+        },
+        {
+          resourceId: 'velocities',
+          access: 'read',
+          alias: 'particles',
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('integrate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        message:
+          'Compute task "integrate-particles" contains a duplicated resource alias "particles".',
+        context: expect.objectContaining({
+          taskId: 'integrate-particles',
+          resourceId: 'velocities',
+          alias: 'particles',
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects duplicated runtime binding aliases within the same compute task', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'positions-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          alias: 'sharedWindow',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+        {
+          id: 'velocities-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          alias: 'sharedWindow',
+          byteOffset: 1024,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute task "simulate-particles" contains a duplicated runtime binding alias "sharedWindow".',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          bindingId: 'velocities-window',
+          alias: 'sharedWindow',
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
   })
 })

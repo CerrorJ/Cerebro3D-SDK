@@ -865,6 +865,9 @@ export class PhysicsManager implements LifecycleParticipant {
     startCount: number,
     registeredBodyCount: number
   ): ResolvedPhysicsBackendBinding[] {
+    const backendIds = new Set<string>()
+    const backendAliases = new Set<string>()
+
     return world.backendBindings.map((binding) => {
       const backendId = binding.backendId.trim()
 
@@ -905,9 +908,57 @@ export class PhysicsManager implements LifecycleParticipant {
         })
       }
 
+      if (backendIds.has(backendId)) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+          level: 'error',
+          message: `Physics world "${world.id}" contains a duplicated backend binding target "${backendId}".`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action: 'startWorld',
+          context: {
+            worldId: world.id,
+            startCount,
+            activeBackend,
+            registeredBodyCount,
+            backendId,
+          },
+        })
+      }
+
+      backendIds.add(backendId)
+
+      const backendAlias = binding.alias?.trim() || null
+
+      if (backendAlias && backendAliases.has(backendAlias)) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+          level: 'error',
+          message: `Physics world "${world.id}" contains a duplicated backend binding alias "${backendAlias}".`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action: 'startWorld',
+          context: {
+            worldId: world.id,
+            startCount,
+            activeBackend,
+            registeredBodyCount,
+            backendId,
+            alias: backendAlias,
+          },
+        })
+      }
+
+      if (backendAlias) {
+        backendAliases.add(backendAlias)
+      }
+
       return {
         backend,
-        snapshot: this.toBackendBindingSnapshot(binding),
+        snapshot: {
+          ...this.toBackendBindingSnapshot(binding),
+          alias: backendAlias,
+        },
       }
     })
   }
@@ -941,6 +992,7 @@ export class PhysicsManager implements LifecycleParticipant {
     action: 'startWorld' | 'stepWorld' | 'stopWorld'
   ): ResolvedPhysicsBodyRuntimeBinding[] {
     const bodies = [...this.bodies.values()].filter((body) => body.worldId === world.id)
+    const resolvedObjects = new Set<object>()
 
     if (bodies.length === 0) {
       return []
@@ -966,6 +1018,15 @@ export class PhysicsManager implements LifecycleParticipant {
     }
 
     return bodies.map((body) => {
+      this.assertValidBodyRuntimeMetadata(
+        body,
+        world.id,
+        activeBackend,
+        startCount,
+        stepCount,
+        action
+      )
+
       const object =
         objectResolver.findById(body.objectId) ??
         (body.objectName ? objectResolver.findByName(body.objectName) : null)
@@ -990,19 +1051,98 @@ export class PhysicsManager implements LifecycleParticipant {
         })
       }
 
+      const resolvedObjectName = object.name || null
+
+      if (resolvedObjects.has(object)) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+          level: 'error',
+          message: `Physics world "${world.id}" contains duplicated body runtime binding targets for object "${body.objectId}".`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action,
+          context: {
+            worldId: world.id,
+            bodyId: body.id,
+            objectId: body.objectId,
+            objectName: body.objectName,
+            resolvedObjectName,
+            startCount,
+            stepCount,
+            activeBackend,
+          },
+        })
+      }
+
+      resolvedObjects.add(object)
+
       return {
         body,
         snapshot: {
           bodyId: body.id,
           objectId: body.objectId,
           objectName: body.objectName,
-          resolvedObjectName: object.name || null,
+          resolvedObjectName,
           bodyType: body.bodyType,
           mass: body.mass,
           transform: this.toBodyTransformSnapshot(object),
         },
       }
     })
+  }
+
+  private assertValidBodyRuntimeMetadata(
+    body: InternalPhysicsBodyEntry,
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): void {
+    const fail = (message: string): never => {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        level: 'error',
+        message,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action,
+        context: {
+          worldId,
+          bodyId: body.id,
+          objectId: body.objectId,
+          objectName: body.objectName,
+          bodyType: body.bodyType,
+          mass: body.mass,
+          startCount,
+          stepCount,
+          activeBackend,
+        },
+      })
+    }
+
+    if (body.mass !== null) {
+      if (!Number.isFinite(body.mass) || body.mass < 0) {
+        fail(
+          `Physics body "${body.id}" in world "${worldId}" requires a finite non-negative mass value when mass metadata is provided.`
+        )
+      }
+    }
+
+    if (body.bodyType === 'dynamic') {
+      if (!(typeof body.mass === 'number' && Number.isFinite(body.mass) && body.mass > 0)) {
+        fail(
+          `Physics body "${body.id}" in world "${worldId}" requires a positive mass because it is declared as dynamic.`
+        )
+      }
+      return
+    }
+
+    if (body.mass !== null && body.mass > 0) {
+      fail(
+        `Physics body "${body.id}" in world "${worldId}" cannot declare a positive mass because it is not dynamic.`
+      )
+    }
   }
 
   private refreshWorldRuntimeBindings(

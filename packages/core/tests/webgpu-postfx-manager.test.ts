@@ -544,6 +544,180 @@ describe('WebGPUPostFXManager', () => {
     })
   })
 
+  it('rejects pipeline binding stage mismatches before pipeline acquire', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    const acquire = vi.fn(async () => undefined)
+
+    manager.registerPipeline({
+      id: 'bloom-main',
+      kind: 'render',
+      stage: 'main',
+      acquire,
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-main',
+          stage: 'composite',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+        message:
+          'WebGPU post-FX effect "webgpu-bloom" contains a pipeline binding stage mismatch for pipeline "bloom-main".',
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          pipelineId: 'bloom-main',
+          bindingStage: 'composite',
+          pipelineStage: 'main',
+        }),
+      },
+    })
+
+    expect(acquire).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activePostProcessingBindingCount).toBe(0)
+  })
+
+  it('inherits pipeline stage metadata when a pipeline binding omits stage', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    const acquire = vi.fn(async () => undefined)
+
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+      acquire,
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          alias: 'composite',
+        },
+      ],
+      enable: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).resolves.toBeUndefined()
+
+    expect(acquire).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      effectId: 'webgpu-bloom',
+      enableCount: 1,
+      pipelineId: 'bloom-composite',
+      stage: 'composite',
+      alias: 'composite',
+    })
+    expect(manager.state.effects[0]).toMatchObject({
+      id: 'webgpu-bloom',
+      status: 'enabled',
+      boundPipelines: [
+        {
+          pipelineId: 'bloom-composite',
+          pipelineKind: 'render',
+          stage: 'composite',
+          alias: 'composite',
+        },
+      ],
+    })
+  })
+
+  it('rejects duplicated pipeline binding targets within the same effect', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    const acquire = vi.fn(async () => undefined)
+
+    manager.registerPipeline({
+      id: 'bloom-main',
+      kind: 'render',
+      stage: 'main',
+      acquire,
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-main',
+          alias: 'primary',
+        },
+        {
+          pipelineId: 'bloom-main',
+          alias: 'secondary',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+        message:
+          'WebGPU post-FX effect "webgpu-bloom" contains a duplicated pipeline binding target "bloom-main".',
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          pipelineId: 'bloom-main',
+        }),
+      },
+    })
+
+    expect(acquire).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activePostProcessingBindingCount).toBe(0)
+  })
+
+  it('rejects duplicated pipeline binding aliases within the same effect', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+
+    manager.registerPipeline({
+      id: 'bloom-setup',
+      kind: 'compute',
+      stage: 'setup',
+    })
+    manager.registerPipeline({
+      id: 'bloom-main',
+      kind: 'render',
+      stage: 'main',
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-setup',
+          stage: 'setup',
+          alias: 'shared-pipeline',
+        },
+        {
+          pipelineId: 'bloom-main',
+          stage: 'main',
+          alias: 'shared-pipeline',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+        message:
+          'WebGPU post-FX effect "webgpu-bloom" contains a duplicated pipeline binding alias "shared-pipeline".',
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          pipelineId: 'bloom-main',
+          alias: 'shared-pipeline',
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activePostProcessingBindingCount).toBe(0)
+  })
+
   it('rolls back coordinated post-processing bindings when a later coordination step fails', async () => {
     const { manager, postProcessingCoordinator } = createWebGPUPostFXManager('webgpu')
 
@@ -602,6 +776,104 @@ describe('WebGPUPostFXManager', () => {
       status: 'failed',
       boundPostProcessingCount: 0,
     })
+  })
+
+  it('rejects duplicated post-processing binding kinds within the same effect', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+        },
+      ],
+      postProcessingBindings: [
+        {
+          id: 'quality-profile',
+          kind: 'output-style',
+          value: 'filmic',
+        },
+        {
+          id: 'output-style',
+          kind: 'output-style',
+          value: 'vivid',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+        message:
+          'WebGPU post-FX effect "webgpu-bloom" contains a duplicated post-processing binding kind "output-style".',
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          bindingId: 'output-style',
+          bindingKind: 'output-style',
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activePostProcessingBindingCount).toBe(0)
+  })
+
+  it('rejects duplicated post-processing binding aliases within the same effect', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+        },
+      ],
+      postProcessingBindings: [
+        {
+          id: 'quality-profile',
+          kind: 'quality-profile',
+          alias: 'shared-binding',
+          value: 'quality',
+        },
+        {
+          id: 'output-style',
+          kind: 'output-style',
+          alias: 'shared-binding',
+          value: 'filmic',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.POSTPROCESSING_BINDING_FAILED,
+        message:
+          'WebGPU post-FX effect "webgpu-bloom" contains a duplicated post-processing binding alias "shared-binding".',
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          bindingId: 'output-style',
+          alias: 'shared-binding',
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activePostProcessingBindingCount).toBe(0)
   })
 
   it('blocks conflicting post-processing coordination across effects', async () => {

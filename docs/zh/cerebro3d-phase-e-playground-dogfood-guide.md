@@ -33,6 +33,10 @@
   - 把当前已沉淀出的推荐消费路径组织成更正式的 workflow 入口。
   - 当前覆盖推荐回归、运行时支持探测、selection lifecycle 验证与 repeatability 验证。
   - 更适合作为后续 example、demo module 或 handoff 的标准入口。
+- `Example Artifacts`
+  - 把 workflow、导出动作、目标受众与产物内容组织成 artifact catalog。
+  - 当前覆盖推荐 handoff markdown、归档 markdown、自动化 JSON snapshot 与 quick status summary。
+  - 用于把“跑哪条流、带出什么报告、给谁消费”这件事从页面按钮提升为稳定 example 语义。
 
 - `Runtime cards`
   - 展示五条能力线的 sample 注册、激活、运行与 runtime binding 概况。
@@ -187,5 +191,8 @@
 - `apps/playground/src/phase-e-dogfood-workflows.ts`
   - 负责把 scenario registry 与 action registry 继续收口成 workflow manifest。
   - 同时给出“推荐跑哪条流、预期看什么信号、主入口是什么”的标准化定义，便于后续 example、demo module 或 handoff 直接复用。
+- `apps/playground/src/phase-e-dogfood-artifacts.ts`
+  - 负责把 workflow、action 与 report 产物组织成面向受众的 artifact catalog。
+  - 当前 artifact 已进入 playground 页面，可直接作为 example / demo / handoff / automation 的消费入口。
 
 这意味着后续如果继续补第三条 scenario、补 example，或继续细化 blocked / failed 判定，优先应继续落在独立模块，而不是把复杂度重新堆回 `App.vue`。

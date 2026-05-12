@@ -233,3 +233,257 @@
   - `pnpm --filter @cerebro3d/core run typecheck`
   - `pnpm --filter @cerebro3d/core test`
   - `26` 个测试文件、`205` 个测试全部通过
+
+## 16. 2026-05-12 Phase E Dogfood Artifact Catalog Follow-up
+
+- 本轮已完成：
+  - 将既有 `phase-e-dogfood-artifacts.ts` 正式接入 `apps/playground` 页面
+  - 新增 `Example Artifacts` 消费面，按 artifact 展示目标受众、使用场景、关联 workflow/action 与报告内容
+  - artifact 执行复用既有 action executor，因此不会重新分叉 copy / download / suite shortcut 逻辑
+  - 同步更新 `docs/zh/cerebro3d-phase-e-playground-dogfood-guide.md` 与 `docs/zh/cerebro3d-phase-e-checklist.md`
+- 当前推荐口径：
+  - 阶段 E 的 playground dogfood 已从 scenario / workflow / report 继续推进到 artifact catalog
+  - 现在已经具备面向 example、demo、handoff、automation 的稳定消费目录
+- 当前下一次开始节点建议：
+  - 继续围绕消费层做最小闭环时，可优先补正式 example 文档，直接引用 artifact catalog 的四类产物
+  - 或切回单条能力线，基于 dogfood scenario 反馈深化 richer runtime semantics / finer-grained conflict strategy
+- 本轮建议验证：
+  - `pnpm --filter playground run build`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 17. 2026-05-12 Compute Runtime Range Semantics Follow-up
+
+- 本轮已完成：
+  - `ComputeManager` 对 `buffer-range` runtime binding 增加整数与资源边界校验
+  - 当 storage-buffer 声明 `size` 时，`byteOffset + byteLength` 不得越界
+  - 未显式声明 `byteLength` 时，按 `resource.size - byteOffset` 推导剩余范围
+  - `texture-region` runtime binding 现在要求 `origin / size` 均为整数区域
+  - 非法 runtime view 继续走结构化 `C3D-COMPUTE-007 / RUNTIME_BINDING_FAILED`
+  - 新增 `tests/compute-manager.test.ts` 覆盖 buffer 越界与 texture 非整数 region
+- 当前推荐口径：
+  - `E2 ComputeManager` 已从首轮 `task/runtimeBindings coordination` 继续推进到更细粒度 runtime view validation
+  - 这次仍保持 facade-only，不暴露 GPU buffer / texture 底层实例
+- 当前下一次开始节点建议：
+  - 继续沿 `ComputeManager` 深化 resource/runtime 视图语义，例如 alias 冲突、重复 resource binding、或 texture extent 元数据
+  - 或切回 `TSLManager / WebGPUPostFXManager / PhysicsManager` 做同类更细粒度 runtime validation
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 18. 2026-05-12 Compute Binding Conflict Semantics Follow-up
+
+- 本轮已完成：
+  - `ComputeManager` 对 task 内部 `resourceBindings` 增加唯一性约束
+  - 同一 task 中重复 `resourceId` 会在 acquire 前以 `C3D-COMPUTE-006 / TASK_BINDING_FAILED` 失败
+  - 同一 task 中重复 alias 也会在 acquire 前以 `C3D-COMPUTE-006 / TASK_BINDING_FAILED` 失败
+  - 新增 `tests/compute-manager.test.ts` 覆盖 duplicated resource binding 与 duplicated alias
+- 当前推荐口径：
+  - `E2 ComputeManager` 已从 runtime view validation 继续推进到 task-local binding conflict semantics
+  - 现在 `resourceBindings -> runtimeBindings(resourceAlias)` 这条链路的资源视图唯一性更稳定了
+- 当前下一次开始节点建议：
+  - 继续沿 `ComputeManager` 补 texture extent / format metadata 约束，或 runtime binding alias 唯一性
+  - 或转到 `TSLManager / PhysicsManager` 做同类 owner / binding 冲突语义细化
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 19. 2026-05-12 Compute Runtime Binding Alias Semantics Follow-up
+
+- 本轮已完成：
+  - `ComputeManager` 对 task 内部 `runtimeBindings` 增加 alias 唯一性约束
+  - 同一 task 中重复 runtime binding alias 会在 coordination 前以 `C3D-COMPUTE-007 / RUNTIME_BINDING_FAILED` 失败
+  - 新增 `tests/compute-manager.test.ts` 覆盖 duplicated runtime binding alias
+- 当前推荐口径：
+  - `E2 ComputeManager` 现在已经把 task-local 资源视图、runtime view、runtime binding naming 三层唯一性都收口了一轮
+  - `resourceBindings -> runtimeBindings(resourceAlias + alias)` 这条消费链路当前已更适合继续承接 richer runtime semantics
+- 当前下一次开始节点建议：
+  - 继续沿 `ComputeManager` 补 texture extent / format metadata 约束，或 runtime binding kind-specific richer semantics
+  - 或切到 `TSLManager / PhysicsManager / WebGPUPostFXManager` 做同类 binding/owner 冲突细化
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 20. 2026-05-12 Compute Texture Metadata Semantics Follow-up
+
+- 本轮已完成：
+  - `storage-texture` 资源新增 `textureExtent`
+  - `ComputeState`、resource binding snapshot、runtime binding snapshot 同步暴露 `textureExtent`
+  - `texture-region` runtime binding 现在要求 storage-texture 同时声明：
+    - `format`
+    - 有效的 `textureExtent`
+  - `texture-region` 新增 extent 越界校验，`origin + size` 不得超过声明的 texture extent
+  - `apps/playground` 的 Phase E compute texture sample 已同步补上 `textureExtent`
+  - 新增 `tests/compute-manager.test.ts` 覆盖 missing format / missing extent / extent overflow
+- 当前推荐口径：
+  - `E2 ComputeManager` 现在已经把 buffer-range、texture-region、resource binding、runtime binding naming 几条核心 runtime view 边界都收口了一轮
+  - `texture-region` 已从“基础形状校验”推进到“依赖显式 texture metadata 的受控 runtime view”
+- 当前下一次开始节点建议：
+  - 继续沿 `ComputeManager` 深化 kind-specific richer semantics，例如 texture dimensionality/profile 或 buffer alignment 语义
+  - 或切到 `TSLManager / PhysicsManager / WebGPUPostFXManager` 做同类 runtime binding / owner / metadata 细化
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 21. 2026-05-12 Compute Buffer Alignment Semantics Follow-up
+
+- 本轮已完成：
+  - `storage-buffer` 资源新增可选 `bufferAlignment`
+  - `ComputeState`、resource binding snapshot、runtime binding snapshot 同步暴露 `bufferAlignment`
+  - 当资源声明了 `bufferAlignment` 时：
+    - metadata 本身必须是有效的正整数且大于 `1`
+    - `buffer-range` 的 `byteOffset / byteLength` 都必须满足该 alignment
+  - `apps/playground` 的 Phase E compute buffer sample 已同步补上 `bufferAlignment`
+  - 新增 `tests/compute-manager.test.ts` 覆盖 invalid alignment metadata / misaligned range
+- 当前推荐口径：
+  - `E2 ComputeManager` 现在已经把 `buffer-range` 与 `texture-region` 两类 runtime view 都推进到 metadata-aware 的 richer semantics
+  - `buffer-range` 已从“整数 + 不越界”推进到“可选 alignment-aware 的受控 runtime view”
+- 当前下一次开始节点建议：
+  - 继续沿 `ComputeManager` 深化 kind-specific richer semantics，例如 texture profile / dimension 语义或 buffer usage profile
+  - 或切到 `TSLManager / PhysicsManager / WebGPUPostFXManager` 做同类 runtime binding / owner / metadata 细化
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 22. 2026-05-12 WebGPU PostFX Binding Naming Semantics Follow-up
+
+- 本轮已完成：
+  - `WebGPUPostFXManager` 对 effect 内部 `postProcessingBindings` 增加 alias 唯一性约束
+  - 同一 effect 中重复 post-processing binding alias 会在 coordination 前以 `C3D-WGPU-PFX-008 / POSTPROCESSING_BINDING_FAILED` 失败
+  - 新增 `tests/webgpu-postfx-manager.test.ts` 覆盖 duplicated post-processing binding alias
+- 当前推荐口径：
+  - `E3 WebGPUPostFXManager` 已从“post-processing binding value 校验”继续推进到“binding naming semantics”
+  - `postProcessingBindings` 当前已经具备 `id + alias` 双层唯一性，更适合后续继续承接 richer coordination 语义
+- 当前下一次开始节点建议：
+  - 继续沿 `WebGPUPostFXManager` 深化 pipeline binding alias/metadata 语义，或 post-processing binding kind-specific metadata
+  - 或切到 `TSLManager / PhysicsManager` 做同类 runtime binding / backend binding naming 细化
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 23. 2026-05-12 WebGPU PostFX Pipeline Naming Semantics Follow-up
+
+- 本轮已完成：
+  - `WebGPUPostFXManager` 对 effect 内部 `pipelineBindings` 增加 alias 唯一性约束
+  - 同一 effect 中重复 pipeline binding alias 会在 acquire 前以 `C3D-WGPU-PFX-007 / EFFECT_BINDING_FAILED` 失败
+  - 新增 `tests/webgpu-postfx-manager.test.ts` 覆盖 duplicated pipeline binding alias
+- 当前推荐口径：
+  - `E3 WebGPUPostFXManager` 现在已经把 `pipelineBindings` 与 `postProcessingBindings` 两条 naming semantics 都收口了一轮
+  - effect 内部 binding surface 当前已具备更对称的 naming 约束，更适合后续继续承接 richer coordination 语义
+- 当前下一次开始节点建议：
+  - 继续沿 `WebGPUPostFXManager` 深化 pipeline binding metadata / stage contract，或 post-processing binding kind-specific metadata
+  - 或切到 `TSLManager / PhysicsManager` 做同类 runtime binding / backend binding naming 细化
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 24. 2026-05-12 WebGPU PostFX Pipeline Stage Contract Follow-up
+
+- 本轮已完成：
+  - `WebGPUPostFXManager` 对 effect 内部 `pipelineBindings` 增加 stage contract 校验
+  - 当 binding 显式声明 `stage` 且与 registered pipeline 的 `stage` 不一致时，会在 acquire 前以 `C3D-WGPU-PFX-007 / EFFECT_BINDING_FAILED` 失败
+  - 当 binding 未声明 `stage` 时，resolved binding snapshot 与 pipeline lifecycle context 继续继承 registered pipeline 的 `stage`
+  - 新增 `tests/webgpu-postfx-manager.test.ts` 覆盖 explicit mismatch 与 implicit stage inheritance
+- 当前推荐口径：
+  - `E3 WebGPUPostFXManager` 已从 binding value validation / naming semantics 继续推进到 pipeline metadata-aware stage contract
+  - effect authoring surface 现在对 `pipelineId / alias / stage` 都有更明确的一致性约束，更适合后续继续承接 richer pipeline metadata
+- 当前下一次开始节点建议：
+  - 继续沿 `WebGPUPostFXManager` 深化 pipeline binding metadata，例如按 `kind` 匹配 capability/profile，或补 post-processing binding 的 kind-specific metadata
+  - 或切到 `TSLManager / PhysicsManager` 做同类 runtime binding / metadata 收口
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 25. 2026-05-12 WebGPU PostFX Binding Target Uniqueness Follow-up
+
+- 本轮已完成：
+  - `WebGPUPostFXManager` 对 effect 内部 `pipelineBindings` 增加 pipeline target 唯一性约束
+  - 同一 effect 中重复绑定同一个 `pipelineId` 时，会在 acquire 前以 `C3D-WGPU-PFX-007 / EFFECT_BINDING_FAILED` 失败
+  - `WebGPUPostFXManager` 对 effect 内部 `postProcessingBindings` 增加 binding kind 唯一性约束
+  - 同一 effect 中重复绑定同一个 post-processing `kind` 时，会在 coordination 前以 `C3D-WGPU-PFX-008 / POSTPROCESSING_BINDING_FAILED` 失败
+  - 新增 `tests/webgpu-postfx-manager.test.ts` 覆盖 duplicated pipeline target 与 duplicated post-processing kind
+- 当前推荐口径：
+  - `E3 WebGPUPostFXManager` 已从 naming / stage contract 继续推进到 effect-local binding target uniqueness
+  - effect authoring surface 现在对“名字是否冲突”和“目标是否重复命中”都开始有显式约束，更适合继续承接 richer metadata
+- 当前下一次开始节点建议：
+  - 继续沿 `WebGPUPostFXManager` 深化 pipeline kind/profile metadata 契约，或补 post-processing binding 的 richer numeric/profile metadata
+  - 或切到 `TSLManager / PhysicsManager` 做同类 runtime binding / metadata 收口
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 26. 2026-05-12 Physics Binding Target Uniqueness Follow-up
+
+- 本轮已完成：
+  - `PhysicsManager` 对 world 内部 `backendBindings` 增加 backend target 唯一性约束
+  - 同一 world 中重复绑定同一个 `backendId` 时，会在 acquire 前以 `C3D-PHYSICS-010 / WORLD_BINDING_FAILED` 失败
+  - `PhysicsManager` 对 world 内部 `backendBindings` 增加 alias 唯一性约束
+  - 同一 world 中重复复用同一个 backend binding `alias` 时，会在 acquire 前以 `C3D-PHYSICS-010 / WORLD_BINDING_FAILED` 失败
+  - `PhysicsManager` 对 world 内部 body runtime binding 增加 resolved object target 唯一性约束
+  - 同一 world 中多个 body 最终解析到同一个 scene object 时，会在 runtime coordination 前以 `C3D-PHYSICS-011 / BODY_BINDING_FAILED` 失败
+  - 新增 `tests/physics-manager.test.ts` 覆盖 duplicated backend target / duplicated backend alias / duplicated body runtime target
+- 当前推荐口径：
+  - `E5 PhysicsManager` 已从 backend/world/body 的首轮真实绑定继续推进到 world-local binding target uniqueness
+  - physics world authoring surface 现在对“引用是否存在”和“目标是否重复命中”都开始有显式约束，适合后续继续承接 richer backend metadata
+- 当前下一次开始节点建议：
+  - 继续沿 `PhysicsManager` 深化 backend kind/profile metadata 契约，或 body runtime metadata（例如 mass/bodyType 语义边界）
+  - 或切回 `TSLManager` 做同类 runtime binding alias / target uniqueness 收口
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 27. 2026-05-12 TSL Binding Target Uniqueness Follow-up
+
+- 本轮已完成：
+  - `TSLManager` 对 graph 内部 `materialBindings` 增加 resolved object target 唯一性约束
+  - 同一 graph 中多个 material binding 最终命中同一个 object 时，会在 resolution 阶段以 `C3D-TSL-003 / GRAPH_BINDING_FAILED` 失败
+  - `TSLManager` 对 graph 内部 `runtimeBindings` 增加 runtime binding `id` 唯一性约束
+  - `TSLManager` 对 graph 内部 `runtimeBindings` 增加 runtime binding `alias` 唯一性约束
+  - `TSLManager` 对 graph 内部 `runtimeBindings` 增加 resolved object target 唯一性约束
+  - duplicated runtime id / alias / target 会在 resolution 阶段以 `C3D-TSL-004 / RUNTIME_BINDING_FAILED` 失败
+  - 新增 `tests/tsl-manager.test.ts` 覆盖 duplicated material target / duplicated runtime id / duplicated runtime alias / duplicated runtime target
+- 当前推荐口径：
+  - `E1 TSLManager` 已从 object/material/runtime 的首轮真实绑定继续推进到 graph-local binding target uniqueness
+  - TSL graph authoring surface 现在对“目标能否解析”“目标是否被他图占用”“图内是否重复命中”都有显式约束，适合后续继续承接 richer runtime metadata
+- 当前下一次开始节点建议：
+  - 继续沿 `TSLManager` 深化 material/runtime metadata 语义，例如 graph-local profile / override contract
+  - 或回到 `PhysicsManager / WebGPUPostFXManager` 做 kind/profile 元数据细化
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/tsl-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 28. 2026-05-12 Physics Body Mass Metadata Follow-up
+
+- 本轮已完成：
+  - `PhysicsManager` 对 body runtime binding 增加 `mass` metadata 有效性约束
+  - 当 body 声明 `mass` 时，必须是有限且不小于 `0` 的数值；否则会在 resolution 阶段以 `C3D-PHYSICS-011 / BODY_BINDING_FAILED` 失败
+  - `dynamic` body 现在要求显式声明一个大于 `0` 的 `mass`
+  - `static / kinematic` body 不允许声明正质量
+  - 新增 `tests/physics-manager.test.ts` 覆盖 missing dynamic mass / invalid non-dynamic positive mass / invalid non-finite mass
+- 当前推荐口径：
+  - `E5 PhysicsManager` 已从 world-local binding target uniqueness 继续推进到 body metadata-aware runtime semantics
+  - physics world authoring surface 现在对“目标是否可解析”“目标是否重复命中”“bodyType 与 mass 是否匹配”都开始有显式约束，更适合后续接 richer backend metadata
+- 当前下一次开始节点建议：
+  - 继续沿 `PhysicsManager` 深化 backend kind/profile metadata 契约，或补 body runtime metadata（例如 transform/profile 边界）
+  - 或回到 `WebGPUPostFXManager / TSLManager` 做 kind/profile / override metadata 细化
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 29. 2026-05-12 TSL Material Override Metadata Follow-up
+
+- 本轮已完成：
+  - `TSLManager` 对 material binding 增加 `color` override 的最小 metadata 有效性约束
+  - 当 `color` 为字符串时，不能为空白串；当 `color` 为数字时，必须是有限数；否则会在 apply 阶段以 `C3D-TSL-005 / GRAPH_BINDING_FAILED` 失败
+  - `TSLManager` 对 material binding 增加 `wireframe` override 的布尔约束
+  - 非布尔 `wireframe` 会在 apply 阶段以 `C3D-TSL-005 / GRAPH_BINDING_FAILED` 失败
+  - 新增 `tests/tsl-manager.test.ts` 覆盖 empty color / invalid numeric color / invalid wireframe metadata
+- 当前推荐口径：
+  - `E1 TSLManager` 已从 graph-local binding target uniqueness 继续推进到 material override metadata-aware runtime semantics
+  - TSL graph authoring surface 现在对“target 是否可解析”“target 是否重复命中”“override metadata 是否满足最小语义”都开始有显式约束，更适合后续继续承接 richer override/profile contract
+- 当前下一次开始节点建议：
+  - 继续沿 `TSLManager` 深化 material/runtime override contract，例如 color format/profile 边界或 richer runtime binding metadata
+  - 或切回 `PhysicsManager / WebGPUPostFXManager` 做 kind/profile metadata 细化
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/tsl-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`

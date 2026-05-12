@@ -31,6 +31,7 @@ export function ensurePhaseEDogfoodBaseRegistrations(
     label: 'Playground Compute Buffer',
     kind: 'storage-buffer',
     size: 2048,
+    bufferAlignment: 128,
   })
 
   engine.compute.registerResource({
@@ -39,6 +40,7 @@ export function ensurePhaseEDogfoodBaseRegistrations(
     kind: 'storage-texture',
     size: 256,
     format: 'rgba16float',
+    textureExtent: [16, 16, 1],
   })
 
   engine.compute.registerTask({

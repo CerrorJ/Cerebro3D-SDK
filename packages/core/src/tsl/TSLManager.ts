@@ -500,6 +500,8 @@ export class TSLManager implements LifecycleParticipant {
     binding: TSLMaterialBindingDefinition,
     resolvedBinding: InternalTSLBoundObjectEntry
   ): InternalTSLBoundObjectEntry {
+    this.assertValidMaterialBindingOverride(graphId, binding, resolvedBinding)
+
     if (binding.color === undefined && binding.wireframe === undefined) {
       throw new CerebroError({
         code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
@@ -554,6 +556,65 @@ export class TSLManager implements LifecycleParticipant {
     return resolvedBinding
   }
 
+  private assertValidMaterialBindingOverride(
+    graphId: string,
+    binding: TSLMaterialBindingDefinition,
+    resolvedBinding: InternalTSLBoundObjectEntry
+  ): void {
+    if (binding.color !== undefined) {
+      if (typeof binding.color === 'string') {
+        if (binding.color.trim().length === 0) {
+          throw new CerebroError({
+            code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+            level: 'error',
+            message: `TSL graph "${graphId}" contains a material binding with an empty color override.`,
+            module: 'TSLManager',
+            phase: 'runtime',
+            action: 'applyMaterialBindings',
+            context: {
+              graphId,
+              objectId: resolvedBinding.objectId,
+              objectName: resolvedBinding.resolvedObjectName,
+              color: binding.color,
+            },
+          })
+        }
+      } else if (typeof binding.color !== 'number' || !Number.isFinite(binding.color)) {
+        throw new CerebroError({
+          code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+          level: 'error',
+          message: `TSL graph "${graphId}" contains a material binding with an invalid color override.`,
+          module: 'TSLManager',
+          phase: 'runtime',
+          action: 'applyMaterialBindings',
+          context: {
+            graphId,
+            objectId: resolvedBinding.objectId,
+            objectName: resolvedBinding.resolvedObjectName,
+            color: binding.color,
+          },
+        })
+      }
+    }
+
+    if (binding.wireframe !== undefined && typeof binding.wireframe !== 'boolean') {
+      throw new CerebroError({
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        level: 'error',
+        message: `TSL graph "${graphId}" contains a material binding with an invalid wireframe override.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'applyMaterialBindings',
+        context: {
+          graphId,
+          objectId: resolvedBinding.objectId,
+          objectName: resolvedBinding.resolvedObjectName,
+          wireframe: binding.wireframe,
+        },
+      })
+    }
+  }
+
   private clearMaterialBindings(entry: InternalTSLGraphEntry): void {
     const scope = this.toGraphScope(entry.id)
 
@@ -564,17 +625,36 @@ export class TSLManager implements LifecycleParticipant {
 
   private resolveMaterialBindings(entry: InternalTSLGraphEntry): InternalTSLBoundObjectEntry[] {
     const resolvedBindings: InternalTSLBoundObjectEntry[] = []
+    const resolvedObjectIds = new Set<string>()
 
     try {
       for (const binding of entry.materialBindings) {
-        resolvedBindings.push(
-          this.resolveBindingTarget(
-            entry.id,
-            binding.objectId?.trim() || null,
-            binding.objectName?.trim() || null,
-            'resolveMaterialBindings'
-          )
+        const resolvedBinding = this.resolveBindingTarget(
+          entry.id,
+          binding.objectId?.trim() || null,
+          binding.objectName?.trim() || null,
+          'resolveMaterialBindings'
         )
+
+        if (resolvedObjectIds.has(resolvedBinding.objectId)) {
+          throw new CerebroError({
+            code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+            level: 'error',
+            message: `TSL graph "${entry.id}" contains duplicated material binding targets for object "${resolvedBinding.objectId}".`,
+            module: 'TSLManager',
+            phase: 'runtime',
+            action: 'resolveMaterialBindings',
+            context: {
+              graphId: entry.id,
+              objectId: resolvedBinding.objectId,
+              objectName: resolvedBinding.objectName,
+              resolvedObjectName: resolvedBinding.resolvedObjectName,
+            },
+          })
+        }
+
+        resolvedObjectIds.add(resolvedBinding.objectId)
+        resolvedBindings.push(resolvedBinding)
       }
 
       return resolvedBindings
@@ -588,6 +668,9 @@ export class TSLManager implements LifecycleParticipant {
     entry: InternalTSLGraphEntry
   ): TSLGraphRuntimeBindingSnapshot[] {
     const resolvedBindings: TSLGraphRuntimeBindingSnapshot[] = []
+    const bindingIds = new Set<string>()
+    const bindingAliases = new Set<string>()
+    const resolvedObjectIds = new Set<string>()
 
     try {
       for (const binding of entry.runtimeBindings) {
@@ -607,19 +690,75 @@ export class TSLManager implements LifecycleParticipant {
           })
         }
 
+        if (bindingIds.has(bindingId)) {
+          throw new CerebroError({
+            code: TSL_ERROR_CODES.RUNTIME_BINDING_FAILED,
+            level: 'error',
+            message: `TSL graph "${entry.id}" contains a duplicated runtime binding id "${bindingId}".`,
+            module: 'TSLManager',
+            phase: 'runtime',
+            action: 'resolveRuntimeBindings',
+            context: {
+              graphId: entry.id,
+              bindingId,
+            },
+          })
+        }
+
+        bindingIds.add(bindingId)
         const resolvedTarget = this.resolveBindingTarget(
           entry.id,
           binding.objectId?.trim() || null,
           binding.objectName?.trim() || null,
           'resolveRuntimeBindings'
         )
+        const bindingAlias = binding.alias?.trim() || null
+
+        if (bindingAlias && bindingAliases.has(bindingAlias)) {
+          throw new CerebroError({
+            code: TSL_ERROR_CODES.RUNTIME_BINDING_FAILED,
+            level: 'error',
+            message: `TSL graph "${entry.id}" contains a duplicated runtime binding alias "${bindingAlias}".`,
+            module: 'TSLManager',
+            phase: 'runtime',
+            action: 'resolveRuntimeBindings',
+            context: {
+              graphId: entry.id,
+              bindingId,
+              alias: bindingAlias,
+            },
+          })
+        }
+
+        if (resolvedObjectIds.has(resolvedTarget.objectId)) {
+          throw new CerebroError({
+            code: TSL_ERROR_CODES.RUNTIME_BINDING_FAILED,
+            level: 'error',
+            message: `TSL graph "${entry.id}" contains duplicated runtime binding targets for object "${resolvedTarget.objectId}".`,
+            module: 'TSLManager',
+            phase: 'runtime',
+            action: 'resolveRuntimeBindings',
+            context: {
+              graphId: entry.id,
+              bindingId,
+              objectId: resolvedTarget.objectId,
+              objectName: resolvedTarget.objectName,
+              resolvedObjectName: resolvedTarget.resolvedObjectName,
+            },
+          })
+        }
+
+        if (bindingAlias) {
+          bindingAliases.add(bindingAlias)
+        }
+        resolvedObjectIds.add(resolvedTarget.objectId)
 
         resolvedBindings.push({
           id: bindingId,
           objectId: resolvedTarget.objectId,
           objectName: resolvedTarget.objectName,
           resolvedObjectName: resolvedTarget.resolvedObjectName,
-          alias: binding.alias?.trim() || null,
+          alias: bindingAlias,
           transform: resolvedTarget.transform,
         })
       }

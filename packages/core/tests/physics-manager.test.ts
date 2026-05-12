@@ -703,6 +703,86 @@ describe('PhysicsManager', () => {
     })
   })
 
+  it('rejects physics world start when backend bindings duplicate the same backend target', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+      acquire: vi.fn(async () => undefined),
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+          alias: 'primary',
+        },
+        {
+          backendId: 'rapier-runtime',
+          alias: 'secondary',
+        },
+      ],
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+        message:
+          'Physics world "default-world" contains a duplicated backend binding target "rapier-runtime".',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          backendId: 'rapier-runtime',
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects physics world start when backend bindings duplicate the same alias', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerBackend({
+      id: 'constraint-runtime',
+      kind: 'constraint-solver',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+          alias: 'shared-backend',
+        },
+        {
+          backendId: 'constraint-runtime',
+          alias: 'shared-backend',
+        },
+      ],
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+        message:
+          'Physics world "default-world" contains a duplicated backend binding alias "shared-backend".',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          backendId: 'constraint-runtime',
+          alias: 'shared-backend',
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
   it('rejects physics world start when a registered body does not resolve to a scene object', async () => {
     const { manager } = createPhysicsManager('webgpu', {
       runtimeObjects: [],
@@ -743,6 +823,176 @@ describe('PhysicsManager', () => {
     })
   })
 
+  it('rejects physics world start when multiple bodies resolve to the same runtime object', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+        },
+      ],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+    })
+    manager.registerBody({
+      id: 'robot-shadow-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      objectName: 'Robot',
+      bodyType: 'kinematic',
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics world "default-world" contains duplicated body runtime binding targets for object "mesh-1".',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-shadow-body',
+          objectId: 'mesh-1',
+          resolvedObjectName: 'Robot',
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects physics world start when a dynamic body lacks a positive mass', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+        },
+      ],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics body "robot-body" in world "default-world" requires a positive mass because it is declared as dynamic.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-body',
+          bodyType: 'dynamic',
+          mass: null,
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects physics world start when a non-dynamic body declares a positive mass', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+        },
+      ],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'static',
+      mass: 5,
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics body "robot-body" in world "default-world" cannot declare a positive mass because it is not dynamic.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-body',
+          bodyType: 'static',
+          mass: 5,
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects physics world start when body mass metadata is not a finite non-negative number', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [
+        {
+          backendId: 'rapier-runtime',
+        },
+      ],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'kinematic',
+      mass: Number.NaN,
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics body "robot-body" in world "default-world" requires a finite non-negative mass value when mass metadata is provided.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-body',
+          bodyType: 'kinematic',
+          mass: Number.NaN,
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
   it('rolls back acquired backends when a later backend acquire fails', async () => {
     const { manager } = createPhysicsManager('webgpu')
     const release = vi.fn(async () => undefined)
@@ -777,6 +1027,7 @@ describe('PhysicsManager', () => {
       worldId: 'default-world',
       objectId: 'mesh-1',
       bodyType: 'dynamic',
+      mass: 8,
     })
 
     await expect(manager.startWorld('default-world')).rejects.toMatchObject({
@@ -827,6 +1078,7 @@ describe('PhysicsManager', () => {
       worldId: 'default-world',
       objectId: 'mesh-1',
       bodyType: 'dynamic',
+      mass: 8,
     })
 
     await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
@@ -910,6 +1162,7 @@ describe('PhysicsManager', () => {
       bodyType: 'dynamic',
       coordinate: vi.fn(async () => undefined),
       decoordinate: decoordinateRobot,
+      mass: 8,
     })
     manager.registerBody({
       id: 'armature-body',

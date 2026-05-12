@@ -521,6 +521,169 @@ describe('TSLManager', () => {
     objectManager.disposeObject(mesh)
   })
 
+  it('rejects duplicated material binding targets within the same graph', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    mesh.name = 'robot'
+    objectManager.add(mesh)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      materialBindings: [
+        {
+          objectName: 'robot',
+          color: '#ff8800',
+        },
+        {
+          objectId: mesh.uuid,
+          wireframe: true,
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        message:
+          `TSL graph "toon-surface" contains duplicated material binding targets for object "${mesh.uuid}".`,
+        context: expect.objectContaining({
+          graphId: 'toon-surface',
+          objectId: mesh.uuid,
+          resolvedObjectName: 'robot',
+        }),
+      },
+    })
+
+    expect(manager.state.totalBoundObjectCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('rejects material bindings with an empty color override', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    mesh.name = 'robot'
+    objectManager.add(mesh)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      materialBindings: [
+        {
+          objectName: 'robot',
+          color: '   ',
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        message:
+          'TSL graph "toon-surface" contains a material binding with an empty color override.',
+        context: expect.objectContaining({
+          graphId: 'toon-surface',
+          objectId: mesh.uuid,
+          color: '   ',
+        }),
+      },
+    })
+
+    expect(manager.state.totalBoundObjectCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('rejects material bindings with invalid override metadata', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    mesh.name = 'robot'
+    objectManager.add(mesh)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'broken-color-graph',
+      materialBindings: [
+        {
+          objectName: 'robot',
+          color: Number.NaN as never,
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('broken-color-graph')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        message:
+          'TSL graph "broken-color-graph" contains a material binding with an invalid color override.',
+        context: expect.objectContaining({
+          graphId: 'broken-color-graph',
+          objectId: mesh.uuid,
+          color: Number.NaN,
+        }),
+      },
+    })
+
+    manager.registerGraph({
+      id: 'broken-wireframe-graph',
+      materialBindings: [
+        {
+          objectName: 'robot',
+          wireframe: 'yes' as never,
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('broken-wireframe-graph')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        message:
+          'TSL graph "broken-wireframe-graph" contains a material binding with an invalid wireframe override.',
+        context: expect.objectContaining({
+          graphId: 'broken-wireframe-graph',
+          objectId: mesh.uuid,
+          wireframe: 'yes',
+        }),
+      },
+    })
+
+    expect(manager.state.totalBoundObjectCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+
+    objectManager.disposeObject(mesh)
+  })
+
   it('coordinates graph runtime bindings through resolved object snapshots and clears them on deactivate', async () => {
     const diagnosticsManager = createDiagnosticsManager()
     const capabilityManager = createCapabilityStub('webgpu')
@@ -646,6 +809,163 @@ describe('TSLManager', () => {
         },
       ],
     })
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('rejects duplicated runtime binding ids within the same graph', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    mesh.name = 'robot'
+    objectManager.add(mesh)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      runtimeBindings: [
+        {
+          id: 'hero-object',
+          objectName: 'robot',
+          alias: 'hero-primary',
+        },
+        {
+          id: 'hero-object',
+          objectId: mesh.uuid,
+          alias: 'hero-secondary',
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'TSL graph "toon-surface" contains a duplicated runtime binding id "hero-object".',
+        context: expect.objectContaining({
+          graphId: 'toon-surface',
+          bindingId: 'hero-object',
+        }),
+      },
+    })
+
+    expect(manager.state.totalBoundObjectCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('rejects duplicated runtime binding aliases within the same graph', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const hero = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    hero.name = 'robot'
+    const sidekick = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    sidekick.name = 'assistant'
+    objectManager.add(hero)
+    objectManager.add(sidekick)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      runtimeBindings: [
+        {
+          id: 'hero-object',
+          objectName: 'robot',
+          alias: 'shared-runtime',
+        },
+        {
+          id: 'assistant-object',
+          objectName: 'assistant',
+          alias: 'shared-runtime',
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'TSL graph "toon-surface" contains a duplicated runtime binding alias "shared-runtime".',
+        context: expect.objectContaining({
+          graphId: 'toon-surface',
+          bindingId: 'assistant-object',
+          alias: 'shared-runtime',
+        }),
+      },
+    })
+
+    expect(manager.state.totalBoundObjectCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+
+    objectManager.disposeObject(hero)
+    objectManager.disposeObject(sidekick)
+  })
+
+  it('rejects duplicated runtime binding targets within the same graph', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    mesh.name = 'robot'
+    objectManager.add(mesh)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      runtimeBindings: [
+        {
+          id: 'hero-object',
+          objectName: 'robot',
+          alias: 'hero-primary',
+        },
+        {
+          id: 'hero-shadow-object',
+          objectId: mesh.uuid,
+          alias: 'hero-secondary',
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          `TSL graph "toon-surface" contains duplicated runtime binding targets for object "${mesh.uuid}".`,
+        context: expect.objectContaining({
+          graphId: 'toon-surface',
+          bindingId: 'hero-shadow-object',
+          objectId: mesh.uuid,
+          resolvedObjectName: 'robot',
+        }),
+      },
+    })
+
+    expect(manager.state.totalBoundObjectCount).toBe(0)
     expect(manager.state.activeRuntimeBindingCount).toBe(0)
 
     objectManager.disposeObject(mesh)

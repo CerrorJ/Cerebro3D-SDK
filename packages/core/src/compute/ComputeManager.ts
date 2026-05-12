@@ -27,6 +27,8 @@ interface InternalComputeResourceEntry {
   kind: ComputeResourceDefinition['kind']
   size: number | null
   format: string | null
+  bufferAlignment: number | null
+  textureExtent: [number, number, number] | null
   acquire: ComputeResourceDefinition['acquire']
   release: ComputeResourceDefinition['release']
   lastAcquiredAt: number | null
@@ -120,6 +122,12 @@ export class ComputeManager implements LifecycleParticipant {
       kind: definition.kind,
       size: definition.size ?? null,
       format: definition.format?.trim() || null,
+      bufferAlignment:
+        definition.kind === 'storage-buffer' ? definition.bufferAlignment ?? null : null,
+      textureExtent:
+        definition.kind === 'storage-texture'
+          ? definition.textureExtent ?? null
+          : null,
       acquire: definition.acquire,
       release: definition.release,
       lastAcquiredAt: null,
@@ -438,6 +446,8 @@ export class ComputeManager implements LifecycleParticipant {
       kind: resource.kind,
       size: resource.size,
       format: resource.format,
+      bufferAlignment: resource.bufferAlignment,
+      textureExtent: resource.textureExtent,
       activeBindingCount: claims.length,
       ownerTaskIds: claims.map((claim) => claim.taskId),
       lastAcquiredAt: resource.lastAcquiredAt,
@@ -485,6 +495,8 @@ export class ComputeManager implements LifecycleParticipant {
       alias: binding.alias?.trim() || null,
       size: resource?.size ?? null,
       format: resource?.format ?? null,
+      bufferAlignment: resource?.bufferAlignment ?? null,
+      textureExtent: resource?.textureExtent ?? null,
     }
   }
 
@@ -511,6 +523,8 @@ export class ComputeManager implements LifecycleParticipant {
       origin: binding.origin ?? null,
       size: binding.size ?? null,
       format: resource?.format ?? null,
+      bufferAlignment: resource?.bufferAlignment ?? null,
+      textureExtent: resource?.textureExtent ?? null,
     }
   }
 
@@ -518,6 +532,9 @@ export class ComputeManager implements LifecycleParticipant {
     task: InternalComputeTaskEntry,
     attempt: number
   ): ResolvedComputeTaskBinding[] {
+    const boundResourceIds = new Set<string>()
+    const boundAliases = new Set<string>()
+
     return task.resourceBindings.map((binding) => {
       const resourceId = binding.resourceId.trim()
 
@@ -533,6 +550,23 @@ export class ComputeManager implements LifecycleParticipant {
             taskId: task.id,
             backend: task.backend,
             attempt,
+          },
+        })
+      }
+
+      if (boundResourceIds.has(resourceId)) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+          level: 'error',
+          message: `Compute task "${task.id}" contains a duplicated resource binding for "${resourceId}".`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            resourceId,
           },
         })
       }
@@ -557,6 +591,25 @@ export class ComputeManager implements LifecycleParticipant {
       }
 
       const snapshot = this.toTaskBindingSnapshot(binding)
+      const alias = snapshot.alias
+
+      if (alias && boundAliases.has(alias)) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+          level: 'error',
+          message: `Compute task "${task.id}" contains a duplicated resource alias "${alias}".`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            resourceId,
+            alias,
+          },
+        })
+      }
 
       if (this.hasResourceConflict(resourceId, snapshot.access)) {
         this.throwStructuredError({
@@ -579,6 +632,12 @@ export class ComputeManager implements LifecycleParticipant {
         })
       }
 
+      boundResourceIds.add(resourceId)
+
+      if (alias) {
+        boundAliases.add(alias)
+      }
+
       return {
         resource,
         snapshot,
@@ -594,6 +653,7 @@ export class ComputeManager implements LifecycleParticipant {
     const bindingsByResourceId = new Map<string, ResolvedComputeTaskBinding>()
     const bindingsByAlias = new Map<string, ResolvedComputeTaskBinding>()
     const bindingIds = new Set<string>()
+    const runtimeBindingAliases = new Set<string>()
 
     for (const binding of resourceBindings) {
       bindingsByResourceId.set(binding.snapshot.resourceId, binding)
@@ -640,6 +700,26 @@ export class ComputeManager implements LifecycleParticipant {
       }
       bindingIds.add(bindingId)
 
+      const bindingAlias = binding.alias?.trim() || null
+
+      if (bindingAlias && runtimeBindingAliases.has(bindingAlias)) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `Compute task "${task.id}" contains a duplicated runtime binding alias "${bindingAlias}".`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            bindingId,
+            alias: bindingAlias,
+          },
+        })
+      }
+
       const resourceBinding =
         this.resolveTaskRuntimeBindingResourceBinding(binding, bindingsByResourceId, bindingsByAlias)
 
@@ -660,6 +740,10 @@ export class ComputeManager implements LifecycleParticipant {
             resourceAlias: binding.resourceAlias?.trim() || null,
           },
         })
+      }
+
+      if (bindingAlias) {
+        runtimeBindingAliases.add(bindingAlias)
       }
 
       return {
@@ -731,9 +815,47 @@ export class ComputeManager implements LifecycleParticipant {
       }
 
       const byteOffset = binding.byteOffset ?? 0
-      const byteLength = binding.byteLength ?? resourceBinding.snapshot.size
+      const byteLength =
+        binding.byteLength ??
+        (resourceBinding.snapshot.size === null
+          ? null
+          : resourceBinding.snapshot.size - byteOffset)
+      const resourceSize = resourceBinding.snapshot.size
+      const bufferAlignment = resourceBinding.snapshot.bufferAlignment
 
-      if (byteOffset < 0 || (byteLength !== null && byteLength <= 0)) {
+      if (
+        bufferAlignment !== null &&
+        (!this.isPositiveInteger(bufferAlignment) || bufferAlignment <= 1)
+      ) {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+          level: 'error',
+          message: `Compute runtime binding "${binding.id.trim()}" requires a valid storage-buffer alignment metadata value.`,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            bindingId: binding.id.trim(),
+            resourceId: resourceBinding.snapshot.resourceId,
+            bufferAlignment,
+          },
+        })
+      }
+
+      if (
+        !this.isNonNegativeInteger(byteOffset) ||
+        (byteLength !== null && !this.isPositiveInteger(byteLength)) ||
+        (bufferAlignment !== null &&
+          (byteOffset % bufferAlignment !== 0 ||
+            (byteLength !== null && byteLength % bufferAlignment !== 0))) ||
+        (resourceSize !== null &&
+          (!this.isNonNegativeInteger(resourceSize) ||
+            byteOffset > resourceSize ||
+            (byteLength !== null && byteOffset + byteLength > resourceSize)))
+      ) {
         this.throwStructuredError({
           code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
           level: 'error',
@@ -746,6 +868,9 @@ export class ComputeManager implements LifecycleParticipant {
             backend: task.backend,
             attempt,
             bindingId: binding.id.trim(),
+            resourceId: resourceBinding.snapshot.resourceId,
+            resourceSize,
+            bufferAlignment,
             byteOffset,
             byteLength,
           },
@@ -766,6 +891,8 @@ export class ComputeManager implements LifecycleParticipant {
         origin: null,
         size: null,
         format: resourceBinding.snapshot.format,
+        bufferAlignment: resourceBinding.snapshot.bufferAlignment,
+        textureExtent: resourceBinding.snapshot.textureExtent,
       }
     }
 
@@ -788,12 +915,59 @@ export class ComputeManager implements LifecycleParticipant {
       })
     }
 
+    if (!resourceBinding.snapshot.format) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        level: 'error',
+        message: `Compute runtime binding "${binding.id.trim()}" requires storage-texture format metadata.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend: task.backend,
+          attempt,
+          bindingId: binding.id.trim(),
+          resourceId: resourceBinding.snapshot.resourceId,
+          resourceKind: resourceBinding.snapshot.resourceKind,
+        },
+      })
+    }
+
+    const textureExtent = resourceBinding.snapshot.textureExtent
+
+    if (!textureExtent || textureExtent.some((value) => !this.isPositiveInteger(value))) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        level: 'error',
+        message: `Compute runtime binding "${binding.id.trim()}" requires a valid storage-texture extent.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend: task.backend,
+          attempt,
+          bindingId: binding.id.trim(),
+          resourceId: resourceBinding.snapshot.resourceId,
+          textureExtent,
+        },
+      })
+    }
+
     const origin = binding.origin ?? [0, 0, 0]
     const size = binding.size ?? [1, 1, 1]
-    const hasInvalidOrigin = origin.some((value) => value < 0)
-    const hasInvalidSize = size.some((value) => value <= 0)
+    const [extentX, extentY, extentZ] = textureExtent
+    const hasInvalidOrigin = origin.some(
+      (value) => !this.isNonNegativeInteger(value)
+    )
+    const hasInvalidSize = size.some((value) => !this.isPositiveInteger(value))
+    const exceedsTextureExtent =
+      origin[0] + size[0] > extentX ||
+      origin[1] + size[1] > extentY ||
+      origin[2] + size[2] > extentZ
 
-    if (hasInvalidOrigin || hasInvalidSize) {
+    if (hasInvalidOrigin || hasInvalidSize || exceedsTextureExtent) {
       this.throwStructuredError({
         code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
         level: 'error',
@@ -808,6 +982,7 @@ export class ComputeManager implements LifecycleParticipant {
           bindingId: binding.id.trim(),
           origin,
           size,
+          textureExtent,
         },
       })
     }
@@ -826,6 +1001,8 @@ export class ComputeManager implements LifecycleParticipant {
       origin,
       size,
       format: resourceBinding.snapshot.format,
+      bufferAlignment: resourceBinding.snapshot.bufferAlignment,
+      textureExtent,
     }
   }
 
@@ -1016,6 +1193,14 @@ export class ComputeManager implements LifecycleParticipant {
       attempt,
       runtimeBindings,
     }
+  }
+
+  private isNonNegativeInteger(value: number): boolean {
+    return Number.isFinite(value) && Number.isInteger(value) && value >= 0
+  }
+
+  private isPositiveInteger(value: number): boolean {
+    return Number.isFinite(value) && Number.isInteger(value) && value > 0
   }
 
   private throwStructuredError(

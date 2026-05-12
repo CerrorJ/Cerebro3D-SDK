@@ -685,3 +685,219 @@
 - 这层升级的意义是：
   - Phase E dogfood 已开始具备更正式的 example / demo / handoff workflow surface
   - 后续继续扩展标准消费路径时，不必把流程说明和入口分散回页面逻辑
+
+## 33. 2026-05-12 Phase E Dogfood Artifact Catalog Update
+
+- `apps/playground` 当前继续把阶段 `E` dogfood 从“标准 workflow manifest”推进到“可消费 artifact catalog”：
+  - `apps/playground/src/phase-e-dogfood-artifacts.ts` 已进入页面消费面
+  - artifact 定义把 workflow、action、目标受众、使用场景与报告内容绑定在一起
+  - 当前覆盖：
+    - recommended handoff markdown
+    - recommended archive markdown
+    - automation JSON snapshot
+    - quick status summary
+- `App.vue` 现在通过 artifact registry 渲染 `Example Artifacts` 区域，并复用既有 action executor 执行 copy / download / suite shortcut。
+- 本轮意义是：
+  - Phase E dogfood 的产物不再只是“有报告按钮”，而是有了面向 example / demo / handoff / automation 的稳定消费目录
+  - 后续继续补正式 demo 或自动化回归时，可以优先扩展 artifact catalog，而不是回到页面里硬编码导出入口
+
+## 34. 2026-05-12 Compute Runtime Range Semantics Update
+
+- `ComputeManager` 当前继续从首轮 `task/runtimeBindings` coordination 推进到更细粒度 runtime 视图校验：
+  - `buffer-range` 现在会校验 `byteOffset / byteLength` 必须是整数范围
+  - 当资源声明了 `size` 时，`buffer-range` 不得越过资源边界
+  - 未显式声明 `byteLength` 时，会按 `resource.size - byteOffset` 推导剩余可用范围，而不是无条件使用完整资源大小
+  - `texture-region` 现在会校验 `origin / size` 均为整数区域，避免浮点 region 进入 runtime coordination
+- 本轮继续保持：
+  - 不暴露底层 GPU buffer / texture 实例
+  - 非法 runtime view 走结构化 `RUNTIME_BINDING_FAILED`
+  - 失败发生在 acquire / coordinate / run 之前，不留下 active resource claim 或 runtime binding
+- 本轮已补定向测试：
+  - buffer range 越界时任务不会执行
+  - texture region 非整数时任务不会执行
+  - active binding 与 active runtime binding 都保持清零
+
+## 35. 2026-05-12 Compute Binding Conflict Semantics Update
+
+- `ComputeManager` 当前继续补齐 task 自身 `resourceBindings` 的冲突边界：
+  - 同一 task 中不允许重复绑定同一个 `resourceId`
+  - 同一 task 中不允许多个 resource binding 复用同一个 alias
+  - 这两类歧义都会在 runtime acquire 之前以结构化 `TASK_BINDING_FAILED` 失败
+- 本轮意义是：
+  - runtime binding 通过 `resourceAlias` 查找资源时，不再需要承受 task 内部 alias 歧义
+  - task 的资源视图在进入 runtime coordination 前已经具备唯一性约束
+  - 继续保持 facade-only，不引入底层 GPU 资源细节泄漏
+- 本轮已补定向测试：
+  - duplicated resource binding 不会进入 task.run
+  - duplicated resource alias 不会进入 task.run
+  - active binding 与 active runtime binding 都保持清零
+
+## 36. 2026-05-12 Compute Runtime Binding Alias Semantics Update
+
+- `ComputeManager` 当前继续补齐 `runtimeBindings` 自身的命名边界：
+  - 同一 task 中不允许多个 runtime binding 复用同一个 alias
+  - duplicated runtime binding alias 会在 runtime coordination 之前以结构化 `RUNTIME_BINDING_FAILED` 失败
+- 本轮意义是：
+  - `runtimeBindings` 的命名视图现在同时具备 `id` 唯一性与 `alias` 唯一性
+  - 继续保持 task-local runtime 视图单义，避免后续 richer runtime semantics 复用 alias 时引入歧义
+  - 失败仍发生在 acquire / coordinate / run 之前，不留下 active resource claim 或 runtime binding
+- 本轮已补定向测试：
+  - duplicated runtime binding alias 不会进入 task.run
+  - active binding 与 active runtime binding 都保持清零
+
+## 37. 2026-05-12 Compute Texture Metadata Semantics Update
+
+- `ComputeManager` 当前继续补齐 `texture-region` runtime binding 的 texture metadata 约束：
+  - `storage-texture` 资源新增 `textureExtent`
+  - `ComputeState` / resource binding snapshot / runtime binding snapshot 同步暴露 `textureExtent`
+  - `texture-region` 现在要求：
+    - 资源必须声明 `format`
+    - 资源必须声明有效的 `textureExtent`
+    - `origin + size` 不得越过声明的 texture extent
+- 本轮意义是：
+  - `texture-region` 不再只是“形状像对了就继续跑”，而是有了更接近真实 runtime view 的受控边界
+  - facade / diagnostics / dogfood snapshot 现在都能读到 texture extent 语义
+  - 非法 texture metadata 或越界 region 会在 coordination 前以结构化 `RUNTIME_BINDING_FAILED` 失败
+- 本轮已补定向测试：
+  - 缺少 `format` 的 storage-texture 不会进入 task.run
+  - 缺少 `textureExtent` 的 storage-texture 不会进入 task.run
+  - 越过 texture extent 的 region 不会进入 task.run
+
+## 38. 2026-05-12 Compute Buffer Alignment Semantics Update
+
+- `ComputeManager` 当前继续补齐 `buffer-range` runtime binding 的 buffer metadata 约束：
+  - `storage-buffer` 资源新增可选 `bufferAlignment`
+  - `ComputeState`、resource binding snapshot、runtime binding snapshot 同步暴露 `bufferAlignment`
+  - 当资源声明了 `bufferAlignment` 时：
+    - metadata 本身必须是有效的正整数且大于 `1`
+    - `byteOffset / byteLength` 都必须满足该 alignment
+- 本轮意义是：
+  - `buffer-range` 不再只做“整数 + 不越界”校验，也开始承接更贴近真实 runtime view 的对齐语义
+  - 对齐要求是 metadata-aware 的，不会强行改写未声明 alignment 的既有调用方
+  - 非法 alignment metadata 或 misaligned range 会在 coordination 前以结构化 `RUNTIME_BINDING_FAILED` 失败
+- 本轮已补定向测试：
+  - 无效 `bufferAlignment` metadata 不会进入 task.run
+  - 不满足 alignment 的 `buffer-range` 不会进入 task.run
+
+## 39. 2026-05-12 WebGPU PostFX Binding Naming Semantics Update
+
+- `WebGPUPostFXManager` 当前继续补齐 effect 内部 `postProcessingBindings` 的 naming 边界：
+  - 既有 `id` 唯一性约束继续保留
+  - 同一 effect 中不允许多个 post-processing binding 复用同一个 alias
+  - duplicated alias 会在 post-processing coordination 前以结构化 `POSTPROCESSING_BINDING_FAILED` 失败
+- 本轮意义是：
+  - `postProcessingBindings` 现在同时具备 `id` 唯一性与 `alias` 唯一性
+  - effect 内部的 naming 语义更单义，后续继续扩 richer coordination 语义时不容易把 binding surface 搅混
+  - 失败仍发生在 enable 主流程早期，不会留下 active pipeline claim 或 active post-processing binding
+- 本轮已补定向测试：
+  - duplicated post-processing binding alias 不会进入 effect.enable
+  - active binding 与 active post-processing binding 都保持清零
+
+## 40. 2026-05-12 WebGPU PostFX Pipeline Naming Semantics Update
+
+- `WebGPUPostFXManager` 当前继续补齐 effect 内部 `pipelineBindings` 的 naming 边界：
+  - 同一 effect 中不允许多个 pipeline binding 复用同一个 alias
+  - duplicated pipeline binding alias 会在 pipeline acquire 前以结构化 `EFFECT_BINDING_FAILED` 失败
+- 本轮意义是：
+  - `pipelineBindings` 当前也具备了明确的 alias 唯一性约束
+  - effect 内部的 pipeline naming 与 post-processing binding naming 现在更对称，后续继续扩 richer coordination 语义时更稳
+  - 失败仍发生在 enable 主流程早期，不会留下 active pipeline claim 或 active post-processing binding
+- 本轮已补定向测试：
+  - duplicated pipeline binding alias 不会进入 effect.enable
+  - active binding 与 active post-processing binding 都保持清零
+
+## 41. 2026-05-12 WebGPU PostFX Pipeline Stage Contract Update
+
+- `WebGPUPostFXManager` 当前继续补齐 effect 内部 `pipelineBindings` 的 stage contract：
+  - 当 binding 显式声明 `stage` 时，必须与已注册 pipeline 的 `stage` 保持一致
+  - 若两者不一致，会在 pipeline acquire 之前以结构化 `EFFECT_BINDING_FAILED` 失败
+  - 当 binding 省略 `stage` 时，runtime snapshot 与 lifecycle context 继续继承 registered pipeline 的 `stage`
+- 本轮意义是：
+  - `pipelineBindings` 现在不只是 `pipelineId + alias` 的 naming surface，也开始具备 metadata-aware 的 stage 契约
+  - effect authoring 与 registered pipeline metadata 之间的约束更明确，避免把错误 stage 带入 enable 主流程
+  - 失败仍发生在 enable 早期，不会留下 active pipeline claim 或 active post-processing binding
+- 本轮已补定向测试：
+  - 显式 stage mismatch 不会进入 pipeline acquire
+  - 省略 stage 的 binding 会继承 registered pipeline stage
+
+## 42. 2026-05-12 WebGPU PostFX Binding Target Uniqueness Update
+
+- `WebGPUPostFXManager` 当前继续补齐 effect 内部 binding surface 的目标唯一性约束：
+  - 同一 effect 中不允许多个 `pipelineBindings` 重复命中同一个 `pipelineId`
+  - 同一 effect 中不允许多个 `postProcessingBindings` 重复命中同一个 `kind`
+  - duplicated pipeline target 会在 acquire 前以结构化 `EFFECT_BINDING_FAILED` 失败
+  - duplicated post-processing kind 会在 coordination 前以结构化 `POSTPROCESSING_BINDING_FAILED` 失败
+- 本轮意义是：
+  - effect binding surface 现在不只是 `id / alias / stage` 更清晰，也避免了“同一目标被多次绑定”的 runtime 歧义
+  - `postProcessingBindings` 不再允许同一轮 enable 对同一个 coordination target 重复覆写
+  - 失败仍发生在 enable 早期，不会留下 active pipeline claim 或 active post-processing binding
+- 本轮已补定向测试：
+  - duplicated pipeline target 不会进入 pipeline acquire
+  - duplicated post-processing kind 不会进入 effect.enable
+
+## 43. 2026-05-12 Physics Binding Target Uniqueness Update
+
+- `PhysicsManager` 当前继续补齐 world 内部 backend binding / body runtime binding 的目标唯一性约束：
+  - 同一 world 中不允许多个 `backendBindings` 重复命中同一个 `backendId`
+  - 同一 world 中不允许多个 `backendBindings` 复用同一个 `alias`
+  - 同一 world 中不允许多个 body runtime binding 最终解析到同一个 scene object
+  - duplicated backend target / alias 会在 backend acquire 前以结构化 `WORLD_BINDING_FAILED` 失败
+  - duplicated body runtime target 会在 runtime coordination 前以结构化 `BODY_BINDING_FAILED` 失败
+- 本轮意义是：
+  - `PhysicsManager` 现在不仅能保证 backend / object 可解析，还能保证 world 内部 binding surface 不会把同一目标重复消费
+  - backend binding naming 与 target uniqueness 语义开始更对称，和 `ComputeManager / WebGPUPostFXManager` 的收口风格保持一致
+  - 失败仍发生在 start 早期，不会留下 active backend claim 或 active runtime binding
+- 本轮已补定向测试：
+  - duplicated backend target 不会进入 backend acquire
+  - duplicated backend alias 不会进入 backend acquire
+  - duplicated body runtime target 不会进入 world.start
+
+## 44. 2026-05-12 TSL Binding Target Uniqueness Update
+
+- `TSLManager` 当前继续补齐 graph 内部 material/runtime binding 的目标唯一性约束：
+  - 同一 graph 中不允许多个 `materialBindings` 最终命中同一个 object target
+  - 同一 graph 中不允许多个 `runtimeBindings` 重复命中同一个 `id`
+  - 同一 graph 中不允许多个 `runtimeBindings` 复用同一个 `alias`
+  - 同一 graph 中不允许多个 `runtimeBindings` 最终命中同一个 object target
+  - duplicated material target 会在 material binding resolution 阶段以结构化 `GRAPH_BINDING_FAILED` 失败
+  - duplicated runtime id / alias / target 会在 runtime binding resolution 阶段以结构化 `RUNTIME_BINDING_FAILED` 失败
+- 本轮意义是：
+  - `TSLManager` 现在不仅能解析 object target、阻止跨 graph owner 冲突，也开始保证 graph 内部 binding surface 自身不含歧义
+  - runtime binding naming 与 target uniqueness 语义开始更完整，对后续 richer runtime metadata 更友好
+  - 失败仍发生在 activation 早期，不会留下 total bound object 或 active runtime binding
+- 本轮已补定向测试：
+  - duplicated material target 不会进入 graph.activate
+  - duplicated runtime id 不会进入 graph.activate
+  - duplicated runtime alias 不会进入 graph.activate
+  - duplicated runtime target 不会进入 graph.activate
+
+## 45. 2026-05-12 Physics Body Mass Metadata Update
+
+- `PhysicsManager` 当前继续补齐 body runtime binding 的 `bodyType / mass` metadata 语义：
+  - 当 body 声明 `mass` 时，必须是有限且不小于 `0` 的数值
+  - `dynamic` body 现在要求显式声明一个大于 `0` 的 `mass`
+  - 非 `dynamic` body 不允许声明正质量
+  - 非法 mass metadata 会在 body runtime binding resolution 阶段以结构化 `BODY_BINDING_FAILED` 失败
+- 本轮意义是：
+  - `PhysicsManager` 现在不只校验 object target 能否解析、world 内部 target 是否重复，也开始约束 body metadata 本身是否符合 runtime 语义
+  - `bodyType` 与 `mass` 的 authoring 关系更明确，后续接真实 physics backend 时更不容易把歧义带进 start/step 主流程
+  - 失败仍发生在 world start 早期，不会留下 active backend claim 或 active runtime binding
+- 本轮已补定向测试：
+  - dynamic body 缺少正质量时不会进入 world.start
+  - 非 dynamic body 声明正质量时不会进入 world.start
+  - 非法 mass metadata 不会进入 world.start
+
+## 46. 2026-05-12 TSL Material Override Metadata Update
+
+- `TSLManager` 当前继续补齐 material binding 的 override metadata 语义：
+  - 当 `color` override 存在时，字符串值不能为空白串，数字值必须是有限数
+  - 当 `wireframe` override 存在时，必须是布尔值
+  - 非法 material override metadata 会在 material binding apply 阶段以结构化 `GRAPH_BINDING_FAILED` 失败
+- 本轮意义是：
+  - `TSLManager` 现在不只校验 graph 内部 target 是否重复、target 能否解析，也开始约束 override metadata 本身是否满足最小运行时语义
+  - material override authoring surface 更明确，能更早阻止空颜色、非有限颜色数值、以及非布尔 wireframe 之类的歧义输入
+  - 失败仍发生在 activation 早期，不会留下 total bound object 或 active runtime binding
+- 本轮已补定向测试：
+  - 空白 color override 不会进入 graph.activate
+  - 非法 color override 不会进入 graph.activate
+  - 非法 wireframe override 不会进入 graph.activate

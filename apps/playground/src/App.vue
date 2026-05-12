@@ -43,6 +43,10 @@ import {
   PHASE_E_DOGFOOD_ACTION_DEFINITIONS,
   type PhaseEDogfoodActionId,
 } from './phase-e-dogfood-actions'
+import {
+  buildPhaseEDogfoodArtifactDisplayDefinitions,
+  type PhaseEDogfoodArtifactDisplayDefinition,
+} from './phase-e-dogfood-artifacts'
 import { buildPhaseEDogfoodWorkflowDisplayDefinitions } from './phase-e-dogfood-workflows'
 import {
   PHASE_E_SCENARIO_DEFINITIONS,
@@ -128,6 +132,11 @@ const phaseEDogfoodActionDefinitions = PHASE_E_DOGFOOD_ACTION_DEFINITIONS
 const phaseEDogfoodWorkflowDefinitions =
   buildPhaseEDogfoodWorkflowDisplayDefinitions(
     phaseEScenarioDefinitions,
+    phaseEDogfoodActionDefinitions
+  )
+const phaseEDogfoodArtifactDefinitions =
+  buildPhaseEDogfoodArtifactDisplayDefinitions(
+    phaseEDogfoodWorkflowDefinitions,
     phaseEDogfoodActionDefinitions
   )
 const phaseEScenarioLabel = ref('idle')
@@ -1768,6 +1777,12 @@ const executePhaseEDogfoodWorkflow = async (
   }
 }
 
+const executePhaseEDogfoodArtifact = async (
+  artifact: PhaseEDogfoodArtifactDisplayDefinition
+) => {
+  await executePhaseEDogfoodAction(artifact.actionId)
+}
+
 const runPhaseEScenario = async (scenarioId: PhaseEScenarioId) => {
   const engine = engineRef.value
 
@@ -2844,6 +2859,49 @@ const resolveErrorMessage = (error: unknown): string => {
           </div>
           <pre class="phase-e-scenario-report-preview">{{ phaseEDogfoodReportPreview }}</pre>
         </article>
+        <div class="subsection-title">Example Artifacts</div>
+        <p class="subsection-description">
+          这些 artifact 把 workflow、导出动作与目标受众绑定在一起，适合作为 example、demo、handoff 或自动化消费的明确入口。
+        </p>
+        <div class="phase-e-scenario-actions">
+          <article
+            v-for="artifact in phaseEDogfoodArtifactDefinitions"
+            :key="artifact.id"
+            class="phase-e-scenario-action-card"
+          >
+            <div class="phase-e-scenario-action-title-row">
+              <div class="phase-e-scenario-action-title">{{ artifact.title }}</div>
+              <span
+                class="phase-e-scenario-action-badge"
+                :data-tone="artifact.recommended ? 'recommended' : 'neutral'"
+              >
+                {{ artifact.audience }}
+              </span>
+            </div>
+            <p class="phase-e-scenario-action-detail">{{ artifact.description }}</p>
+            <p class="phase-e-scenario-step-expectation">{{ artifact.whenToUse }}</p>
+            <div class="phase-e-artifact-meta">
+              <span>{{ artifact.workflowTitle }}</span>
+              <span>{{ artifact.actionButtonLabel }}</span>
+            </div>
+            <div class="phase-e-artifact-contents">
+              <span
+                v-for="content in artifact.contents"
+                :key="`${artifact.id}-${content}`"
+                class="phase-e-artifact-chip"
+              >
+                {{ content }}
+              </span>
+            </div>
+            <button
+              :class="artifact.recommended ? 'action-button' : 'secondary-button'"
+              type="button"
+              @click="executePhaseEDogfoodArtifact(artifact)"
+            >
+              {{ artifact.actionButtonLabel }}
+            </button>
+          </article>
+        </div>
         <button class="action-button" type="button" @click="activatePhaseEDogfoodTSL">Activate Phase E TSL Graph</button>
         <button class="secondary-button" type="button" @click="deactivatePhaseEDogfoodTSL">Deactivate Phase E TSL Graph</button>
         <button class="action-button" type="button" @click="runPhaseEDogfoodCompute">Run Phase E Compute Task</button>
@@ -3337,6 +3395,39 @@ h2 {
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.phase-e-artifact-meta,
+.phase-e-artifact-contents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.phase-e-artifact-meta {
+  margin-top: 10px;
+  color: #8bd3ff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.phase-e-artifact-contents {
+  margin-top: 8px;
+}
+
+.phase-e-artifact-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #a9bfd0;
+  font-size: 0.72rem;
+  line-height: 1.35;
 }
 
 .phase-e-scenario-counts {

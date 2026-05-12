@@ -176,6 +176,8 @@ function createMockModules() {
           kind: 'storage-buffer' | 'storage-texture'
           size: number | null
           format: string | null
+          bufferAlignment: number | null
+          textureExtent: [number, number, number] | null
           activeBindingCount: number
           ownerTaskIds: string[]
           lastAcquiredAt: number | null
@@ -201,6 +203,8 @@ function createMockModules() {
             alias: string | null
             size: number | null
             format: string | null
+            bufferAlignment: number | null
+            textureExtent: [number, number, number] | null
           }>
           boundRuntimeBindingCount: number
           boundRuntimeBindings: Array<{
@@ -217,6 +221,8 @@ function createMockModules() {
             origin: [number, number, number] | null
             size: [number, number, number] | null
             format: string | null
+            bufferAlignment: number | null
+            textureExtent: [number, number, number] | null
           }>
         }>,
       },
@@ -3531,6 +3537,8 @@ describe('EngineKernel high-risk boundaries', () => {
           kind: 'storage-buffer',
           size: 4096,
           format: null,
+          bufferAlignment: null,
+          textureExtent: null,
           activeBindingCount: 0,
           ownerTaskIds: [],
           lastAcquiredAt: null,
@@ -3559,6 +3567,8 @@ describe('EngineKernel high-risk boundaries', () => {
               alias: 'positions',
               size: 4096,
               format: null,
+              bufferAlignment: null,
+              textureExtent: null,
             },
           ],
           boundRuntimeBindingCount: 0,
