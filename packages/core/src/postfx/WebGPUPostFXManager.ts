@@ -679,6 +679,25 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
         })
       }
 
+      if (!this.isPipelineKindStageCompatible(pipeline.kind, pipeline.stage)) {
+        this.throwStructuredError({
+          code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+          level: 'error',
+          message: `WebGPU post-FX effect "${effect.id}" contains an incompatible pipeline kind/stage contract for pipeline "${pipelineId}".`,
+          module: 'WebGPUPostFXManager',
+          phase: 'runtime',
+          action: 'enableEffect',
+          context: {
+            effectId: effect.id,
+            backend: effect.backend,
+            enableCount,
+            pipelineId,
+            pipelineKind: pipeline.kind,
+            pipelineStage: pipeline.stage,
+          },
+        })
+      }
+
       if (this.hasPipelineConflict(pipelineId)) {
         this.throwStructuredError({
           code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
@@ -883,6 +902,17 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
 
   private hasActivePipelineClaims(pipelineId: string): boolean {
     return (this.activePipelineClaims.get(pipelineId) ?? []).length > 0
+  }
+
+  private isPipelineKindStageCompatible(
+    kind: InternalWebGPUPostFXPipelineEntry['kind'],
+    stage: InternalWebGPUPostFXPipelineEntry['stage']
+  ): boolean {
+    if (kind === 'compute') {
+      return stage === 'setup' || stage === 'main'
+    }
+
+    return stage === 'main' || stage === 'composite'
   }
 
   private async acquireResolvedBindings(

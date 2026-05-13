@@ -16,10 +16,47 @@ export interface PhysicsBackendLifecycleContext {
   registeredBodyCount: number
 }
 
+export interface PhysicsProviderWorldContext {
+  activeBackend: RenderBackendState
+  worldId: string
+  startCount: number
+  backend: PhysicsWorldBackendBindingSnapshot
+  registeredBodyCount: number
+  runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+}
+
+export interface PhysicsProviderBodyContext {
+  activeBackend: RenderBackendState
+  worldId: string
+  startCount: number
+  backend: PhysicsWorldBackendBindingSnapshot
+  body: PhysicsBodyRuntimeBindingSnapshot
+}
+
+export interface PhysicsProviderStepContext {
+  activeBackend: RenderBackendState
+  worldId: string
+  startCount: number
+  stepCount: number
+  deltaSeconds: number
+  backend: PhysicsWorldBackendBindingSnapshot
+  runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+}
+
+export interface PhysicsProvider {
+  createWorld?(context: PhysicsProviderWorldContext): void | Promise<void>
+  destroyWorld?(context: PhysicsProviderWorldContext): void | Promise<void>
+  createBody?(context: PhysicsProviderBodyContext): void | Promise<void>
+  syncBodyFromObject?(context: PhysicsProviderBodyContext): void | Promise<void>
+  step?(context: PhysicsProviderStepContext): void | Promise<void>
+  disposeBody?(context: PhysicsProviderBodyContext): void | Promise<void>
+}
+
 export interface PhysicsBackendDefinition {
   id: string
   label?: string | null
   kind: PhysicsBackendKind
+  provider?: PhysicsProvider | null
   acquire?(context: PhysicsBackendLifecycleContext): void | Promise<void>
   release?(context: PhysicsBackendLifecycleContext): void | Promise<void>
 }
@@ -42,6 +79,7 @@ export interface PhysicsBackendSnapshot {
   id: string
   label: string | null
   kind: PhysicsBackendKind
+  providerAttached: boolean
   activeBindingCount: number
   ownerWorldIds: string[]
   lastAcquiredAt: number | null

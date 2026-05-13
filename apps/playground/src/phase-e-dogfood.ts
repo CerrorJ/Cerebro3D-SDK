@@ -1,6 +1,7 @@
 import type {
   CerebroEngine,
   ComputeState,
+  PhysicsProvider,
   PhysicsState,
   SelectionSnapshot,
   TSLState,
@@ -22,6 +23,15 @@ export const PHASE_E_DOGFOOD_IDS = {
   physicsWorld: 'playground-phase-e-physics-world',
   physicsBody: 'playground-phase-e-physics-body',
 } as const
+
+const PHASE_E_DOGFOOD_PHYSICS_PROVIDER: PhysicsProvider = {
+  createWorld: () => undefined,
+  destroyWorld: () => undefined,
+  createBody: () => undefined,
+  syncBodyFromObject: () => undefined,
+  step: () => undefined,
+  disposeBody: () => undefined,
+}
 
 export function ensurePhaseEDogfoodBaseRegistrations(
   engine: CerebroEngine
@@ -183,6 +193,7 @@ export function ensurePhaseEDogfoodBaseRegistrations(
     id: PHASE_E_DOGFOOD_IDS.physicsBackend,
     label: 'Playground Physics Backend',
     kind: 'rigid-body',
+    provider: PHASE_E_DOGFOOD_PHYSICS_PROVIDER,
   })
 
   engine.physics.registerWorld({
@@ -368,6 +379,7 @@ export function formatPhaseEDogfoodXRLabel(state: XRState): string {
 }
 
 export function formatPhaseEDogfoodPhysicsLabel(state: PhysicsState): string {
+  const firstBackend = state.backends[0]
   const firstWorld = state.worlds[0]
   const sampleBody = state.bodies.find(
     (body) => body.id === PHASE_E_DOGFOOD_IDS.physicsBody
@@ -383,6 +395,9 @@ export function formatPhaseEDogfoodPhysicsLabel(state: PhysicsState): string {
     `${state.registeredWorldCount} worlds`,
     `${state.registeredBodyCount} bodies`,
     `${state.activeRuntimeBindingCount} runtime`,
+    firstBackend
+      ? `provider:${firstBackend.providerAttached ? 'adapter' : 'none'}`
+      : 'provider:none',
     firstWorld
       ? `${firstWorld.id}:${firstWorld.status}/${firstWorld.stepCount}`
       : 'world:none',

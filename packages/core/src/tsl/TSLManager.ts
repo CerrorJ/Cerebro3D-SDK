@@ -76,6 +76,8 @@ const NOOP_MATERIAL_MANAGER: TSLMaterialBindingApplier = {
   clearScopedById: () => false,
 }
 
+const HEX_COLOR_STRING_PATTERN = /^#(?:[\da-f]{3}|[\da-f]{6})$/i
+
 export class TSLManager implements LifecycleParticipant {
   private readonly graphs = new Map<string, InternalTSLGraphEntry>()
   private readonly activatingGraphIds = new Set<string>()
@@ -500,7 +502,12 @@ export class TSLManager implements LifecycleParticipant {
     binding: TSLMaterialBindingDefinition,
     resolvedBinding: InternalTSLBoundObjectEntry
   ): InternalTSLBoundObjectEntry {
-    this.assertValidMaterialBindingOverride(graphId, binding, resolvedBinding)
+    const colorOverride = this.resolveMaterialBindingColorOverride(
+      graphId,
+      binding,
+      resolvedBinding
+    )
+    this.assertValidMaterialBindingWireframeOverride(graphId, binding, resolvedBinding)
 
     if (binding.color === undefined && binding.wireframe === undefined) {
       throw new CerebroError({
@@ -520,11 +527,11 @@ export class TSLManager implements LifecycleParticipant {
 
     let applied = false
 
-    if (binding.color !== undefined) {
+    if (colorOverride !== undefined) {
       applied = this.materialManager.applyScopedColorById(
         scope,
         resolvedBinding.objectId,
-        binding.color
+        colorOverride
       )
     }
 
@@ -556,30 +563,36 @@ export class TSLManager implements LifecycleParticipant {
     return resolvedBinding
   }
 
-  private assertValidMaterialBindingOverride(
+  private resolveMaterialBindingColorOverride(
     graphId: string,
     binding: TSLMaterialBindingDefinition,
     resolvedBinding: InternalTSLBoundObjectEntry
-  ): void {
-    if (binding.color !== undefined) {
-      if (typeof binding.color === 'string') {
-        if (binding.color.trim().length === 0) {
-          throw new CerebroError({
-            code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
-            level: 'error',
-            message: `TSL graph "${graphId}" contains a material binding with an empty color override.`,
-            module: 'TSLManager',
-            phase: 'runtime',
-            action: 'applyMaterialBindings',
-            context: {
-              graphId,
-              objectId: resolvedBinding.objectId,
-              objectName: resolvedBinding.resolvedObjectName,
-              color: binding.color,
-            },
-          })
-        }
-      } else if (typeof binding.color !== 'number' || !Number.isFinite(binding.color)) {
+  ): string | number | undefined {
+    if (binding.color === undefined) {
+      return undefined
+    }
+
+    if (typeof binding.color === 'string') {
+      const color = binding.color.trim()
+
+      if (color.length === 0) {
+        throw new CerebroError({
+          code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+          level: 'error',
+          message: `TSL graph "${graphId}" contains a material binding with an empty color override.`,
+          module: 'TSLManager',
+          phase: 'runtime',
+          action: 'applyMaterialBindings',
+          context: {
+            graphId,
+            objectId: resolvedBinding.objectId,
+            objectName: resolvedBinding.resolvedObjectName,
+            color: binding.color,
+          },
+        })
+      }
+
+      if (!HEX_COLOR_STRING_PATTERN.test(color)) {
         throw new CerebroError({
           code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
           level: 'error',
@@ -592,11 +605,39 @@ export class TSLManager implements LifecycleParticipant {
             objectId: resolvedBinding.objectId,
             objectName: resolvedBinding.resolvedObjectName,
             color: binding.color,
+            expectedFormat: '#rgb | #rrggbb',
           },
         })
       }
+
+      return color
     }
 
+    if (typeof binding.color !== 'number' || !Number.isFinite(binding.color)) {
+      throw new CerebroError({
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        level: 'error',
+        message: `TSL graph "${graphId}" contains a material binding with an invalid color override.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'applyMaterialBindings',
+        context: {
+          graphId,
+          objectId: resolvedBinding.objectId,
+          objectName: resolvedBinding.resolvedObjectName,
+          color: binding.color,
+        },
+      })
+    }
+
+    return binding.color
+  }
+
+  private assertValidMaterialBindingWireframeOverride(
+    graphId: string,
+    binding: TSLMaterialBindingDefinition,
+    resolvedBinding: InternalTSLBoundObjectEntry
+  ): void {
     if (binding.wireframe !== undefined && typeof binding.wireframe !== 'boolean') {
       throw new CerebroError({
         code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,

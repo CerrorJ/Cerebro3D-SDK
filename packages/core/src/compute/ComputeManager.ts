@@ -69,6 +69,25 @@ interface ResolvedComputeTaskRuntimeBinding {
   snapshot: ComputeTaskRuntimeBindingSnapshot
 }
 
+const SUPPORTED_STORAGE_TEXTURE_FORMATS = new Set([
+  'r32uint',
+  'r32sint',
+  'r32float',
+  'rg32uint',
+  'rg32sint',
+  'rg32float',
+  'rgba8unorm',
+  'rgba8snorm',
+  'rgba8uint',
+  'rgba8sint',
+  'rgba16uint',
+  'rgba16sint',
+  'rgba16float',
+  'rgba32uint',
+  'rgba32sint',
+  'rgba32float',
+])
+
 /**
  * 缁存姢鏈€灏?compute 浠诲姟楠ㄦ灦銆? * 褰撳墠鍏堢粺涓€鎵挎帴浠诲姟娉ㄥ唽銆佹墽琛岀姸鎬佷笌 diagnostics锛屽鍏蜂綋 GPU compute 瀹炵幇淇濇寔寮€鏀俱€?
  */
@@ -930,6 +949,25 @@ export class ComputeManager implements LifecycleParticipant {
           bindingId: binding.id.trim(),
           resourceId: resourceBinding.snapshot.resourceId,
           resourceKind: resourceBinding.snapshot.resourceKind,
+        },
+      })
+    }
+
+    if (!SUPPORTED_STORAGE_TEXTURE_FORMATS.has(resourceBinding.snapshot.format)) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        level: 'error',
+        message: `Compute runtime binding "${binding.id.trim()}" references an unsupported storage-texture format metadata value.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend: task.backend,
+          attempt,
+          bindingId: binding.id.trim(),
+          resourceId: resourceBinding.snapshot.resourceId,
+          format: resourceBinding.snapshot.format,
         },
       })
     }

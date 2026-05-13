@@ -432,6 +432,40 @@
   - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
   - `pnpm --filter @cerebro3d/core run typecheck`
 
+## 34. 2026-05-13 PhysicsProvider Step / Dispose Boundary Follow-up
+
+- 本轮已完成：
+  - 新增 provider step failure 边界测试
+  - provider step 失败时，`PhysicsManager.stepWorld()` 会记录结构化 `C3D-PHYSICS-008 / WORLD_STEP_FAILED`
+  - provider step 失败后 world 保持 active，backend claim 与 runtime binding 仍保留，业务侧可继续 stop 清理
+  - 新增 active world dispose cleanup 测试
+  - `dispose()` active world 时会调用 provider `disposeBody / destroyWorld`，并继续执行 body `decoordinate` 与 backend `release`
+- 当前推荐口径：
+  - `PhysicsProvider` contract scaffold 已覆盖 start / step / stop / dispose 的首轮 lifecycle，以及 provider start failure / step failure 的结构化路径
+  - 下一步可开始评估真实 physics provider adapter，或先补 playground provider mode dogfood
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 35. 2026-05-13 PhysicsProvider Playground Dogfood Follow-up
+
+- 本轮已完成：
+  - `PhysicsBackendSnapshot` 新增 `providerAttached`
+  - `PhysicsManager.state.backends[]` 稳定暴露 provider 是否接入
+  - `apps/playground` 的 physics dogfood backend 挂载 internal noop `PhysicsProvider`
+  - playground physics label 增加 `provider:adapter / provider:none`
+- 当前推荐口径：
+  - 阶段 F 的 F1 已从 manager-only provider contract scaffold 推进到消费层可观测 provider mode
+  - 当前 noop provider 是 dogfood/smoke adapter，不是最终真实物理引擎接入
+- 当前下一次开始节点建议：
+  - 优先评估并落地首个真实 physics provider adapter，推荐 Rapier
+  - 若暂不引入外部依赖，可继续补 provider-specific report / artifact catalog 字段
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
 ## 27. 2026-05-12 TSL Binding Target Uniqueness Follow-up
 
 - 本轮已完成：
@@ -450,6 +484,91 @@
   - 或回到 `PhysicsManager / WebGPUPostFXManager` 做 kind/profile 元数据细化
 - 本轮建议验证：
   - `pnpm --filter @cerebro3d/core exec vitest run tests/tsl-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 30. 2026-05-13 TSL Material Color Format Follow-up
+
+- 本轮已完成：
+  - `TSLManager` 对 material binding 的字符串 `color` override 增加 hex format contract
+  - 字符串颜色现在会先 trim，再要求满足 `#rgb` 或 `#rrggbb`
+  - 非 hex 字符串会在 material binding apply 阶段以 `C3D-TSL-005 / GRAPH_BINDING_FAILED` 失败
+  - 数字颜色路径继续保留有限数约束
+  - 新增 `tests/tsl-manager.test.ts` 覆盖 trimmed hex color 与 invalid string color format
+- 当前推荐口径：
+  - `E1 TSLManager` 已从 material override metadata-aware runtime semantics 继续推进到 color format-aware contract
+  - TSL material authoring surface 现在不再把任意字符串交给底层材质层解析，更适合后续承接 profile / override 语义
+- 当前下一次开始节点建议：
+  - 继续沿 `TSLManager` 深化 material/runtime override contract，例如 runtime binding metadata 或更正式的 color profile
+  - 或切回 `PhysicsManager / WebGPUPostFXManager` 做 kind/profile metadata 细化
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/tsl-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 31. 2026-05-13 Phase E Metadata Contract Closure Follow-up
+
+- 本轮已完成：
+  - `ComputeManager` 对 `storage-texture` 的 `format` metadata 增加受控 profile 校验
+  - 非支持的 storage texture format 会在 `texture-region` runtime binding resolution 阶段以 `C3D-COMPUTE-007 / RUNTIME_BINDING_FAILED` 失败
+  - `PhysicsManager` 对 body runtime transform 增加有限数与正 scale 校验
+  - 非有限 position/rotation/scale 或非正 scale 会在 world start / step 的 body runtime binding resolution 阶段以 `C3D-PHYSICS-011 / BODY_BINDING_FAILED` 失败
+  - `WebGPUPostFXManager` 对 pipeline `kind/stage` 增加兼容契约：`compute` 仅允许 `setup/main`，`render` 仅允许 `main/composite`
+  - incompatible pipeline kind/stage 会在 effect enable 的 pipeline binding resolution 阶段以 `C3D-WGPU-PFX-007 / EFFECT_BINDING_FAILED` 失败
+  - 新增 `tests/compute-manager.test.ts`、`tests/physics-manager.test.ts`、`tests/webgpu-postfx-manager.test.ts` 覆盖上述 contract
+- 当前推荐口径：
+  - 阶段 E 的五条高级能力线均已完成稳定入口、首轮真实受控绑定、首轮 runtime coordination，并继续补齐一轮 metadata/profile contract
+  - 这已经覆盖阶段 E 原定的“高级能力稳定入口 + backend 门槛 + diagnostics + 测试契约 + playground dogfood”收口口径
+  - 更深的真实 GPU compute、完整 TSL node graph、真实物理引擎适配和完整 WebXR runtime 深挖，应作为后续阶段的真实后端实现工作，而不再阻塞阶段 E 的架构收口
+- 当前下一次开始节点建议：
+  - 若要进入后续阶段，优先从真实 backend/provider 接入设计开始，而不是继续在阶段 E 内无限补 metadata
+  - 若继续做阶段 E 质量扫尾，可补正式 examples / demo docs / 自动化 dogfood 回归
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts tests/physics-manager.test.ts tests/webgpu-postfx-manager.test.ts tests/tsl-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+
+## 32. 2026-05-13 Phase F Kickoff Follow-up
+
+- 本轮已完成：
+  - 新增 `docs/zh/cerebro3d-phase-f-checklist.md`
+  - 正式把阶段 F 定义为“真实 Provider 接入阶段”
+  - 明确阶段 E 已收口，真实 GPU compute、TSL node graph、physics engine adapter、WebGPU post-FX provider、WebXR runtime 深挖进入阶段 F
+  - 阶段 F 推荐顺序更新为：
+    1. `PhysicsProvider`
+    2. `ComputeProvider`
+    3. `TSLProvider`
+    4. `WebGPUPostFXProvider`
+    5. `XRRuntimeProvider`
+    6. `Examples / Automation`
+  - 中文文档导航已加入阶段 F checklist
+- 当前推荐口径：
+  - `E`：收口
+  - `F`：启动
+  - 下一个代码切入点建议为 `PhysicsProvider` contract scaffold
+- 当前下一次开始节点建议：
+  - 新增 physics provider 类型定义
+  - 让 `PhysicsBackendDefinition` 可选挂载 provider
+  - 在 `PhysicsManager.startWorld / stepWorld / stopWorld / dispose` 中接入 provider lifecycle
+  - 先用 test provider 验证 success / failure rollback，再决定是否接真实第三方物理库
+
+## 33. 2026-05-13 PhysicsProvider Contract Scaffold Follow-up
+
+- 本轮已完成：
+  - 新增 `PhysicsProvider` contract
+  - 新增 provider world / body / step context 类型
+  - `PhysicsBackendDefinition` 支持可选 `provider`
+  - `PhysicsManager.startWorld()` 接入 provider world/body 创建与 body sync
+  - `PhysicsManager.stepWorld()` 接入 provider body sync 与 provider step
+  - `PhysicsManager.stopWorld()` / `dispose()` 接入 provider body/world 释放
+  - provider body creation 失败时会回滚 provider runtime、body coordination 与 backend claim
+  - 新增 `tests/physics-manager.test.ts` 覆盖 provider lifecycle success 与 provider body creation rollback
+- 当前推荐口径：
+  - 阶段 F 已完成第一笔 contract scaffold
+  - `PhysicsProvider` 现在已有可测试的 provider adapter 插槽，但还未接入具体第三方物理库
+- 当前下一次开始节点建议：
+  - 继续补 provider step failure / dispose cleanup 更细边界
+  - 或开始评估真实 physics provider adapter：优先 Rapier，其次 Cannon / Ammo
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
   - `pnpm --filter @cerebro3d/core run typecheck`
 
 ## 28. 2026-05-12 Physics Body Mass Metadata Follow-up

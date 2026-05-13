@@ -382,7 +382,7 @@ describe('TSLManager', () => {
       materialBindings: [
         {
           objectName: 'robot',
-          color: '#ff8800',
+          color: ' #ff8800 ',
           wireframe: true,
         },
       ],
@@ -650,6 +650,31 @@ describe('TSLManager', () => {
           graphId: 'broken-color-graph',
           objectId: mesh.uuid,
           color: Number.NaN,
+        }),
+      },
+    })
+
+    manager.registerGraph({
+      id: 'broken-color-format-graph',
+      materialBindings: [
+        {
+          objectName: 'robot',
+          color: 'tomato',
+        },
+      ],
+      activate: vi.fn(),
+    })
+
+    await expect(manager.activateGraph('broken-color-format-graph')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+        message:
+          'TSL graph "broken-color-format-graph" contains a material binding with an invalid color override.',
+        context: expect.objectContaining({
+          graphId: 'broken-color-format-graph',
+          objectId: mesh.uuid,
+          color: 'tomato',
+          expectedFormat: '#rgb | #rrggbb',
         }),
       },
     })

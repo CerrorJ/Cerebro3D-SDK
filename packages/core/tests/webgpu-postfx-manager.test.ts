@@ -584,6 +584,46 @@ describe('WebGPUPostFXManager', () => {
     expect(manager.state.activePostProcessingBindingCount).toBe(0)
   })
 
+  it('rejects incompatible pipeline kind and stage contracts before pipeline acquire', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    const acquire = vi.fn(async () => undefined)
+
+    manager.registerPipeline({
+      id: 'compute-composite',
+      kind: 'compute',
+      stage: 'composite',
+      acquire,
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      pipelineBindings: [
+        {
+          pipelineId: 'compute-composite',
+          stage: 'composite',
+        },
+      ],
+      enable: vi.fn(),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_BINDING_FAILED,
+        message:
+          'WebGPU post-FX effect "webgpu-bloom" contains an incompatible pipeline kind/stage contract for pipeline "compute-composite".',
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          pipelineId: 'compute-composite',
+          pipelineKind: 'compute',
+          pipelineStage: 'composite',
+        }),
+      },
+    })
+
+    expect(acquire).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activePostProcessingBindingCount).toBe(0)
+  })
+
   it('inherits pipeline stage metadata when a pipeline binding omits stage', async () => {
     const { manager } = createWebGPUPostFXManager('webgpu')
     const acquire = vi.fn(async () => undefined)

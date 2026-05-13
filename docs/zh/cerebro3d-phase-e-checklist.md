@@ -901,3 +901,38 @@
   - 空白 color override 不会进入 graph.activate
   - 非法 color override 不会进入 graph.activate
   - 非法 wireframe override 不会进入 graph.activate
+
+## 47. 2026-05-13 TSL Material Color Format Update
+
+- `TSLManager` 当前继续补齐 material binding 的 `color` format contract：
+  - 字符串 `color` 会先 trim，再要求满足 `#rgb` 或 `#rrggbb`
+  - 非 hex 字符串不再交给底层 Three.js 材质层尝试解析，而是在 apply 阶段以结构化 `GRAPH_BINDING_FAILED` 失败
+  - 数字颜色仍沿用有限数约束
+- 本轮意义是：
+  - material override authoring surface 现在从“非空字符串”推进到“明确 hex profile”
+  - TSL graph 的颜色覆盖不再依赖底层颜色解析的宽松行为，后续继续补 profile / color-space 语义会更稳
+  - 失败仍发生在 activation 早期，不会留下 total bound object 或 active runtime binding
+- 本轮已补定向测试：
+  - 带空白的 hex color 会被 trim 后正常应用
+  - 非 hex 字符串 color 不会进入稳定材质覆盖
+
+## 48. 2026-05-13 Phase E Metadata Contract Closure Update
+
+- `ComputeManager` 当前继续补齐 storage texture format profile：
+  - `texture-region` runtime binding 现在不仅要求存在 `format`，还要求 format 落在受控 storage texture profile 内
+  - 非支持 format 会在 coordination 前以结构化 `RUNTIME_BINDING_FAILED` 失败
+- `PhysicsManager` 当前继续补齐 body runtime transform contract：
+  - body 解析到的 scene object transform 必须全部是有限数
+  - scale 必须全部为正数，避免把不可逆或退化 transform 带入 physics runtime coordination
+- `WebGPUPostFXManager` 当前继续补齐 pipeline kind/stage contract：
+  - `compute` pipeline 只允许 `setup / main`
+  - `render` pipeline 只允许 `main / composite`
+  - incompatible kind/stage 会在 pipeline acquire 前以结构化 `EFFECT_BINDING_FAILED` 失败
+- 本轮意义是：
+  - 阶段 E 五条能力线的稳定入口、runtime coordination、命名/目标唯一性、metadata/profile contract 已经形成一轮闭环
+  - 当前阶段 E 的剩余工作不再是“入口和契约未完成”，而是更深的真实 backend/provider 接入与正式 examples / 自动化 dogfood
+  - 完整 GPU compute、完整 TSL node graph、真实 physics engine adapter、完整 WebXR runtime 深挖应进入下一阶段的真实实现计划
+- 本轮已补定向测试：
+  - unsupported storage texture format 不会进入 task.run
+  - invalid physics transform 不会进入 world.start
+  - incompatible WebGPU post-FX pipeline kind/stage 不会进入 pipeline acquire

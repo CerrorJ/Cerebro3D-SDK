@@ -9,6 +9,10 @@ import type { ObjectManager } from '../scene/ObjectManager'
 import type {
   PhysicsBackendDefinition,
   PhysicsBackendLifecycleContext,
+  PhysicsProvider,
+  PhysicsProviderBodyContext,
+  PhysicsProviderStepContext,
+  PhysicsProviderWorldContext,
   PhysicsBackendSnapshot,
   PhysicsBodyDefinition,
   PhysicsBodyRuntimeBindingContext,
@@ -28,6 +32,7 @@ interface InternalPhysicsBackendEntry {
   id: string
   label: string | null
   kind: PhysicsBackendDefinition['kind']
+  provider: PhysicsProvider | null
   acquire: PhysicsBackendDefinition['acquire']
   release: PhysicsBackendDefinition['release']
   lastAcquiredAt: number | null
@@ -152,6 +157,7 @@ export class PhysicsManager implements LifecycleParticipant {
       id,
       label: definition.label?.trim() || null,
       kind: definition.kind,
+      provider: definition.provider ?? null,
       acquire: definition.acquire,
       release: definition.release,
       lastAcquiredAt: null,
@@ -433,6 +439,7 @@ export class PhysicsManager implements LifecycleParticipant {
     this.assignWorldRuntimeBindings(entry, resolvedRuntimeBindings)
     const acquiredBindings: ResolvedPhysicsBackendBinding[] = []
     const coordinatedRuntimeBindings: ResolvedPhysicsBodyRuntimeBinding[] = []
+    const providerBindings: ResolvedPhysicsBackendBinding[] = []
     this.startingWorldIds.add(worldId)
     entry.status = 'starting'
     entry.lastStartedAt = startedAt
@@ -474,6 +481,15 @@ export class PhysicsManager implements LifecycleParticipant {
         'startWorld'
       )
       coordinatedRuntimeBindings.push(...resolvedRuntimeBindings)
+      await this.createProviderWorldsAndBodies(
+        worldId,
+        activeBackend,
+        startCount,
+        registeredBodyCount,
+        resolvedBindings,
+        resolvedRuntimeBindings
+      )
+      providerBindings.push(...resolvedBindings.filter((binding) => binding.backend.provider))
 
       await entry.start?.({
         activeBackend,
@@ -508,6 +524,14 @@ export class PhysicsManager implements LifecycleParticipant {
         },
       })
     } catch (error) {
+      await this.destroyProviderWorldsAndBodies(
+        worldId,
+        activeBackend,
+        startCount,
+        registeredBodyCount,
+        providerBindings,
+        resolvedRuntimeBindings
+      )
       await this.decoordinateResolvedRuntimeBindings(
         worldId,
         activeBackend,
@@ -575,6 +599,7 @@ export class PhysicsManager implements LifecycleParticipant {
       bodies,
       runtimeBindings: entry.boundRuntimeBindings,
     })
+    await this.destroyWorldBoundProviderRuntime(entry, activeBackend)
     await this.decoordinateWorldBoundRuntimeBindings(entry, activeBackend)
     await this.releaseWorldBoundBackends(entry, activeBackend)
     entry.status = 'idle'
@@ -682,6 +707,13 @@ export class PhysicsManager implements LifecycleParticipant {
     })
 
     try {
+      await this.stepWorldBoundProviders(
+        entry,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        runtimeBindings
+      )
       await entry.step?.({
         activeBackend,
         worldId,
@@ -769,6 +801,7 @@ export class PhysicsManager implements LifecycleParticipant {
           bodies: this.getBodySnapshotsForWorld(worldId, worldId),
           runtimeBindings: world.boundRuntimeBindings,
         })
+        await this.destroyWorldBoundProviderRuntime(world, activeBackend)
         await this.decoordinateWorldBoundRuntimeBindings(world, activeBackend)
         await this.releaseWorldBoundBackends(world, activeBackend)
       }
@@ -792,6 +825,7 @@ export class PhysicsManager implements LifecycleParticipant {
       id: backend.id,
       label: backend.label,
       kind: backend.kind,
+      providerAttached: backend.provider !== null,
       activeBindingCount: claims.length,
       ownerWorldIds: claims.map((claim) => claim.worldId),
       lastAcquiredAt: backend.lastAcquiredAt,
@@ -1052,6 +1086,16 @@ export class PhysicsManager implements LifecycleParticipant {
       }
 
       const resolvedObjectName = object.name || null
+      const transform = this.toBodyTransformSnapshot(object)
+      this.assertValidBodyRuntimeTransform(
+        body,
+        world.id,
+        activeBackend,
+        startCount,
+        stepCount,
+        action,
+        transform
+      )
 
       if (resolvedObjects.has(object)) {
         this.throwStructuredError({
@@ -1085,7 +1129,7 @@ export class PhysicsManager implements LifecycleParticipant {
           resolvedObjectName,
           bodyType: body.bodyType,
           mass: body.mass,
-          transform: this.toBodyTransformSnapshot(object),
+          transform,
         },
       }
     })
@@ -1143,6 +1187,49 @@ export class PhysicsManager implements LifecycleParticipant {
         `Physics body "${body.id}" in world "${worldId}" cannot declare a positive mass because it is not dynamic.`
       )
     }
+  }
+
+  private assertValidBodyRuntimeTransform(
+    body: InternalPhysicsBodyEntry,
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld',
+    transform: PhysicsBodyTransformSnapshot
+  ): void {
+    const values = [
+      ...transform.position,
+      ...transform.rotation,
+      ...transform.scale,
+    ]
+    const hasNonFiniteValue = values.some((value) => !Number.isFinite(value))
+    const hasInvalidScale = transform.scale.some((value) => value <= 0)
+
+    if (!hasNonFiniteValue && !hasInvalidScale) {
+      return
+    }
+
+    this.throwStructuredError({
+      code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+      level: 'error',
+      message: `Physics body "${body.id}" in world "${worldId}" requires a finite transform with positive scale values.`,
+      module: 'PhysicsManager',
+      phase: 'runtime',
+      action,
+      context: {
+        worldId,
+        bodyId: body.id,
+        objectId: body.objectId,
+        objectName: body.objectName,
+        bodyType: body.bodyType,
+        mass: body.mass,
+        startCount,
+        stepCount,
+        activeBackend,
+        transform,
+      },
+    })
   }
 
   private refreshWorldRuntimeBindings(
@@ -1323,6 +1410,193 @@ export class PhysicsManager implements LifecycleParticipant {
     )
   }
 
+  private async createProviderWorldsAndBodies(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    registeredBodyCount: number,
+    backends: ResolvedPhysicsBackendBinding[],
+    runtimeBindings: ResolvedPhysicsBodyRuntimeBinding[]
+  ): Promise<void> {
+    const createdBackends: ResolvedPhysicsBackendBinding[] = []
+
+    try {
+      for (const backend of backends) {
+        if (!backend.backend.provider) {
+          continue
+        }
+
+        await backend.backend.provider.createWorld?.(
+          this.toProviderWorldContext(
+            worldId,
+            activeBackend,
+            startCount,
+            registeredBodyCount,
+            backend.snapshot,
+            runtimeBindings.map((binding) => binding.snapshot)
+          )
+        )
+        createdBackends.push(backend)
+
+        for (const runtimeBinding of runtimeBindings) {
+          const context = this.toProviderBodyContext(
+            worldId,
+            activeBackend,
+            startCount,
+            backend.snapshot,
+            runtimeBinding.snapshot
+          )
+          await backend.backend.provider.createBody?.(context)
+          await backend.backend.provider.syncBodyFromObject?.(context)
+        }
+      }
+    } catch (error) {
+      await this.destroyProviderWorldsAndBodies(
+        worldId,
+        activeBackend,
+        startCount,
+        registeredBodyCount,
+        createdBackends,
+        runtimeBindings
+      )
+      throw error
+    }
+  }
+
+  private async destroyWorldBoundProviderRuntime(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState
+  ): Promise<void> {
+    const bindings = world.boundBackends
+      .map((binding) => {
+        const backend = this.backends.get(binding.backendId)
+
+        if (!backend || !backend.provider) {
+          return null
+        }
+
+        return {
+          backend,
+          snapshot: binding,
+        }
+      })
+      .filter(
+        (
+          binding
+        ): binding is {
+          backend: InternalPhysicsBackendEntry
+          snapshot: PhysicsWorldBackendBindingSnapshot
+        } => binding !== null
+      )
+
+    await this.destroyProviderWorldsAndBodies(
+      world.id,
+      activeBackend,
+      world.startCount,
+      this.getRegisteredBodyCountForWorld(world.id),
+      bindings,
+      world.boundRuntimeBindings
+        .map((binding) => {
+          const body = this.bodies.get(binding.bodyId)
+
+          if (!body) {
+            return null
+          }
+
+          return {
+            body,
+            snapshot: binding,
+          }
+        })
+        .filter(
+          (
+            binding
+          ): binding is {
+            body: InternalPhysicsBodyEntry
+            snapshot: PhysicsBodyRuntimeBindingSnapshot
+          } => binding !== null
+        )
+    )
+  }
+
+  private async destroyProviderWorldsAndBodies(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    registeredBodyCount: number,
+    backends: ResolvedPhysicsBackendBinding[],
+    runtimeBindings: ResolvedPhysicsBodyRuntimeBinding[]
+  ): Promise<void> {
+    for (const backend of [...backends].reverse()) {
+      if (!backend.backend.provider) {
+        continue
+      }
+
+      for (const runtimeBinding of [...runtimeBindings].reverse()) {
+        await backend.backend.provider.disposeBody?.(
+          this.toProviderBodyContext(
+            worldId,
+            activeBackend,
+            startCount,
+            backend.snapshot,
+            runtimeBinding.snapshot
+          )
+        )
+      }
+
+      await backend.backend.provider.destroyWorld?.(
+        this.toProviderWorldContext(
+          worldId,
+          activeBackend,
+          startCount,
+          registeredBodyCount,
+          backend.snapshot,
+          runtimeBindings.map((binding) => binding.snapshot)
+        )
+      )
+    }
+  }
+
+  private async stepWorldBoundProviders(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+  ): Promise<void> {
+    for (const binding of world.boundBackends) {
+      const backend = this.backends.get(binding.backendId)
+
+      if (!backend?.provider) {
+        continue
+      }
+
+      for (const runtimeBinding of runtimeBindings) {
+        await backend.provider.syncBodyFromObject?.(
+          this.toProviderBodyContext(
+            world.id,
+            activeBackend,
+            world.startCount,
+            binding,
+            runtimeBinding
+          )
+        )
+      }
+
+      await backend.provider.step?.(
+        this.toProviderStepContext(
+          world.id,
+          activeBackend,
+          world.startCount,
+          stepCount,
+          deltaSeconds,
+          binding,
+          runtimeBindings
+        )
+      )
+    }
+  }
+
   private async coordinateResolvedRuntimeBindings(
     worldId: string,
     activeBackend: RenderBackendState,
@@ -1493,6 +1767,60 @@ export class PhysicsManager implements LifecycleParticipant {
       bodyType: binding.bodyType,
       mass: binding.mass,
       transform: binding.transform,
+    }
+  }
+
+  private toProviderWorldContext(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    registeredBodyCount: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+  ): PhysicsProviderWorldContext {
+    return {
+      activeBackend,
+      worldId,
+      startCount,
+      backend,
+      registeredBodyCount,
+      runtimeBindings,
+    }
+  }
+
+  private toProviderBodyContext(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    body: PhysicsBodyRuntimeBindingSnapshot
+  ): PhysicsProviderBodyContext {
+    return {
+      activeBackend,
+      worldId,
+      startCount,
+      backend,
+      body,
+    }
+  }
+
+  private toProviderStepContext(
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+  ): PhysicsProviderStepContext {
+    return {
+      activeBackend,
+      worldId,
+      startCount,
+      stepCount,
+      deltaSeconds,
+      backend,
+      runtimeBindings,
     }
   }
 

@@ -973,6 +973,55 @@ describe('ComputeManager', () => {
     expect(manager.state.activeRuntimeBindingCount).toBe(0)
   })
 
+  it('rejects texture runtime bindings with unsupported storage-texture format metadata', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn()
+
+    manager.registerResource({
+      id: 'histogram',
+      kind: 'storage-texture',
+      format: 'bgra8unorm',
+      textureExtent: [16, 16, 1],
+    })
+    manager.registerTask({
+      id: 'build-histogram',
+      resourceBindings: [
+        {
+          resourceId: 'histogram',
+          access: 'read-write',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceId: 'histogram',
+          origin: [0, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('build-histogram')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.RUNTIME_BINDING_FAILED,
+        message:
+          'Compute runtime binding "histogram-region" references an unsupported storage-texture format metadata value.',
+        context: expect.objectContaining({
+          taskId: 'build-histogram',
+          bindingId: 'histogram-region',
+          resourceId: 'histogram',
+          format: 'bgra8unorm',
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
   it('rejects texture runtime bindings without a valid storage-texture extent', async () => {
     const { manager } = createComputeManager('webgpu')
     const run = vi.fn()
