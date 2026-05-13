@@ -7,6 +7,7 @@ import { MaterialManager } from '../src/materials/MaterialManager'
 import type { RenderBackendState } from '../src/render/types'
 import { ObjectManager } from '../src/scene/ObjectManager'
 import { SceneManager } from '../src/scene/SceneManager'
+import { createBasicTSLProvider } from '../src/tsl/BasicTSLProvider'
 import { TSLManager } from '../src/tsl/TSLManager'
 
 function createDiagnosticsManager(): DiagnosticsManager {
@@ -110,6 +111,7 @@ describe('TSLManager', () => {
           id: 'toon-surface',
           label: 'Toon Surface',
           backend: 'webgpu',
+          providerAttached: false,
           status: 'idle',
           activationCount: 0,
           lastActivatedAt: null,
@@ -232,6 +234,437 @@ describe('TSLManager', () => {
     )
   })
 
+  it('drives tsl provider graph lifecycle with resolved binding snapshots', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const hero = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const driver = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    hero.name = 'hero'
+    driver.name = 'driver'
+    driver.position.set(2, 3, 4)
+    objectManager.add(hero)
+    objectManager.add(driver)
+    const provider = {
+      compileGraph: vi.fn(async () => undefined),
+      createMaterialOverride: vi.fn(async () => undefined),
+      applyGraphToObject: vi.fn(async () => undefined),
+      disposeGraph: vi.fn(async () => undefined),
+    }
+    const activate = vi.fn(async () => undefined)
+    const deactivate = vi.fn(async () => undefined)
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      label: 'Toon Surface',
+      provider,
+      materialBindings: [
+        {
+          objectName: 'hero',
+          color: '#ffaa00',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'driver-object',
+          objectName: 'driver',
+          alias: 'driver',
+        },
+      ],
+      activate,
+      deactivate,
+    })
+
+    await expect(manager.activateGraph('toon-surface')).resolves.toBeUndefined()
+
+    const materialBinding = expect.objectContaining({
+      objectId: hero.uuid,
+      objectName: 'hero',
+      resolvedObjectName: 'hero',
+    })
+    const runtimeBinding = expect.objectContaining({
+      id: 'driver-object',
+      objectId: driver.uuid,
+      objectName: 'driver',
+      resolvedObjectName: 'driver',
+      alias: 'driver',
+      transform: {
+        position: [2, 3, 4],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      },
+    })
+
+    expect(provider.compileGraph).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      graphId: 'toon-surface',
+      graphLabel: 'Toon Surface',
+      activation: 1,
+      materialBindings: [materialBinding],
+      runtimeBindings: [runtimeBinding],
+    })
+    expect(provider.createMaterialOverride).toHaveBeenCalledWith(
+      expect.objectContaining({
+        graphId: 'toon-surface',
+        materialBinding,
+        materialBindingIndex: 0,
+      })
+    )
+    expect(provider.applyGraphToObject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        graphId: 'toon-surface',
+        materialBinding,
+        materialBindingIndex: 0,
+      })
+    )
+    expect(manager.state.graphs[0]).toMatchObject({
+      id: 'toon-surface',
+      providerAttached: true,
+      status: 'active',
+    })
+
+    await expect(manager.deactivateGraph('toon-surface')).resolves.toBe(true)
+
+    expect(deactivate).toHaveBeenCalledOnce()
+    expect(provider.disposeGraph).toHaveBeenCalledWith(
+      expect.objectContaining({
+        graphId: 'toon-surface',
+        graphLabel: 'Toon Surface',
+        activation: 1,
+        materialBindings: [materialBinding],
+        runtimeBindings: [runtimeBinding],
+      })
+    )
+
+    objectManager.disposeObject(hero)
+    objectManager.disposeObject(driver)
+  })
+
+  it('runs tsl graphs through the basic tsl provider runtime snapshot', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({
+        color: '#224466',
+      })
+    )
+    mesh.name = 'hero'
+    mesh.position.set(1, 2, 3)
+    objectManager.add(mesh)
+    const compileGraph = vi.fn(async () => undefined)
+    const createMaterialOverride = vi.fn(async () => undefined)
+    const applyGraphToObject = vi.fn(async () => undefined)
+    const disposeGraph = vi.fn(async () => undefined)
+    const provider = createBasicTSLProvider({
+      compileGraph,
+      createMaterialOverride,
+      applyGraphToObject,
+      disposeGraph,
+    })
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'basic-toon',
+      label: 'Basic Toon',
+      provider,
+      materialBindings: [
+        {
+          objectName: 'hero',
+          color: '#ffaa00',
+        },
+      ],
+      activate: vi.fn(async () => undefined),
+      deactivate: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.activateGraph('basic-toon')).resolves.toBeUndefined()
+
+    expect(compileGraph).toHaveBeenCalledOnce()
+    expect(createMaterialOverride).toHaveBeenCalledOnce()
+    expect(applyGraphToObject).toHaveBeenCalledOnce()
+    expect(provider.getSnapshot()).toEqual({
+      activeGraphCount: 1,
+      graphs: [
+        {
+          graphId: 'basic-toon',
+          graphLabel: 'Basic Toon',
+          activation: 1,
+          materialOverrideCount: 1,
+          appliedObjectIds: [mesh.uuid],
+          materialBindings: [
+            {
+              objectId: mesh.uuid,
+              objectName: 'hero',
+              resolvedObjectName: 'hero',
+              transform: {
+                position: [1, 2, 3],
+                rotation: [0, 0, 0],
+                scale: [1, 1, 1],
+              },
+            },
+          ],
+          runtimeBindings: [],
+        },
+      ],
+    })
+
+    await expect(manager.deactivateGraph('basic-toon')).resolves.toBe(true)
+
+    expect(disposeGraph).toHaveBeenCalledOnce()
+    expect(provider.getSnapshot()).toEqual({
+      activeGraphCount: 0,
+      graphs: [],
+    })
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('disposes tsl provider graphs and rolls back material bindings when provider apply fails', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({
+        color: '#224466',
+      })
+    )
+    const originalMaterial = mesh.material
+    mesh.name = 'hero'
+    objectManager.add(mesh)
+    const failure = new Error('provider material apply failed')
+    const provider = {
+      compileGraph: vi.fn(async () => undefined),
+      createMaterialOverride: vi.fn(async () => undefined),
+      applyGraphToObject: vi.fn(async () => {
+        throw failure
+      }),
+      disposeGraph: vi.fn(async () => undefined),
+    }
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      provider,
+      materialBindings: [
+        {
+          objectName: 'hero',
+          color: '#ffaa00',
+        },
+      ],
+      activate: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+        cause: failure,
+        context: expect.objectContaining({
+          graphId: 'toon-surface',
+          boundObjectCount: 1,
+        }),
+      },
+    })
+
+    expect(provider.disposeGraph).toHaveBeenCalledWith(
+      expect.objectContaining({
+        graphId: 'toon-surface',
+        materialBindings: [
+          expect.objectContaining({
+            objectId: mesh.uuid,
+            objectName: 'hero',
+          }),
+        ],
+      })
+    )
+    expect(mesh.material).toBe(originalMaterial)
+    expect((mesh.material as MeshStandardMaterial).color.getHexString()).toBe('224466')
+    expect(manager.state.graphs[0]).toMatchObject({
+      id: 'toon-surface',
+      providerAttached: true,
+      status: 'failed',
+      boundObjectCount: 0,
+      boundRuntimeBindingCount: 0,
+      lastErrorMessage: 'provider material apply failed',
+    })
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('records provider cleanup failures without replacing the original activation error', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({
+        color: '#224466',
+      })
+    )
+    const originalMaterial = mesh.material
+    mesh.name = 'hero'
+    objectManager.add(mesh)
+    const applyFailure = new Error('provider material apply failed')
+    const cleanupFailure = new Error('provider dispose failed')
+    const provider = {
+      compileGraph: vi.fn(async () => undefined),
+      createMaterialOverride: vi.fn(async () => undefined),
+      applyGraphToObject: vi.fn(async () => {
+        throw applyFailure
+      }),
+      disposeGraph: vi.fn(async () => {
+        throw cleanupFailure
+      }),
+    }
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      provider,
+      materialBindings: [
+        {
+          objectName: 'hero',
+          color: '#ffaa00',
+        },
+      ],
+      activate: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+        cause: applyFailure,
+      },
+    })
+
+    expect(provider.disposeGraph).toHaveBeenCalledOnce()
+    expect(mesh.material).toBe(originalMaterial)
+    expect((mesh.material as MeshStandardMaterial).color.getHexString()).toBe('224466')
+    expect(manager.state.graphs[0]).toMatchObject({
+      id: 'toon-surface',
+      status: 'failed',
+      boundObjectCount: 0,
+      boundRuntimeBindingCount: 0,
+      lastErrorMessage: 'provider material apply failed',
+    })
+    expect(diagnosticsManager.getSnapshot().recentErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: TSL_ERROR_CODES.PROVIDER_CLEANUP_FAILED,
+          action: 'disposeProviderGraph',
+          cause: cleanupFailure,
+          context: expect.objectContaining({
+            graphId: 'toon-surface',
+            boundObjectCount: 1,
+          }),
+        }),
+        expect.objectContaining({
+          code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+          action: 'activateGraph',
+          cause: applyFailure,
+        }),
+      ])
+    )
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('keeps deactivation cleanup moving when tsl provider dispose fails', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({
+        color: '#224466',
+      })
+    )
+    const originalMaterial = mesh.material
+    mesh.name = 'hero'
+    objectManager.add(mesh)
+    const cleanupFailure = new Error('provider dispose failed')
+    const provider = {
+      compileGraph: vi.fn(async () => undefined),
+      createMaterialOverride: vi.fn(async () => undefined),
+      applyGraphToObject: vi.fn(async () => undefined),
+      disposeGraph: vi.fn(async () => {
+        throw cleanupFailure
+      }),
+    }
+
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      provider,
+      materialBindings: [
+        {
+          objectName: 'hero',
+          color: '#ffaa00',
+        },
+      ],
+      activate: vi.fn(async () => undefined),
+      deactivate: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).resolves.toBeUndefined()
+    await expect(manager.deactivateGraph('toon-surface')).resolves.toBe(true)
+
+    expect(mesh.material).toBe(originalMaterial)
+    expect((mesh.material as MeshStandardMaterial).color.getHexString()).toBe('224466')
+    expect(manager.state.graphs[0]).toMatchObject({
+      id: 'toon-surface',
+      status: 'idle',
+      boundObjectCount: 0,
+      boundRuntimeBindingCount: 0,
+    })
+    expect(diagnosticsManager.getSnapshot().recentErrors).toEqual([
+      expect.objectContaining({
+        code: TSL_ERROR_CODES.PROVIDER_CLEANUP_FAILED,
+        action: 'disposeProviderGraph',
+        cause: cleanupFailure,
+        context: expect.objectContaining({
+          graphId: 'toon-surface',
+          boundObjectCount: 1,
+        }),
+      }),
+    ])
+
+    objectManager.disposeObject(mesh)
+  })
+
   it('rejects tsl activation on unsupported backends and records the degradation boundary', async () => {
     const { manager, diagnosticsManager } = createTSLManager('webgl')
     const activate = vi.fn()
@@ -269,6 +702,7 @@ describe('TSLManager', () => {
           id: 'toon-surface',
           label: null,
           backend: 'webgpu',
+          providerAttached: false,
           status: 'idle',
           activationCount: 0,
           lastActivatedAt: null,

@@ -14,6 +14,8 @@ import type {
   TSLGraphRuntimeBindingSnapshot,
   TSLMaterialBindingDefinition,
   TSLMaterialBindingSnapshot,
+  TSLProvider,
+  TSLProviderGraphContext,
   TSLGraphSnapshot,
   TSLGraphStatus,
   TSLObjectTransformSnapshot,
@@ -47,6 +49,7 @@ interface InternalTSLGraphEntry {
   id: string
   label: string | null
   backend: TSLGraphBackend
+  provider: TSLProvider | null
   materialBindings: TSLMaterialBindingDefinition[]
   runtimeBindings: TSLGraphRuntimeBindingDefinition[]
   coordinate: TSLGraphDefinition['coordinate']
@@ -126,6 +129,7 @@ export class TSLManager implements LifecycleParticipant {
       id,
       label: definition.label?.trim() || null,
       backend: definition.backend ?? 'webgpu',
+      provider: definition.provider ?? null,
       materialBindings: definition.materialBindings ?? [],
       runtimeBindings: definition.runtimeBindings ?? [],
       coordinate: definition.coordinate,
@@ -152,6 +156,7 @@ export class TSLManager implements LifecycleParticipant {
       context: {
         graphId: id,
         backend: entry.backend,
+        providerAttached: Boolean(entry.provider),
         materialBindingCount: entry.materialBindings.length,
         runtimeBindingCount: entry.runtimeBindings.length,
       },
@@ -284,6 +289,12 @@ export class TSLManager implements LifecycleParticipant {
           this.toRuntimeBindingContext(entry.backend, activation, resolvedRuntimeBindings)
         )
       }
+      await this.compileProviderGraph(
+        entry,
+        activation,
+        resolvedMaterialBindings,
+        resolvedRuntimeBindings
+      )
       await entry.activate({
         backend: entry.backend,
         activation,
@@ -293,6 +304,12 @@ export class TSLManager implements LifecycleParticipant {
         runtimeBindings: resolvedRuntimeBindings,
       })
       this.applyMaterialBindings(entry, resolvedMaterialBindings)
+      await this.applyProviderGraphToObjects(
+        entry,
+        activation,
+        resolvedMaterialBindings,
+        resolvedRuntimeBindings
+      )
 
       const completedAt = Date.now()
       entry.status = 'active'
@@ -315,6 +332,12 @@ export class TSLManager implements LifecycleParticipant {
         },
       })
     } catch (error) {
+      await this.safeDisposeProviderGraph(
+        entry,
+        activation,
+        resolvedMaterialBindings,
+        resolvedRuntimeBindings
+      )
       if (entry.decoordinate && resolvedRuntimeBindings.length > 0) {
         await entry.decoordinate(
           this.toRuntimeBindingContext(entry.backend, activation, resolvedRuntimeBindings)
@@ -372,6 +395,12 @@ export class TSLManager implements LifecycleParticipant {
       materialBindings: boundObjects,
       runtimeBindings,
     })
+    await this.safeDisposeProviderGraph(
+      entry,
+      entry.activationCount,
+      entry.boundObjects,
+      runtimeBindings
+    )
     this.clearMaterialBindings(entry)
     if (entry.decoordinate && runtimeBindings.length > 0) {
       await entry.decoordinate(
@@ -414,6 +443,12 @@ export class TSLManager implements LifecycleParticipant {
           materialBindings: boundObjects,
           runtimeBindings,
         })
+        await this.safeDisposeProviderGraph(
+          entry,
+          entry.activationCount,
+          entry.boundObjects,
+          runtimeBindings
+        )
         this.clearMaterialBindings(entry)
         if (entry.decoordinate && runtimeBindings.length > 0) {
           await entry.decoordinate(
@@ -437,6 +472,7 @@ export class TSLManager implements LifecycleParticipant {
       id: graph.id,
       label: graph.label,
       backend: graph.backend,
+      providerAttached: Boolean(graph.provider),
       status: graph.status,
       activationCount: graph.activationCount,
       lastActivatedAt: graph.lastActivatedAt,
@@ -458,6 +494,128 @@ export class TSLManager implements LifecycleParticipant {
       objectName: boundObject.objectName,
       resolvedObjectName: boundObject.resolvedObjectName,
       transform: boundObject.transform,
+    }
+  }
+
+  private async compileProviderGraph(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    materialBindings: InternalTSLBoundObjectEntry[],
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  ): Promise<void> {
+    if (!entry.provider) {
+      return
+    }
+
+    const context = this.toProviderGraphContext(
+      entry,
+      activation,
+      materialBindings,
+      runtimeBindings
+    )
+
+    await entry.provider.compileGraph?.(context)
+
+    for (let index = 0; index < context.materialBindings.length; index += 1) {
+      await entry.provider.createMaterialOverride?.({
+        ...context,
+        materialBinding: context.materialBindings[index]!,
+        materialBindingIndex: index,
+      })
+    }
+  }
+
+  private async applyProviderGraphToObjects(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    materialBindings: InternalTSLBoundObjectEntry[],
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  ): Promise<void> {
+    if (!entry.provider?.applyGraphToObject) {
+      return
+    }
+
+    const context = this.toProviderGraphContext(
+      entry,
+      activation,
+      materialBindings,
+      runtimeBindings
+    )
+
+    for (let index = 0; index < context.materialBindings.length; index += 1) {
+      await entry.provider.applyGraphToObject({
+        ...context,
+        materialBinding: context.materialBindings[index]!,
+        materialBindingIndex: index,
+      })
+    }
+  }
+
+  private async disposeProviderGraph(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    materialBindings: InternalTSLBoundObjectEntry[],
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  ): Promise<void> {
+    if (!entry.provider?.disposeGraph) {
+      return
+    }
+
+    await entry.provider.disposeGraph(
+      this.toProviderGraphContext(entry, activation, materialBindings, runtimeBindings)
+    )
+  }
+
+  private async safeDisposeProviderGraph(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    materialBindings: InternalTSLBoundObjectEntry[],
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  ): Promise<void> {
+    try {
+      await this.disposeProviderGraph(entry, activation, materialBindings, runtimeBindings)
+    } catch (error) {
+      this.diagnosticsManager.recordError({
+        code: TSL_ERROR_CODES.PROVIDER_CLEANUP_FAILED,
+        level: 'error',
+        message: `TSL graph "${entry.id}" provider cleanup failed.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'disposeProviderGraph',
+        cause: error,
+        context: {
+          graphId: entry.id,
+          backend: entry.backend,
+          activation,
+          boundObjectCount: materialBindings.length,
+          runtimeBindingCount: runtimeBindings.length,
+        },
+      })
+    }
+  }
+
+  private toProviderGraphContext(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    materialBindings: InternalTSLBoundObjectEntry[],
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  ): TSLProviderGraphContext {
+    return {
+      backend: entry.backend,
+      graphId: entry.id,
+      graphLabel: entry.label,
+      activation,
+      materialBindings: materialBindings.map((binding) =>
+        this.toBoundObjectSnapshot(binding)
+      ),
+      runtimeBindings: runtimeBindings.map((binding) => ({
+        ...binding,
+        transform: {
+          position: [...binding.transform.position],
+          rotation: [...binding.transform.rotation],
+          scale: [...binding.transform.scale],
+        },
+      })),
     }
   }
 

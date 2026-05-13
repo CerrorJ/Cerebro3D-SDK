@@ -60,10 +60,38 @@ export interface TSLGraphDeactivationContext {
   runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
 }
 
+export interface TSLProviderGraphContext {
+  backend: TSLGraphBackend
+  graphId: string
+  graphLabel: string | null
+  activation: number
+  materialBindings: TSLMaterialBindingSnapshot[]
+  runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+}
+
+export interface TSLProviderMaterialOverrideContext extends TSLProviderGraphContext {
+  materialBinding: TSLMaterialBindingSnapshot
+  materialBindingIndex: number
+}
+
+export interface TSLProviderApplyContext extends TSLProviderMaterialOverrideContext {}
+
+export interface TSLProviderDisposeContext extends TSLProviderGraphContext {}
+
+export interface TSLProvider {
+  compileGraph?(context: TSLProviderGraphContext): void | Promise<void>
+  createMaterialOverride?(
+    context: TSLProviderMaterialOverrideContext
+  ): void | Promise<void>
+  applyGraphToObject?(context: TSLProviderApplyContext): void | Promise<void>
+  disposeGraph?(context: TSLProviderDisposeContext): void | Promise<void>
+}
+
 export interface TSLGraphDefinition {
   id: string
   label?: string | null
   backend?: TSLGraphBackend
+  provider?: TSLProvider | null
   materialBindings?: TSLMaterialBindingDefinition[]
   runtimeBindings?: TSLGraphRuntimeBindingDefinition[]
   coordinate?(context: TSLGraphRuntimeBindingContext): void | Promise<void>
@@ -76,6 +104,7 @@ export interface TSLGraphSnapshot {
   id: string
   label: string | null
   backend: TSLGraphBackend
+  providerAttached: boolean
   status: TSLGraphStatus
   activationCount: number
   lastActivatedAt: number | null

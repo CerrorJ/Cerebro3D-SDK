@@ -126,11 +126,25 @@ export type {
   TSLGraphRuntimeBindingSnapshot,
   TSLGraphSnapshot,
   TSLGraphStatus,
+  TSLProvider,
+  TSLProviderApplyContext,
+  TSLProviderDisposeContext,
+  TSLProviderGraphContext,
+  TSLProviderMaterialOverrideContext,
   TSLMaterialBindingDefinition,
   TSLMaterialBindingSnapshot,
   TSLObjectTransformSnapshot,
   TSLState,
 } from './tsl/types'
+export {
+  createBasicTSLProvider,
+} from './tsl/BasicTSLProvider'
+export type {
+  BasicTSLProvider,
+  BasicTSLProviderGraphSnapshot,
+  BasicTSLProviderOptions,
+  BasicTSLProviderSnapshot,
+} from './tsl/BasicTSLProvider'
 export type {
   DiagnosticEventPayload,
   EngineEventMap,

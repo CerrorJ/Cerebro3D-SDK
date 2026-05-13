@@ -79,8 +79,8 @@
 | 主线 | 当前状态 | 建议结论 |
 | --- | --- | --- |
 | F1 Physics Provider | alpha | 已接入首个最小 Rapier provider adapter，继续补真实碰撞/材质/过滤等能力 |
-| F2 Compute Provider | scaffold | 已接入首轮 provider lifecycle，可继续映射真实 WebGPU resource / dispatch |
-| F3 TSL Provider | 未开始 | 依赖更明确的 node graph / material provider 边界 |
+| F2 Compute Provider | alpha | 已完成 WebGPU compute provider adapter path，可作为 F2 当前阶段收口 |
+| F3 TSL Provider | scaffold | 已接入首轮 provider lifecycle，可继续接真实 TSL / node material adapter |
 | F4 WebGPU PostFX Provider | 未开始 | 依赖真实 pipeline / pass / render graph adapter |
 | F5 XR Runtime Provider | 未开始 | 依赖真实浏览器 WebXR lifecycle 与设备能力验证 |
 | F6 Examples / Automation | 未开始 | 应穿插推进，用于沉淀真实 provider dogfood |
@@ -745,3 +745,73 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前边界：
   - 仍未封装 `pushErrorScope / popErrorScope`
   - GPU validation / out-of-memory error reporting 仍待下一轮
+
+## 36. 2026-05-13 TSL Provider Contract Scaffold Update
+
+- `TSLGraphDefinition` 新增可选 `provider`。
+- `TSLGraphSnapshot` 新增 `providerAttached`。
+- 新增 `TSLProvider` contract：
+  - `compileGraph(context)`
+  - `createMaterialOverride(context)`
+  - `applyGraphToObject(context)`
+  - `disposeGraph(context)`
+- 新增 provider context 类型：
+  - `TSLProviderGraphContext`
+  - `TSLProviderMaterialOverrideContext`
+  - `TSLProviderApplyContext`
+  - `TSLProviderDisposeContext`
+- `TSLManager.activateGraph()` 首轮 provider lifecycle：
+  1. resolve material / runtime bindings
+  2. coordinate runtime bindings
+  3. provider `compileGraph`
+  4. provider `createMaterialOverride`
+  5. graph `activate`
+  6. manager apply scoped material bindings
+  7. provider `applyGraphToObject`
+- `deactivateGraph()` / `dispose()` 会调用 provider `disposeGraph`，再执行既有 material clear / runtime decoordinate / owner release。
+- activation 失败时会尝试 provider `disposeGraph`，并回滚材质绑定与 owner claim。
+- 当前边界：
+  - 还未接真实 Three.js TSL / node material adapter
+  - provider context 仍只暴露稳定 material/runtime binding snapshot
+
+## 37. 2026-05-13 Basic TSL Provider Update
+
+- 新增 `createBasicTSLProvider()`，作为 F3 首个 dogfood provider adapter。
+- 新增公开类型：
+  - `BasicTSLProvider`
+  - `BasicTSLProviderOptions`
+  - `BasicTSLProviderSnapshot`
+  - `BasicTSLProviderGraphSnapshot`
+- Basic provider 会保存 active graph runtime snapshot：
+  - `graphId / graphLabel / activation`
+  - cloned `materialBindings`
+  - cloned `runtimeBindings`
+  - `materialOverrideCount`
+  - `appliedObjectIds`
+- Basic provider 支持透传 hooks：
+  - `compileGraph`
+  - `createMaterialOverride`
+  - `applyGraphToObject`
+  - `disposeGraph`
+- `disposeGraph` 后会移除对应 graph runtime，`getSnapshot()` 可用于测试和 playground dogfood 观察。
+- 当前边界：
+  - Basic provider 不生成真实 node material
+  - 仍只作为 snapshot-aware adapter，不持有 Three.js/TSL 底层对象
+
+## 38. 2026-05-13 TSL Provider Cleanup Diagnostics Update
+
+- `TSL_ERROR_CODES` 新增 `PROVIDER_CLEANUP_FAILED / C3D-TSL-007`。
+- provider `disposeGraph` 现在通过 cleanup fallback 路径执行。
+- activation 失败时：
+  - provider `disposeGraph` 失败会记录 `PROVIDER_CLEANUP_FAILED`
+  - 原始 activation/apply 失败仍以 `GRAPH_ACTIVATION_FAILED` 抛出
+  - material clear / owner release / runtime rollback 继续执行
+- deactivate / dispose active graph 时：
+  - provider `disposeGraph` 失败会记录 `PROVIDER_CLEANUP_FAILED`
+  - manager 仍继续清理 material override、runtime coordination 与 owner claim
+- 新增测试覆盖：
+  - provider apply 失败 + provider dispose 失败时保留原始 activation error
+  - deactivate 期间 provider dispose 失败时仍恢复材质并回到 idle 状态
+- 当前边界：
+  - 还未接真实 Three.js TSL / node material adapter
+  - provider cleanup failure 目前作为 diagnostics error 记录，不改变 deactivate 返回值

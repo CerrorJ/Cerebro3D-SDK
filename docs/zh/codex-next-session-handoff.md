@@ -771,6 +771,37 @@
   - `pnpm --filter @cerebro3d/core test`
   - `pnpm --filter playground run build`
 
+## 49. 2026-05-13 TSL Provider Contract Scaffold Follow-up
+
+- 本轮已完成：
+  - `TSLGraphDefinition` 新增可选 `provider`
+  - `TSLGraphSnapshot` 新增 `providerAttached`
+  - 新增 `TSLProvider` contract：`compileGraph / createMaterialOverride / applyGraphToObject / disposeGraph`
+  - 新增 provider context 类型：`TSLProviderGraphContext / TSLProviderMaterialOverrideContext / TSLProviderApplyContext / TSLProviderDisposeContext`
+  - `TSLManager.activateGraph()` 接入 provider compile / material override / apply lifecycle
+  - `deactivateGraph()` 与 active graph `dispose()` 会调用 provider `disposeGraph`
+  - activation 失败时会尝试 provider `disposeGraph`，并继续执行既有 material/runtime rollback
+  - 新增测试覆盖 provider lifecycle success 与 provider apply failure rollback
+  - 新增 `createBasicTSLProvider()` dogfood adapter
+  - Basic provider 保存 active graph runtime snapshot，并通过 `getSnapshot()` 暴露 cloned material/runtime binding 状态
+  - Basic provider 支持透传 compile / override / apply / dispose hooks
+  - `TSL_ERROR_CODES` 新增 `PROVIDER_CLEANUP_FAILED / C3D-TSL-007`
+  - provider `disposeGraph` 失败现在作为 cleanup fallback 记录，不覆盖 activation 原始错误
+  - deactivate / dispose active graph 时 provider cleanup 失败不会阻断 manager 清理 material/runtime/owner 状态
+- 当前推荐口径：
+  - F3 已完成首轮 provider 插槽、manager lifecycle 桥接与 Basic provider dogfood adapter
+  - F3 cleanup diagnostics 已覆盖 provider dispose failure fallback
+  - 真实 Three.js TSL / node material adapter 还未开始
+  - provider context 继续保持 snapshot-only，不暴露底层 material/node 实例
+- 当前下一次开始节点建议：
+  - 开始实现真实 Three.js TSL / node material adapter
+  - 或先把 BasicTSLProvider 接入 playground dogfood 观察面
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/tsl-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
 ## 27. 2026-05-12 TSL Binding Target Uniqueness Follow-up
 
 - 本轮已完成：
