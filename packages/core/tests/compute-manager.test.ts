@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createBasicComputeProvider } from '../src/compute/BasicComputeProvider'
+import { createWebGPUComputeProvider } from '../src/compute/WebGPUComputeProvider'
 import { ComputeManager } from '../src/compute/ComputeManager'
 import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
 import { Logger } from '../src/diagnostics/Logger'
@@ -102,12 +104,14 @@ describe('ComputeManager', () => {
           id: 'simulate-cloth',
           label: 'Simulate Cloth',
           backend: 'webgpu',
+          providerAttached: false,
           status: 'idle',
           runCount: 0,
           lastStartedAt: null,
           lastCompletedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          dispatch: null,
           boundResourceCount: 1,
           boundResources: [
             {
@@ -231,6 +235,7 @@ describe('ComputeManager', () => {
     expect(run).toHaveBeenCalledWith({
       backend: 'webgpu',
       attempt: 1,
+      dispatch: null,
       resourceBindings: [
         {
           resourceId: 'cloth-positions',
@@ -380,6 +385,859 @@ describe('ComputeManager', () => {
     )
   })
 
+  it('drives compute provider resource, runtime view, and dispatch lifecycle', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const provider = {
+      createResource: vi.fn(async () => undefined),
+      destroyResource: vi.fn(async () => undefined),
+      createRuntimeView: vi.fn(async () => undefined),
+      disposeRuntimeView: vi.fn(async () => undefined),
+      dispatchTask: vi.fn(async () => undefined),
+    }
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      label: 'Particles',
+      kind: 'storage-buffer',
+      size: 4096,
+      bufferAlignment: 256,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider,
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 2048,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
+
+    const resource = expect.objectContaining({
+      resourceId: 'particles',
+      resourceLabel: 'Particles',
+      resourceKind: 'storage-buffer',
+      access: 'read-write',
+      alias: 'particles',
+      size: 4096,
+      bufferAlignment: 256,
+    })
+    const runtimeBinding = expect.objectContaining({
+      id: 'particle-window',
+      kind: 'buffer-range',
+      resourceId: 'particles',
+      resourceAlias: 'particles',
+      byteOffset: 0,
+      byteLength: 2048,
+      bufferAlignment: 256,
+    })
+
+    expect(provider.createResource).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      taskId: 'simulate-particles',
+      attempt: 1,
+      resource,
+    })
+    expect(provider.createRuntimeView).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      taskId: 'simulate-particles',
+      attempt: 1,
+      resourceBindings: [resource],
+      runtimeBindings: [runtimeBinding],
+      runtimeBinding,
+    })
+    expect(provider.dispatchTask).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      taskId: 'simulate-particles',
+      attempt: 1,
+      dispatch: null,
+      resourceBindings: [resource],
+      runtimeBindings: [runtimeBinding],
+    })
+    expect(run).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      attempt: 1,
+      dispatch: null,
+      resourceBindings: [resource],
+      runtimeBindings: [runtimeBinding],
+    })
+    expect(provider.disposeRuntimeView).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      taskId: 'simulate-particles',
+      attempt: 1,
+      resourceBindings: [resource],
+      runtimeBindings: [runtimeBinding],
+      runtimeBinding,
+    })
+    expect(provider.destroyResource).toHaveBeenCalledWith({
+      backend: 'webgpu',
+      taskId: 'simulate-particles',
+      attempt: 1,
+      resource,
+    })
+    expect(manager.state).toMatchObject({
+      runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+    })
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      providerAttached: true,
+      status: 'completed',
+    })
+  })
+
+  it('runs compute tasks through the basic compute provider', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const dispatch = vi.fn(async () => undefined)
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider: createBasicComputeProvider({
+        dispatch,
+      }),
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 'simulate-particles',
+        resourceBindings: [
+          expect.objectContaining({
+            resourceId: 'particles',
+            alias: 'particles',
+          }),
+        ],
+        runtimeBindings: [
+          expect.objectContaining({
+            id: 'particle-window',
+            resourceId: 'particles',
+            byteOffset: 0,
+            byteLength: 1024,
+          }),
+        ],
+      })
+    )
+    expect(run).toHaveBeenCalledOnce()
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      providerAttached: true,
+      status: 'completed',
+    })
+  })
+
+  it('maps compute resources and runtime views through the WebGPU compute provider', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const buffer = {
+      destroy: vi.fn(),
+    }
+    const texture = {
+      destroy: vi.fn(),
+    }
+    const device = {
+      createBuffer: vi.fn(() => buffer),
+      createTexture: vi.fn(() => texture),
+    }
+    const dispatch = vi.fn(async () => undefined)
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      label: 'Particles',
+      kind: 'storage-buffer',
+      size: 4096,
+      bufferAlignment: 256,
+    })
+    manager.registerResource({
+      id: 'histogram',
+      label: 'Histogram',
+      kind: 'storage-texture',
+      format: 'rgba8unorm',
+      textureExtent: [16, 16, 1],
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider: createWebGPUComputeProvider({
+        device,
+        storageBufferUsage: 128,
+        storageTextureUsage: 8,
+        dispatch,
+      }),
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+        {
+          resourceId: 'histogram',
+          access: 'write',
+          alias: 'histogram',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 2048,
+        },
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceAlias: 'histogram',
+          origin: [0, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
+
+    expect(device.createBuffer).toHaveBeenCalledWith({
+      label: 'Particles',
+      size: 4096,
+      usage: 128,
+    })
+    expect(device.createTexture).toHaveBeenCalledWith({
+      label: 'Histogram',
+      size: [16, 16, 1],
+      format: 'rgba8unorm',
+      usage: 8,
+    })
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 'simulate-particles',
+        runtimeBindings: [
+          expect.objectContaining({
+            id: 'particle-window',
+          }),
+          expect.objectContaining({
+            id: 'histogram-region',
+          }),
+        ],
+      }),
+      expect.objectContaining({
+        dispatch: null,
+        resources: [
+          expect.objectContaining({
+            resource: expect.objectContaining({
+              resourceId: 'particles',
+            }),
+            handle: buffer,
+          }),
+          expect.objectContaining({
+            resource: expect.objectContaining({
+              resourceId: 'histogram',
+            }),
+            handle: texture,
+          }),
+        ],
+        runtimeViews: [
+          expect.objectContaining({
+            runtimeBinding: expect.objectContaining({
+              id: 'particle-window',
+            }),
+            resource: expect.objectContaining({
+              handle: buffer,
+            }),
+          }),
+          expect.objectContaining({
+            runtimeBinding: expect.objectContaining({
+              id: 'histogram-region',
+            }),
+            resource: expect.objectContaining({
+              handle: texture,
+            }),
+          }),
+        ],
+        shaderModule: null,
+        pipeline: null,
+        bindGroupLayout: null,
+        bindGroup: null,
+      })
+    )
+    expect(run).toHaveBeenCalledOnce()
+    expect(buffer.destroy).toHaveBeenCalledOnce()
+    expect(texture.destroy).toHaveBeenCalledOnce()
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      providerAttached: true,
+      status: 'completed',
+    })
+  })
+
+  it('creates WebGPU shader module and compute pipeline from dispatch metadata', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const buffer = {
+      destroy: vi.fn(),
+    }
+    const shaderModule = {}
+    const pipeline = {}
+    const device = {
+      createBuffer: vi.fn(() => buffer),
+      createTexture: vi.fn(),
+      createShaderModule: vi.fn(() => shaderModule),
+      createComputePipeline: vi.fn(() => pipeline),
+    }
+    const dispatch = vi.fn(async () => undefined)
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider: createWebGPUComputeProvider({
+        device,
+        dispatch,
+      }),
+      dispatch: {
+        label: 'Particle Integrate',
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        entryPoint: 'main',
+        workgroups: [4, 1, 1],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
+
+    expect(device.createShaderModule).toHaveBeenCalledWith({
+      label: 'Particle Integrate',
+      code: '@compute @workgroup_size(64) fn main() {}',
+    })
+    expect(device.createComputePipeline).toHaveBeenCalledWith({
+      label: 'Particle Integrate',
+      compute: {
+        module: shaderModule,
+        entryPoint: 'main',
+      },
+    })
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 'simulate-particles',
+        dispatch: {
+          label: 'Particle Integrate',
+          shaderCode: '@compute @workgroup_size(64) fn main() {}',
+          entryPoint: 'main',
+          workgroups: [4, 1, 1],
+          bindings: [],
+        },
+      }),
+      expect.objectContaining({
+        dispatch: {
+          label: 'Particle Integrate',
+          shaderCode: '@compute @workgroup_size(64) fn main() {}',
+          entryPoint: 'main',
+          workgroups: [4, 1, 1],
+          bindings: [],
+        },
+        shaderModule,
+        pipeline,
+        bindGroupLayout: null,
+        bindGroup: null,
+      })
+    )
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dispatch: {
+          label: 'Particle Integrate',
+          shaderCode: '@compute @workgroup_size(64) fn main() {}',
+          entryPoint: 'main',
+          workgroups: [4, 1, 1],
+          bindings: [],
+        },
+      })
+    )
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      dispatch: {
+        label: 'Particle Integrate',
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        entryPoint: 'main',
+        workgroups: [4, 1, 1],
+        bindings: [],
+      },
+      status: 'completed',
+    })
+  })
+
+  it('creates WebGPU bind group layout and bind group from dispatch bindings', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const buffer = {
+      destroy: vi.fn(),
+    }
+    const texture = {
+      destroy: vi.fn(),
+    }
+    const shaderModule = {}
+    const pipeline = {}
+    const bindGroupLayout = {}
+    const bindGroup = {}
+    const device = {
+      createBuffer: vi.fn(() => buffer),
+      createTexture: vi.fn(() => texture),
+      createShaderModule: vi.fn(() => shaderModule),
+      createComputePipeline: vi.fn(() => pipeline),
+      createBindGroupLayout: vi.fn(() => bindGroupLayout),
+      createBindGroup: vi.fn(() => bindGroup),
+    }
+    const dispatch = vi.fn(async () => undefined)
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerResource({
+      id: 'histogram',
+      kind: 'storage-texture',
+      format: 'rgba8unorm',
+      textureExtent: [16, 16, 1],
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider: createWebGPUComputeProvider({
+        device,
+        dispatch,
+      }),
+      dispatch: {
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        bindings: [
+          {
+            runtimeBindingId: 'particle-window',
+            binding: 0,
+          },
+          {
+            runtimeBindingId: 'histogram-region',
+            binding: 1,
+            visibility: 4,
+          },
+        ],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+        {
+          resourceId: 'histogram',
+          access: 'write',
+          alias: 'histogram',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 2048,
+        },
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceAlias: 'histogram',
+          origin: [0, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
+
+    expect(device.createBindGroupLayout).toHaveBeenCalledWith({
+      label: undefined,
+      entries: [
+        {
+          binding: 0,
+          visibility: 4,
+          buffer: {
+            type: 'storage',
+          },
+        },
+        {
+          binding: 1,
+          visibility: 4,
+          storageTexture: {
+            access: 'write-only',
+            format: 'rgba8unorm',
+          },
+        },
+      ],
+    })
+    expect(device.createBindGroup).toHaveBeenCalledWith({
+      label: undefined,
+      layout: bindGroupLayout,
+      entries: [
+        {
+          binding: 0,
+          resource: {
+            buffer,
+            offset: 0,
+            size: 2048,
+          },
+        },
+        {
+          binding: 1,
+          resource: texture,
+        },
+      ],
+    })
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dispatch: expect.objectContaining({
+          bindings: [
+            {
+              runtimeBindingId: 'particle-window',
+              binding: 0,
+              visibility: null,
+            },
+            {
+              runtimeBindingId: 'histogram-region',
+              binding: 1,
+              visibility: 4,
+            },
+          ],
+        }),
+      }),
+      expect.objectContaining({
+        bindGroupLayout,
+        bindGroup,
+      })
+    )
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('rejects compute dispatch bindings that reference unknown runtime views', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      dispatch: {
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        bindings: [
+          {
+            runtimeBindingId: 'missing-window',
+            binding: 0,
+          },
+        ],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceId: 'particles',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        message:
+          'Compute task "simulate-particles" dispatch binding references an unknown runtime binding "missing-window".',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          dispatch: expect.objectContaining({
+            bindings: [
+              {
+                runtimeBindingId: 'missing-window',
+                binding: 0,
+              },
+            ],
+          }),
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+  })
+
+  it('rejects compute tasks with invalid dispatch metadata', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      dispatch: {
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        workgroups: [4, 0, 1],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        message:
+          'Compute task "simulate-particles" requires workgroups to contain exactly three positive integers when provided.',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          dispatch: {
+            shaderCode: '@compute @workgroup_size(64) fn main() {}',
+            workgroups: [4, 0, 1],
+          },
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+  })
+
+  it('cleans up compute provider runtime when dispatch fails', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const release = vi.fn(async () => undefined)
+    const providerFailure = new Error('provider dispatch rejected')
+    const provider = {
+      createResource: vi.fn(async () => undefined),
+      destroyResource: vi.fn(async () => undefined),
+      createRuntimeView: vi.fn(async () => undefined),
+      disposeRuntimeView: vi.fn(async () => undefined),
+      dispatchTask: vi.fn(async () => {
+        throw providerFailure
+      }),
+    }
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'histogram',
+      kind: 'storage-texture',
+      format: 'rgba8unorm',
+      textureExtent: [16, 16, 1],
+      release,
+    })
+    manager.registerTask({
+      id: 'build-histogram',
+      provider,
+      resourceBindings: [
+        {
+          resourceId: 'histogram',
+          access: 'read-write',
+          alias: 'histogram',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceAlias: 'histogram',
+          origin: [0, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('build-histogram')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        cause: providerFailure,
+        context: expect.objectContaining({
+          taskId: 'build-histogram',
+          boundResourceCount: 1,
+          runtimeBindingCount: 1,
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(provider.createResource).toHaveBeenCalledOnce()
+    expect(provider.createRuntimeView).toHaveBeenCalledOnce()
+    expect(provider.dispatchTask).toHaveBeenCalledOnce()
+    expect(provider.disposeRuntimeView).toHaveBeenCalledOnce()
+    expect(provider.destroyResource).toHaveBeenCalledOnce()
+    expect(release).toHaveBeenCalledOnce()
+    expect(manager.state).toMatchObject({
+      runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+    })
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'build-histogram',
+      providerAttached: true,
+      status: 'failed',
+      lastErrorMessage: 'provider dispatch rejected',
+    })
+  })
+
+  it('rolls back compute provider runtime when runtime view creation fails', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const release = vi.fn(async () => undefined)
+    const providerFailure = new Error('provider view rejected')
+    const provider = {
+      createResource: vi.fn(async () => undefined),
+      destroyResource: vi.fn(async () => undefined),
+      createRuntimeView: vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(providerFailure),
+      disposeRuntimeView: vi.fn(async () => undefined),
+      dispatchTask: vi.fn(async () => undefined),
+    }
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+      release,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider,
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'positions-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+        {
+          id: 'velocities-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 1024,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        cause: providerFailure,
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          runtimeBindingCount: 2,
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(provider.dispatchTask).not.toHaveBeenCalled()
+    expect(provider.disposeRuntimeView).toHaveBeenCalledOnce()
+    expect(provider.disposeRuntimeView).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 'simulate-particles',
+        runtimeBinding: expect.objectContaining({
+          id: 'positions-window',
+        }),
+      })
+    )
+    expect(provider.destroyResource).toHaveBeenCalledOnce()
+    expect(release).toHaveBeenCalledOnce()
+    expect(manager.state).toMatchObject({
+      runningTaskCount: 0,
+      activeBindingCount: 0,
+      activeRuntimeBindingCount: 0,
+    })
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      status: 'failed',
+      lastErrorMessage: 'provider view rejected',
+    })
+  })
+
   it('rejects compute execution on unsupported backends and records the degradation boundary', async () => {
     const { manager, diagnosticsManager } = createComputeManager('webgl')
     const run = vi.fn()
@@ -445,12 +1303,14 @@ describe('ComputeManager', () => {
           id: 'simulate-cloth',
           label: null,
           backend: 'webgpu',
+          providerAttached: false,
           status: 'idle',
           runCount: 0,
           lastStartedAt: null,
           lastCompletedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          dispatch: null,
           boundResourceCount: 1,
           boundResources: [
             {

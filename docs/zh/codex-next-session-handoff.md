@@ -591,6 +591,146 @@
   - `pnpm --filter @cerebro3d/core test`
   - `pnpm --filter playground run build`
 
+## 42. 2026-05-13 Compute Provider Contract Scaffold Follow-up
+
+- 本轮已完成：
+  - `ComputeTaskDefinition` 新增可选 `provider`
+  - 新增 `ComputeProvider` contract
+  - provider 支持 `createResource / destroyResource / createRuntimeView / disposeRuntimeView / dispatchTask`
+  - 新增 provider context 类型：resource、runtime view、dispatch
+  - `ComputeManager.runTask()` 在 resource acquire 与 runtime coordinate 后创建 provider runtime
+  - provider dispatch 后仍调用业务侧 task `run`
+  - task 完成后倒序释放 provider runtime，再 decoordinate / release resource claims
+  - provider runtime creation 失败时会释放已创建 view/resource，并继续回滚 coordination 与 resource claim
+  - 新增 `tests/compute-manager.test.ts` 覆盖 provider lifecycle happy path 与 runtime view creation rollback
+- 当前推荐口径：
+  - F2 已从“未开始”推进到 provider contract scaffold
+  - provider 仍只消费稳定 snapshot/context，不暴露 WebGPU 原生对象给业务侧
+  - 当前还没有真实 WebGPU compute adapter
+- 当前下一次开始节点建议：
+  - 继续补 provider dispatch failure cleanup / diagnostics 细边界
+  - 或开始新增 `BasicComputeProvider` / `WebGPUComputeProvider` 的最小 adapter 原型
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+
+## 43. 2026-05-13 Compute Provider Diagnostics / Dispatch Failure Follow-up
+
+- 本轮已完成：
+  - `ComputeTaskSnapshot` 新增 `providerAttached`
+  - task state 现在可以稳定显示是否挂载 compute provider adapter
+  - provider `dispatchTask` 失败时会清理已创建 runtime view / resource
+  - dispatch failure 后不会继续调用业务侧 task `run`
+  - dispatch failure 后仍会执行 runtime decoordinate 与 resource release
+  - 新增 `tests/compute-manager.test.ts` 覆盖 dispatch failure cleanup
+- 当前推荐口径：
+  - F2 provider scaffold 已覆盖 happy path、runtime view creation rollback、dispatch failure cleanup
+  - provider 仍只消费 stable snapshots，不暴露 WebGPU 原生对象
+- 当前下一次开始节点建议：
+  - 开始新增最小 `BasicComputeProvider` 或 `WebGPUComputeProvider` 原型
+  - 或继续细化 provider cleanup failure diagnostics
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+
+## 44. 2026-05-13 Basic Compute Provider Dogfood Follow-up
+
+- 本轮已完成：
+  - 新增 `createBasicComputeProvider()`
+  - 新增 `BasicComputeProviderOptions`
+  - basic provider 记录 resource / runtime view lifecycle，并支持可选 `dispatch` hook
+  - `@cerebro3d/core` 导出 basic compute provider
+  - playground compute dogfood task 已挂载 basic compute provider
+  - 新增测试覆盖 compute task 通过 basic provider dispatch
+- 当前推荐口径：
+  - F2 已从 contract scaffold 推进到第一个可 dogfood provider adapter
+  - basic provider 不是 WebGPU 实现，只用于稳定验证 provider lifecycle
+  - provider 仍不暴露 WebGPU 原生对象
+- 当前下一次开始节点建议：
+  - 开始真实 `WebGPUComputeProvider` 原型
+  - 先映射 storage-buffer / storage-texture descriptor，再映射 runtime view / dispatch
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 45. 2026-05-13 WebGPU Compute Provider Prototype Follow-up
+
+- 本轮已完成：
+  - 新增 `createWebGPUComputeProvider()`
+  - 新增 WebGPU compute provider options / runtime handle 类型
+  - provider 通过 options 注入 device，不从业务 facade 暴露原生 WebGPU 对象
+  - `storage-buffer` 已映射到 `device.createBuffer({ label, size, usage })`
+  - `storage-texture` 已映射到 `device.createTexture({ label, size, format, usage })`
+  - runtime view 会关联到 provider 内部 resource handle
+  - `dispatchTask` 会调用可选 `dispatch(context, runtime)` hook
+  - task cleanup 会调用 buffer / texture `destroy()`
+  - 新增测试覆盖 resource descriptor、runtime view handle、dispatch runtime 与 destroy cleanup
+- 当前推荐口径：
+  - F2 已从 basic dogfood provider 推进到 device-injected WebGPU provider prototype
+  - 当前还不是完整 compute pipeline implementation
+  - manager 与业务 facade 仍只消费 stable snapshot/context
+- 当前下一次开始节点建议：
+  - 补 shader / pipeline / workgroup dispatch contract
+  - 或把 renderer WebGPU device 获取口做成受控内部 provider wiring
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 46. 2026-05-13 Compute Dispatch / Pipeline Contract Follow-up
+
+- 本轮已完成：
+  - `ComputeTaskDefinition` 新增可选 `dispatch`
+  - dispatch 支持 `shaderCode / entryPoint / workgroups / label`
+  - `ComputeTaskSnapshot`、task run context、provider dispatch context 均暴露 normalized dispatch snapshot
+  - `ComputeManager` 增加 dispatch metadata 校验
+  - 非空 shaderCode、非空 entryPoint、三元正整数 workgroups 已有结构化错误路径
+  - `createWebGPUComputeProvider()` 支持 `createShaderModule / createComputePipeline`
+  - provider dispatch runtime context 现在带 `dispatch / shaderModule / pipeline`
+  - 新增测试覆盖 shader module / compute pipeline 创建与 invalid dispatch metadata
+- 当前推荐口径：
+  - F2 已覆盖 resource descriptor、runtime view、shader module、compute pipeline 的最小 provider prototype
+  - 仍未自动生成 bind group / command encoder / dispatchWorkgroups
+  - workgroups 已进入稳定 contract，下一步可以把它接入具体 dispatch command path
+- 当前下一次开始节点建议：
+  - 补 bind group / bind group layout contract
+  - 或给 WebGPU provider 增加可选 command encoder / pass encoder adapter
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 47. 2026-05-13 Compute Bind Group Contract Follow-up
+
+- 本轮已完成：
+  - `ComputeTaskDispatchDefinition.bindings` 新增 bind group metadata
+  - dispatch binding 支持 `runtimeBindingId / binding / visibility`
+  - manager 校验 runtime binding 引用、binding slot 唯一性、runtime binding 引用唯一性、visibility 有效性
+  - `ComputeTaskDispatchSnapshot.bindings` 暴露 normalized layout
+  - WebGPU provider 支持 `createBindGroupLayout / createBindGroup`
+  - buffer runtime view 映射到 bind group layout buffer entry 与 `{ buffer, offset, size }`
+  - texture runtime view 映射到 storageTexture layout entry 与 texture handle entry
+  - provider dispatch runtime 新增 `bindGroupLayout / bindGroup`
+  - 新增测试覆盖 bind group descriptor 与 unknown runtime view binding
+- 当前推荐口径：
+  - F2 已覆盖 resource、runtime view、shader module、pipeline、bind group layout、bind group 的最小 provider prototype
+  - texture view 与 command encoder/pass encoder 还没自动化
+  - bind group 已可交给外部 dispatch hook 使用
+- 当前下一次开始节点建议：
+  - 补 command encoder / compute pass / dispatchWorkgroups adapter
+  - 或细化 texture view descriptor contract
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
 ## 27. 2026-05-12 TSL Binding Target Uniqueness Follow-up
 
 - 本轮已完成：

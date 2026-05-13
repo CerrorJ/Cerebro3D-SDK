@@ -12,6 +12,36 @@ export type ComputeTaskRuntimeBindingKind = 'buffer-range' | 'texture-region'
 
 export type ComputeTextureExtent = [number, number, number]
 
+export type ComputeWorkgroupCount = [number, number, number]
+
+export interface ComputeTaskDispatchBindingDefinition {
+  runtimeBindingId: string
+  binding: number
+  visibility?: number | null
+}
+
+export interface ComputeTaskDispatchBindingSnapshot {
+  runtimeBindingId: string
+  binding: number
+  visibility: number | null
+}
+
+export interface ComputeTaskDispatchDefinition {
+  label?: string | null
+  shaderCode: string
+  entryPoint?: string | null
+  workgroups?: ComputeWorkgroupCount | null
+  bindings?: ComputeTaskDispatchBindingDefinition[] | null
+}
+
+export interface ComputeTaskDispatchSnapshot {
+  label: string | null
+  shaderCode: string
+  entryPoint: string
+  workgroups: ComputeWorkgroupCount
+  bindings: ComputeTaskDispatchBindingSnapshot[]
+}
+
 export interface ComputeResourceBindingLifecycleContext {
   backend: ComputeTaskBackend
   taskId: string
@@ -19,6 +49,39 @@ export interface ComputeResourceBindingLifecycleContext {
   resourceId: string
   access: ComputeResourceAccess
   alias: string | null
+}
+
+export interface ComputeProviderResourceContext {
+  backend: ComputeTaskBackend
+  taskId: string
+  attempt: number
+  resource: ComputeTaskResourceBindingSnapshot
+}
+
+export interface ComputeProviderRuntimeViewContext {
+  backend: ComputeTaskBackend
+  taskId: string
+  attempt: number
+  resourceBindings: ComputeTaskResourceBindingSnapshot[]
+  runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
+  runtimeBinding: ComputeTaskRuntimeBindingSnapshot
+}
+
+export interface ComputeProviderDispatchContext {
+  backend: ComputeTaskBackend
+  taskId: string
+  attempt: number
+  dispatch: ComputeTaskDispatchSnapshot | null
+  resourceBindings: ComputeTaskResourceBindingSnapshot[]
+  runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
+}
+
+export interface ComputeProvider {
+  createResource?(context: ComputeProviderResourceContext): void | Promise<void>
+  destroyResource?(context: ComputeProviderResourceContext): void | Promise<void>
+  createRuntimeView?(context: ComputeProviderRuntimeViewContext): void | Promise<void>
+  disposeRuntimeView?(context: ComputeProviderRuntimeViewContext): void | Promise<void>
+  dispatchTask?(context: ComputeProviderDispatchContext): void | Promise<void>
 }
 
 export interface ComputeResourceDefinition {
@@ -103,6 +166,7 @@ export interface ComputeResourceSnapshot {
 export interface ComputeTaskRunContext {
   backend: ComputeTaskBackend
   attempt: number
+  dispatch: ComputeTaskDispatchSnapshot | null
   resourceBindings: ComputeTaskResourceBindingSnapshot[]
   runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
 }
@@ -117,6 +181,8 @@ export interface ComputeTaskDefinition {
   id: string
   label?: string | null
   backend?: ComputeTaskBackend
+  provider?: ComputeProvider | null
+  dispatch?: ComputeTaskDispatchDefinition | null
   resourceBindings?: ComputeTaskResourceBindingDefinition[]
   runtimeBindings?: ComputeTaskRuntimeBindingDefinition[]
   coordinate?(context: ComputeTaskRuntimeBindingContext): void | Promise<void>
@@ -128,12 +194,14 @@ export interface ComputeTaskSnapshot {
   id: string
   label: string | null
   backend: ComputeTaskBackend
+  providerAttached: boolean
   status: ComputeTaskStatus
   runCount: number
   lastStartedAt: number | null
   lastCompletedAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  dispatch: ComputeTaskDispatchSnapshot | null
   boundResourceCount: number
   boundResources: ComputeTaskResourceBindingSnapshot[]
   boundRuntimeBindingCount: number

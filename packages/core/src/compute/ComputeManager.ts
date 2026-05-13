@@ -5,13 +5,20 @@ import type { CerebroErrorPayload } from '../diagnostics/types'
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { CapabilityManager } from '../capabilities/CapabilityManager'
 import type {
+  ComputeProvider,
+  ComputeProviderDispatchContext,
+  ComputeProviderResourceContext,
+  ComputeProviderRuntimeViewContext,
   ComputeResourceAccess,
   ComputeResourceBindingLifecycleContext,
   ComputeResourceDefinition,
   ComputeResourceSnapshot,
   ComputeState,
   ComputeTaskBackend,
+  ComputeTaskDispatchBindingDefinition,
   ComputeTaskDefinition,
+  ComputeTaskDispatchDefinition,
+  ComputeTaskDispatchSnapshot,
   ComputeTaskRuntimeBindingContext,
   ComputeTaskRuntimeBindingDefinition,
   ComputeTaskRuntimeBindingSnapshot,
@@ -40,6 +47,8 @@ interface InternalComputeTaskEntry {
   id: string
   label: string | null
   backend: ComputeTaskBackend
+  provider: ComputeProvider | null
+  dispatch: ComputeTaskDispatchDefinition | null
   resourceBindings: ComputeTaskResourceBindingDefinition[]
   runtimeBindings: ComputeTaskRuntimeBindingDefinition[]
   coordinate: ComputeTaskDefinition['coordinate']
@@ -69,6 +78,11 @@ interface ResolvedComputeTaskRuntimeBinding {
   snapshot: ComputeTaskRuntimeBindingSnapshot
 }
 
+interface CreatedComputeProviderRuntime {
+  resources: ResolvedComputeTaskBinding[]
+  runtimeViews: ResolvedComputeTaskRuntimeBinding[]
+}
+
 const SUPPORTED_STORAGE_TEXTURE_FORMATS = new Set([
   'r32uint',
   'r32sint',
@@ -89,7 +103,8 @@ const SUPPORTED_STORAGE_TEXTURE_FORMATS = new Set([
 ])
 
 /**
- * 缁存姢鏈€灏?compute 浠诲姟楠ㄦ灦銆? * 褰撳墠鍏堢粺涓€鎵挎帴浠诲姟娉ㄥ唽銆佹墽琛岀姸鎬佷笌 diagnostics锛屽鍏蜂綋 GPU compute 瀹炵幇淇濇寔寮€鏀俱€?
+ * 维护最小 compute 任务骨架。
+ * 当前先统一承接任务注册、执行状态与 diagnostics，具体 GPU compute 实现保持开放。
  */
 export class ComputeManager implements LifecycleParticipant {
   private readonly resources = new Map<string, InternalComputeResourceEntry>()
@@ -181,6 +196,8 @@ export class ComputeManager implements LifecycleParticipant {
       id,
       label: definition.label?.trim() || null,
       backend: definition.backend ?? 'webgpu',
+      provider: definition.provider ?? null,
+      dispatch: definition.dispatch ?? null,
       resourceBindings: definition.resourceBindings ?? [],
       runtimeBindings: definition.runtimeBindings ?? [],
       coordinate: definition.coordinate,
@@ -332,8 +349,10 @@ export class ComputeManager implements LifecycleParticipant {
       attempt,
       resolvedBindings
     )
+    this.assertValidTaskDispatchMetadata(entry, attempt, resolvedRuntimeBindings)
     const acquiredBindings: ResolvedComputeTaskBinding[] = []
     const coordinatedRuntimeBindings: ResolvedComputeTaskRuntimeBinding[] = []
+    let createdProviderRuntime: CreatedComputeProviderRuntime | null = null
     this.runningTaskIds.add(taskId)
     entry.status = 'running'
     entry.lastStartedAt = startedAt
@@ -367,14 +386,40 @@ export class ComputeManager implements LifecycleParticipant {
         entry
       )
       coordinatedRuntimeBindings.push(...resolvedRuntimeBindings)
+      createdProviderRuntime = await this.createProviderRuntime(
+        entry.backend,
+        attempt,
+        entry,
+        resolvedBindings,
+        resolvedRuntimeBindings
+      )
+      await this.dispatchProviderTask(
+        entry.backend,
+        attempt,
+        entry,
+        resolvedBindings,
+        resolvedRuntimeBindings
+      )
 
       await entry.run({
         backend: entry.backend,
         attempt,
+        dispatch: this.toTaskDispatchSnapshot(entry.dispatch),
         resourceBindings: resolvedBindings.map((binding) => binding.snapshot),
         runtimeBindings: entry.boundRuntimeBindings,
       })
 
+      if (createdProviderRuntime) {
+        await this.destroyProviderRuntime(
+          entry.backend,
+          attempt,
+          entry,
+          resolvedBindings,
+          resolvedRuntimeBindings,
+          createdProviderRuntime
+        )
+        createdProviderRuntime = null
+      }
       await this.decoordinateResolvedRuntimeBindings(
         entry.backend,
         attempt,
@@ -407,6 +452,16 @@ export class ComputeManager implements LifecycleParticipant {
         },
       })
     } catch (error) {
+      if (createdProviderRuntime) {
+        await this.destroyProviderRuntime(
+          entry.backend,
+          attempt,
+          entry,
+          resolvedBindings,
+          resolvedRuntimeBindings,
+          createdProviderRuntime
+        )
+      }
       await this.decoordinateResolvedRuntimeBindings(
         entry.backend,
         attempt,
@@ -480,12 +535,14 @@ export class ComputeManager implements LifecycleParticipant {
       id: task.id,
       label: task.label,
       backend: task.backend,
+      providerAttached: task.provider !== null,
       status: task.status,
       runCount: task.runCount,
       lastStartedAt: task.lastStartedAt,
       lastCompletedAt: task.lastCompletedAt,
       lastDurationMs: task.lastDurationMs,
       lastErrorMessage: task.lastErrorMessage,
+      dispatch: this.toTaskDispatchSnapshot(task.dispatch),
       boundResourceCount: task.resourceBindings.length,
       boundResources: task.resourceBindings.map((binding) =>
         this.toTaskBindingSnapshot(binding)
@@ -544,6 +601,26 @@ export class ComputeManager implements LifecycleParticipant {
       format: resource?.format ?? null,
       bufferAlignment: resource?.bufferAlignment ?? null,
       textureExtent: resource?.textureExtent ?? null,
+    }
+  }
+
+  private toTaskDispatchSnapshot(
+    dispatch: ComputeTaskDispatchDefinition | null
+  ): ComputeTaskDispatchSnapshot | null {
+    if (!dispatch) {
+      return null
+    }
+
+    return {
+      label: dispatch.label?.trim() || null,
+      shaderCode: dispatch.shaderCode,
+      entryPoint: dispatch.entryPoint?.trim() || 'main',
+      workgroups: dispatch.workgroups ? [...dispatch.workgroups] : [1, 1, 1],
+      bindings: (dispatch.bindings ?? []).map((binding) => ({
+        runtimeBindingId: binding.runtimeBindingId.trim(),
+        binding: binding.binding,
+        visibility: binding.visibility ?? null,
+      })),
     }
   }
 
@@ -662,6 +739,147 @@ export class ComputeManager implements LifecycleParticipant {
         snapshot,
       }
     })
+  }
+
+  private assertValidTaskDispatchMetadata(
+    task: InternalComputeTaskEntry,
+    attempt: number,
+    runtimeBindings: ResolvedComputeTaskRuntimeBinding[]
+  ): void {
+    const dispatch = task.dispatch
+
+    if (!dispatch) {
+      return
+    }
+
+    const fail = (message: string): never => {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        level: 'error',
+        message,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend: task.backend,
+          attempt,
+          dispatch,
+        },
+      })
+    }
+
+    if (typeof dispatch.shaderCode !== 'string' || dispatch.shaderCode.trim().length === 0) {
+      fail(
+        `Compute task "${task.id}" requires non-empty shaderCode when dispatch metadata is provided.`
+      )
+    }
+
+    if (
+      dispatch.entryPoint !== undefined &&
+      dispatch.entryPoint !== null &&
+      dispatch.entryPoint.trim().length === 0
+    ) {
+      fail(
+        `Compute task "${task.id}" requires a non-empty entryPoint when provided.`
+      )
+    }
+
+    if (
+      dispatch.workgroups !== undefined &&
+      dispatch.workgroups !== null &&
+      (!Array.isArray(dispatch.workgroups) ||
+        dispatch.workgroups.length !== 3 ||
+        dispatch.workgroups.some((value) => !this.isPositiveInteger(value)))
+    ) {
+      fail(
+        `Compute task "${task.id}" requires workgroups to contain exactly three positive integers when provided.`
+      )
+    }
+
+    this.assertValidTaskDispatchBindings(task, attempt, runtimeBindings, fail)
+  }
+
+  private assertValidTaskDispatchBindings(
+    task: InternalComputeTaskEntry,
+    attempt: number,
+    runtimeBindings: ResolvedComputeTaskRuntimeBinding[],
+    fail: (message: string) => never
+  ): void {
+    const bindings = task.dispatch?.bindings
+
+    if (bindings === undefined || bindings === null) {
+      return
+    }
+
+    if (!Array.isArray(bindings)) {
+      fail(`Compute task "${task.id}" requires dispatch bindings to be an array when provided.`)
+    }
+
+    const runtimeBindingIds = new Set(runtimeBindings.map((binding) => binding.snapshot.id))
+    const seenRuntimeBindingIds = new Set<string>()
+    const seenBindingSlots = new Set<number>()
+
+    for (const binding of bindings) {
+      this.assertValidTaskDispatchBinding(
+        task,
+        attempt,
+        binding,
+        runtimeBindingIds,
+        seenRuntimeBindingIds,
+        seenBindingSlots,
+        fail
+      )
+    }
+  }
+
+  private assertValidTaskDispatchBinding(
+    task: InternalComputeTaskEntry,
+    _attempt: number,
+    binding: ComputeTaskDispatchBindingDefinition,
+    runtimeBindingIds: Set<string>,
+    seenRuntimeBindingIds: Set<string>,
+    seenBindingSlots: Set<number>,
+    fail: (message: string) => never
+  ): void {
+    const runtimeBindingId = binding.runtimeBindingId?.trim()
+
+    if (!runtimeBindingId || !runtimeBindingIds.has(runtimeBindingId)) {
+      fail(
+        `Compute task "${task.id}" dispatch binding references an unknown runtime binding "${runtimeBindingId || 'unknown'}".`
+      )
+    }
+
+    if (seenRuntimeBindingIds.has(runtimeBindingId)) {
+      fail(
+        `Compute task "${task.id}" contains a duplicated dispatch runtime binding reference "${runtimeBindingId}".`
+      )
+    }
+
+    if (!this.isNonNegativeInteger(binding.binding)) {
+      fail(
+        `Compute task "${task.id}" requires dispatch binding slots to be non-negative integers.`
+      )
+    }
+
+    if (seenBindingSlots.has(binding.binding)) {
+      fail(
+        `Compute task "${task.id}" contains a duplicated dispatch binding slot "${binding.binding}".`
+      )
+    }
+
+    if (
+      binding.visibility !== undefined &&
+      binding.visibility !== null &&
+      !this.isPositiveInteger(binding.visibility)
+    ) {
+      fail(
+        `Compute task "${task.id}" requires dispatch binding visibility to be a positive integer when provided.`
+      )
+    }
+
+    seenRuntimeBindingIds.add(runtimeBindingId)
+    seenBindingSlots.add(binding.binding)
   }
 
   private resolveTaskRuntimeBindings(
@@ -1048,6 +1266,113 @@ export class ComputeManager implements LifecycleParticipant {
     return (this.activeResourceClaims.get(resourceId) ?? []).length > 0
   }
 
+  private async createProviderRuntime(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    task: InternalComputeTaskEntry,
+    resources: ResolvedComputeTaskBinding[],
+    runtimeViews: ResolvedComputeTaskRuntimeBinding[]
+  ): Promise<CreatedComputeProviderRuntime | null> {
+    const provider = task.provider
+
+    if (!provider) {
+      return null
+    }
+
+    const createdRuntime: CreatedComputeProviderRuntime = {
+      resources: [],
+      runtimeViews: [],
+    }
+
+    try {
+      for (const resource of resources) {
+        await provider.createResource?.(
+          this.toProviderResourceContext(backend, attempt, task.id, resource.snapshot)
+        )
+        createdRuntime.resources.push(resource)
+      }
+
+      for (const runtimeView of runtimeViews) {
+        await provider.createRuntimeView?.(
+          this.toProviderRuntimeViewContext(
+            backend,
+            attempt,
+            task.id,
+            resources.map((resource) => resource.snapshot),
+            runtimeViews.map((binding) => binding.snapshot),
+            runtimeView.snapshot
+          )
+        )
+        createdRuntime.runtimeViews.push(runtimeView)
+      }
+
+      return createdRuntime
+    } catch (error) {
+      await this.destroyProviderRuntime(
+        backend,
+        attempt,
+        task,
+        resources,
+        runtimeViews,
+        createdRuntime
+      )
+      throw error
+    }
+  }
+
+  private async dispatchProviderTask(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    task: InternalComputeTaskEntry,
+    resources: ResolvedComputeTaskBinding[],
+    runtimeViews: ResolvedComputeTaskRuntimeBinding[]
+  ): Promise<void> {
+    await task.provider?.dispatchTask?.(
+      this.toProviderDispatchContext(
+        backend,
+        attempt,
+        task.id,
+        this.toTaskDispatchSnapshot(task.dispatch),
+        resources.map((resource) => resource.snapshot),
+        runtimeViews.map((binding) => binding.snapshot)
+      )
+    )
+  }
+
+  private async destroyProviderRuntime(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    task: InternalComputeTaskEntry,
+    resources: ResolvedComputeTaskBinding[],
+    runtimeViews: ResolvedComputeTaskRuntimeBinding[],
+    createdRuntime: CreatedComputeProviderRuntime
+  ): Promise<void> {
+    const provider = task.provider
+
+    if (!provider) {
+      return
+    }
+
+    for (const runtimeView of [...createdRuntime.runtimeViews].reverse()) {
+      await provider.disposeRuntimeView?.(
+        this.toProviderRuntimeViewContext(
+          backend,
+          attempt,
+          task.id,
+          resources.map((resource) => resource.snapshot),
+          runtimeViews.map((binding) => binding.snapshot),
+          runtimeView.snapshot
+        )
+      )
+    }
+
+    for (const resource of [...createdRuntime.resources].reverse()) {
+      await provider.destroyResource?.(
+        this.toProviderResourceContext(backend, attempt, task.id, resource.snapshot)
+      )
+    }
+  }
+
   private async acquireResolvedBindings(
     taskId: string,
     backend: ComputeTaskBackend,
@@ -1218,6 +1543,56 @@ export class ComputeManager implements LifecycleParticipant {
       resourceId: binding.resourceId,
       access: binding.access,
       alias: binding.alias,
+    }
+  }
+
+  private toProviderResourceContext(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    taskId: string,
+    resource: ComputeTaskResourceBindingSnapshot
+  ): ComputeProviderResourceContext {
+    return {
+      backend,
+      taskId,
+      attempt,
+      resource,
+    }
+  }
+
+  private toProviderRuntimeViewContext(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    taskId: string,
+    resourceBindings: ComputeTaskResourceBindingSnapshot[],
+    runtimeBindings: ComputeTaskRuntimeBindingSnapshot[],
+    runtimeBinding: ComputeTaskRuntimeBindingSnapshot
+  ): ComputeProviderRuntimeViewContext {
+    return {
+      backend,
+      taskId,
+      attempt,
+      resourceBindings,
+      runtimeBindings,
+      runtimeBinding,
+    }
+  }
+
+  private toProviderDispatchContext(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    taskId: string,
+    dispatch: ComputeTaskDispatchSnapshot | null,
+    resourceBindings: ComputeTaskResourceBindingSnapshot[],
+    runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
+  ): ComputeProviderDispatchContext {
+    return {
+      backend,
+      taskId,
+      attempt,
+      dispatch,
+      resourceBindings,
+      runtimeBindings,
     }
   }
 

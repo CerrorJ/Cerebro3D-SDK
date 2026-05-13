@@ -79,7 +79,7 @@
 | 主线 | 当前状态 | 建议结论 |
 | --- | --- | --- |
 | F1 Physics Provider | alpha | 已接入首个最小 Rapier provider adapter，继续补真实碰撞/材质/过滤等能力 |
-| F2 Compute Provider | 未开始 | 推荐第二优先级，可验证 WebGPU resource/runtime binding 设计 |
+| F2 Compute Provider | scaffold | 已接入首轮 provider lifecycle，可继续映射真实 WebGPU resource / dispatch |
 | F3 TSL Provider | 未开始 | 依赖更明确的 node graph / material provider 边界 |
 | F4 WebGPU PostFX Provider | 未开始 | 依赖真实 pipeline / pass / render graph adapter |
 | F5 XR Runtime Provider | 未开始 | 依赖真实浏览器 WebXR lifecycle 与设备能力验证 |
@@ -539,3 +539,125 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
   - F1 Rapier alpha 已覆盖 simulation、shape、material、collision filtering 与 step write-back；
   - manager 仍是 filter contract 的语义 owner，provider 只负责 adapter 映射；
   - 后续可继续补 contact event report、sleep/activation 或 debug draw。
+
+## 25. 2026-05-13 Compute Provider Contract Scaffold Update
+
+- `ComputeTaskDefinition` 新增可选 `provider`。
+- 新增 `ComputeProvider` contract：
+  - `createResource(context)`
+  - `destroyResource(context)`
+  - `createRuntimeView(context)`
+  - `disposeRuntimeView(context)`
+  - `dispatchTask(context)`
+- 新增 provider context 类型：
+  - `ComputeProviderResourceContext`
+  - `ComputeProviderRuntimeViewContext`
+  - `ComputeProviderDispatchContext`
+- `ComputeManager.runTask()` 当前 provider 流程为：
+  1. resolve resource / runtime bindings
+  2. acquire resource claims
+  3. coordinate runtime bindings
+  4. provider `createResource`
+  5. provider `createRuntimeView`
+  6. provider `dispatchTask`
+  7. task `run`
+  8. provider dispose runtime view / destroy resource
+  9. decoordinate runtime bindings
+  10. release resource claims
+- provider runtime creation 失败时会释放已创建 runtime view / resource，并继续回滚 runtime coordination 与 resource claims。
+- 当前边界：
+  - 已完成 F2 首轮 provider adapter 插槽；
+  - provider 仍只消费稳定 snapshot/context，不暴露 `GPUBuffer / GPUTexture / GPUCommandEncoder / GPUComputePipeline`；
+  - 还未接真实 WebGPU compute implementation。
+
+## 26. 2026-05-13 Compute Provider Diagnostics / Dispatch Failure Update
+
+- `ComputeTaskSnapshot` 新增 `providerAttached`，用于稳定暴露 task 是否挂载 provider adapter。
+- provider dispatch 失败时，`ComputeManager.runTask()` 会：
+  - 保留结构化 `C3D-COMPUTE-001 / TASK_FAILED` 错误路径
+  - 倒序调用已创建 runtime view 的 `disposeRuntimeView`
+  - 倒序调用已创建 resource 的 `destroyResource`
+  - 继续执行既有 runtime decoordinate 与 resource release
+- 新增测试覆盖 dispatch failure cleanup，确保业务侧 `run` 不会在 provider dispatch 失败后继续执行。
+- 当前意义是：
+  - F2 scaffold 不只覆盖 create view 失败，也覆盖 dispatch 阶段失败；
+  - 状态层已能显示 provider adapter 是否接入；
+  - 下一步可以继续接最小 WebGPU compute provider 原型。
+
+## 27. 2026-05-13 Basic Compute Provider Dogfood Update
+
+- 新增 `createBasicComputeProvider()`。
+- basic provider 是无 GPU 依赖的轻量 adapter：
+  - 记录 provider resource lifecycle
+  - 记录 runtime view lifecycle
+  - 支持可选 `dispatch(context)` hook
+  - 不暴露 `GPUBuffer / GPUTexture / GPUCommandEncoder / GPUComputePipeline`
+- `@cerebro3d/core` 已导出：
+  - `createBasicComputeProvider`
+  - `BasicComputeProviderOptions`
+- playground compute dogfood task 已挂载 basic compute provider，F2 provider path 现在会被示例直接消费。
+- 新增测试覆盖 compute task 通过 basic provider dispatch。
+- 当前意义是：
+  - F2 不再只有 contract scaffold，已经有第一个可 dogfood 的 provider adapter；
+  - 该 provider 不等同于真实 WebGPU compute implementation；
+  - 下一步可开始接真实 WebGPU resource / dispatch adapter。
+
+## 28. 2026-05-13 WebGPU Compute Provider Prototype Update
+
+- 新增 `createWebGPUComputeProvider()`。
+- 当前原型通过 provider options 注入 device，不从业务 facade 暴露 WebGPU 原生对象。
+- 已支持首轮 resource descriptor 映射：
+  - `storage-buffer` -> `device.createBuffer({ label, size, usage })`
+  - `storage-texture` -> `device.createTexture({ label, size, format, usage })`
+- provider runtime 会把 runtime binding view 关联到已创建的 resource handle。
+- `dispatchTask` 会调用可选 `dispatch(context, runtime)` hook，hook 可访问 provider 内部 resource/runtime view handles。
+- task 完成或失败清理时会调用 buffer/texture `destroy()`。
+- 当前边界：
+  - 仍未创建 `GPUComputePipeline / GPUBindGroup / GPUCommandEncoder`
+  - 真实 shader/pipeline/dispatch layout 仍需下一轮 contract
+  - manager 与业务 facade 仍只消费稳定 snapshot/context
+
+## 29. 2026-05-13 Compute Dispatch / Pipeline Contract Update
+
+- `ComputeTaskDefinition` 新增可选 `dispatch` metadata。
+- 首轮 dispatch contract 包含：
+  - `shaderCode`：非空 WGSL/source 字符串
+  - `entryPoint`：可选非空字符串，默认 `main`
+  - `workgroups`：可选三元正整数，默认 `[1, 1, 1]`
+  - `label`：可选调试标签
+- `ComputeTaskSnapshot`、`ComputeTaskRunContext`、`ComputeProviderDispatchContext` 均会暴露 normalized dispatch snapshot。
+- `ComputeManager.runTask()` 会在 resource acquire 前校验 dispatch metadata；非法 dispatch 以 `C3D-COMPUTE-006 / TASK_BINDING_FAILED` 失败。
+- `createWebGPUComputeProvider()` 已支持：
+  - `device.createShaderModule({ label, code })`
+  - `device.createComputePipeline({ label, compute: { module, entryPoint } })`
+  - 将 `shaderModule / pipeline / dispatch` 放入 provider dispatch runtime context
+- 当前边界：
+  - 仍未自动创建 bind group / bind group layout
+  - 仍未持有或提交 `GPUCommandEncoder`
+  - workgroups 已进入 contract，但实际 `dispatchWorkgroups` 仍由下一层 dispatch hook 或后续 provider 实现承接
+
+## 30. 2026-05-13 Compute Bind Group Contract Update
+
+- `ComputeTaskDispatchDefinition.bindings` 新增首轮 bind group metadata。
+- 每个 dispatch binding 包含：
+  - `runtimeBindingId`：指向 task 内部 runtime binding
+  - `binding`：shader binding slot，非负整数
+  - `visibility`：可选正整数，provider 默认 compute visibility
+- `ComputeManager` 会校验：
+  - dispatch binding 必须指向已解析 runtime binding
+  - `runtimeBindingId` 不可重复
+  - shader binding slot 不可重复
+  - visibility 提供时必须为正整数
+- `ComputeTaskDispatchSnapshot.bindings` 会暴露 normalized binding layout。
+- `createWebGPUComputeProvider()` 已支持首轮映射：
+  - buffer range -> bind group layout `buffer: { type }`
+  - texture region -> bind group layout `storageTexture: { access, format }`
+  - buffer range -> bind group entry `{ buffer, offset, size }`
+  - texture region -> bind group entry `texture handle`
+- provider dispatch runtime context 新增：
+  - `bindGroupLayout`
+  - `bindGroup`
+- 当前边界：
+  - texture region 暂时直接使用 texture handle，尚未细化 texture view descriptor
+  - 仍未自动提交 command encoder/pass encoder
+  - bind group 已能被外部 dispatch hook 消费

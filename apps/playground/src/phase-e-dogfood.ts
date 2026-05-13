@@ -1,4 +1,5 @@
 import {
+  createBasicComputeProvider,
   createRapierPhysicsProvider,
   type CerebroEngine,
   type ComputeState,
@@ -24,6 +25,7 @@ export const PHASE_E_DOGFOOD_IDS = {
   physicsBody: 'playground-phase-e-physics-body',
 } as const
 
+const PHASE_E_DOGFOOD_COMPUTE_PROVIDER = createBasicComputeProvider()
 const PHASE_E_DOGFOOD_PHYSICS_PROVIDER = createRapierPhysicsProvider()
 
 export function ensurePhaseEDogfoodBaseRegistrations(
@@ -49,6 +51,7 @@ export function ensurePhaseEDogfoodBaseRegistrations(
   engine.compute.registerTask({
     id: PHASE_E_DOGFOOD_IDS.computeTask,
     label: 'Playground Runtime Binding Task',
+    provider: PHASE_E_DOGFOOD_COMPUTE_PROVIDER,
     resourceBindings: [
       {
         resourceId: PHASE_E_DOGFOOD_IDS.computeBuffer,

@@ -52,8 +52,48 @@ export type {
  * 公共资源与事件类型。
  */
 export type { SupportedModelExtension } from './assets/types'
+export {
+  createBasicComputeProvider,
+} from './compute/BasicComputeProvider'
+export {
+  createWebGPUComputeProvider,
+} from './compute/WebGPUComputeProvider'
 export type {
+  BasicComputeProviderOptions,
+} from './compute/BasicComputeProvider'
+export type {
+  WebGPUComputeBuffer,
+  WebGPUComputeBindGroup,
+  WebGPUComputeBindGroupDescriptor,
+  WebGPUComputeBindGroupEntry,
+  WebGPUComputeBindingResource,
+  WebGPUComputeBindGroupLayout,
+  WebGPUComputeBindGroupLayoutDescriptor,
+  WebGPUComputeBindGroupLayoutEntry,
+  WebGPUComputeBufferBinding,
+  WebGPUComputeBufferDescriptor,
+  WebGPUComputePipeline,
+  WebGPUComputePipelineDescriptor,
+  WebGPUComputeProviderDevice,
+  WebGPUComputeProviderDispatchRuntimeContext,
+  WebGPUComputeProviderOptions,
+  WebGPUComputeProviderResourceRuntime,
+  WebGPUComputeProviderRuntimeView,
+  WebGPUComputeShaderModule,
+  WebGPUComputeShaderModuleDescriptor,
+  WebGPUComputeTexture,
+  WebGPUComputeTextureDescriptor,
+} from './compute/WebGPUComputeProvider'
+export type {
+  ComputeProvider,
+  ComputeProviderDispatchContext,
+  ComputeProviderResourceContext,
+  ComputeProviderRuntimeViewContext,
   ComputeState,
+  ComputeTaskDispatchBindingDefinition,
+  ComputeTaskDispatchBindingSnapshot,
+  ComputeTaskDispatchDefinition,
+  ComputeTaskDispatchSnapshot,
   ComputeTaskRuntimeBindingContext,
   ComputeTaskRuntimeBindingDefinition,
   ComputeTaskRuntimeBindingKind,
@@ -63,6 +103,7 @@ export type {
   ComputeTaskRunContext,
   ComputeTaskSnapshot,
   ComputeTaskStatus,
+  ComputeWorkgroupCount,
 } from './compute/types'
 export type {
   TSLGraphActivationContext,
