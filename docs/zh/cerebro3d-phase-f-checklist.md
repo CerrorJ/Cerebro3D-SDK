@@ -78,7 +78,7 @@
 
 | 主线 | 当前状态 | 建议结论 |
 | --- | --- | --- |
-| F1 Physics Provider | 未开始 | 推荐第一优先级，业务价值直观，adapter 边界清晰 |
+| F1 Physics Provider | alpha | 已接入首个最小 Rapier provider adapter，继续补真实碰撞/材质/过滤等能力 |
 | F2 Compute Provider | 未开始 | 推荐第二优先级，可验证 WebGPU resource/runtime binding 设计 |
 | F3 TSL Provider | 未开始 | 依赖更明确的 node graph / material provider 边界 |
 | F4 WebGPU PostFX Provider | 未开始 | 依赖真实 pipeline / pass / render graph adapter |
@@ -436,3 +436,106 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
   - F1 不只完成 manager contract scaffold，也开始把 provider mode 接到真实消费层；
   - noop provider 只用于 dogfood 与 smoke path，不等同于真实第三方物理引擎 adapter；
   - 下一步仍建议评估 Rapier 作为首个真实 physics provider adapter。
+
+## 19. 2026-05-13 Physics Body Shape Contract Update
+
+- `PhysicsBodyDefinition` 新增可选 `shape` metadata，用于描述 provider 可消费的 collider 语义。
+- 首轮支持三类稳定 shape：
+  - `box`：要求 `size` 为三个有限正数
+  - `sphere`：要求 `radius` 为有限正数
+  - `capsule`：要求 `radius / height` 均为有限正数
+- `PhysicsBodySnapshot`、`PhysicsBodyRuntimeBindingSnapshot` 与 `PhysicsBodyRuntimeBindingContext` 均会暴露 normalized `shape`。
+- `PhysicsManager` 在 world start / step / stop 的 runtime binding resolution 中校验 shape metadata；非法 shape 会以 `C3D-PHYSICS-011 / BODY_BINDING_FAILED` 失败。
+- playground physics dogfood sample body 已声明 `box` shape，noop provider path 现在可以消费最小 collider metadata。
+- 当前意义是：
+  - F1 已从“provider lifecycle scaffold”继续推进到“provider adapter 可映射的 body collider contract”；
+  - 仍不暴露底层 rigid body / collider 实例；
+  - 后续 Rapier adapter 可直接把 `box/sphere/capsule` 映射为对应 collider descriptor。
+
+## 20. 2026-05-13 Physics Provider Step Write-back Update
+
+- `PhysicsProvider.step()` 现在可以可选返回 `PhysicsProviderStepResult`。
+- `PhysicsProviderStepResult.bodyTransforms[]` 用于表达 provider 模拟后需要写回 scene object 的 body transform。
+- `PhysicsManager.stepWorld()` 当前流程为：
+  1. 从 scene object 刷新 body runtime snapshot
+  2. 调用 provider `syncBodyFromObject()`
+  3. 调用 provider `step()`
+  4. 校验 provider 返回的 body transform
+  5. 由 manager 写回 scene object
+  6. 再次刷新 runtime snapshot 后调用 world `step()`
+- provider 返回非法 body id、重复 body transform update、非法 transform 时，会通过结构化 `BODY_BINDING_FAILED` 暴露。
+- 当前意义是：
+  - provider 已具备从“读取 scene object”到“模拟后回写 scene object”的最小闭环；
+  - write-back 仍由 manager 执行，provider 不直接持有或暴露底层 scene/runtime object；
+  - 后续真实 Rapier adapter 可以把模拟后的 translation / rotation / scale 转成 `bodyTransforms` 返回。
+
+## 21. 2026-05-13 Physics World Simulation Contract Update
+
+- `PhysicsWorldDefinition` 新增可选 `simulation` metadata。
+- 首轮 simulation contract 包含：
+  - `gravity`：三元有限数向量，默认 `[0, -9.81, 0]`
+  - `fixedTimeStepSeconds`：可选有限正数
+  - `maxSubSteps`：可选正整数
+- `PhysicsWorldSnapshot`、world start / step / stop context、provider world / step context 均会暴露 normalized simulation snapshot。
+- `PhysicsManager` 会在 start / step / stop 前校验 simulation metadata，非法配置以 `C3D-PHYSICS-010 / WORLD_BINDING_FAILED` 失败。
+- playground physics dogfood world 已声明默认 gravity、`1/60` fixed timestep 与 `2` 个 substep。
+- 当前意义是：
+  - provider adapter 已能稳定读取 world-level simulation policy；
+  - 后续 Rapier / Cannon adapter 不需要通过私有配置读取 gravity / timestep；
+  - manager 仍是 simulation policy 的语义 owner。
+
+## 22. 2026-05-13 Rapier Physics Provider Alpha Update
+
+- `@cerebro3d/core` 已新增 `@dimforge/rapier3d-compat` 依赖。
+- 新增 `createRapierPhysicsProvider()`：
+  - 初始化 Rapier WASM runtime
+  - 根据 `PhysicsWorldSimulationSnapshot.gravity` 创建 Rapier `World`
+  - 映射 `fixedTimeStepSeconds / maxSubSteps`
+  - 映射 body type：`dynamic / static / kinematic`
+  - 映射 shape：`box -> cuboid`、`sphere -> ball`、`capsule -> capsule`
+  - step 后从 Rapier rigid body 读取 transform，并通过 `bodyTransforms` 交回 `PhysicsManager` 写回 scene object
+- playground dogfood physics backend 已从 noop/basic provider 切到 Rapier provider。
+- 新增 Rapier smoke test：dynamic body 在 gravity 下 step 后，manager state 中的 body y 坐标会下降。
+- 当前边界：
+  - 已完成真实 provider alpha path
+  - 尚未覆盖 contact event、collision filtering、sleep/activation、debug draw
+  - provider 仍不暴露 Rapier `World / RigidBody / Collider` 给业务侧
+
+## 23. 2026-05-13 Physics Collider Material Contract Update
+
+- `PhysicsBodyDefinition` 新增可选 `material` metadata。
+- 首轮 collider material contract 包含：
+  - `friction`：可选有限非负数
+  - `restitution`：可选 `0..1` 有限数
+  - `density`：可选有限正数
+- `PhysicsBodySnapshot`、`PhysicsBodyRuntimeBindingSnapshot`、`PhysicsBodyRuntimeBindingContext` 均会暴露 normalized material snapshot。
+- `PhysicsManager` 会在 runtime binding resolution 中校验 material metadata；非法 material 以 `C3D-PHYSICS-011 / BODY_BINDING_FAILED` 失败。
+- `createRapierPhysicsProvider()` 已将 material 映射到 Rapier collider descriptor：
+  - `setFriction`
+  - `setRestitution`
+  - `setDensity`
+- playground physics dogfood body 已声明 friction / restitution / density。
+- 当前意义是：
+  - Rapier provider alpha 不再只有几何 collider，已经开始消费最小 physics material；
+  - 仍未暴露 Rapier collider 实例；
+  - 下一步可继续补 collision filtering / groups 或 contact event report。
+
+## 24. 2026-05-13 Physics Collision Filter Contract Update
+
+- `PhysicsBodyDefinition` 新增可选 `filter` metadata。
+- 首轮 collision filter contract 包含：
+  - `collisionMemberships`
+  - `collisionFilters`
+  - `solverMemberships`
+  - `solverFilters`
+- 每个 group list 提供时必须是非空数组，元素必须是唯一的 `0..15` 整数。
+- `PhysicsBodySnapshot`、`PhysicsBodyRuntimeBindingSnapshot`、`PhysicsBodyRuntimeBindingContext` 均会暴露 normalized filter snapshot。
+- `PhysicsManager` 会在 runtime binding resolution 中校验 filter metadata；非法 filter 以 `C3D-PHYSICS-011 / BODY_BINDING_FAILED` 失败。
+- `createRapierPhysicsProvider()` 已将 filter 映射到 Rapier collider descriptor：
+  - `setCollisionGroups`
+  - `setSolverGroups`
+- playground physics dogfood body 已声明 collision / solver group 0。
+- 当前意义是：
+  - F1 Rapier alpha 已覆盖 simulation、shape、material、collision filtering 与 step write-back；
+  - manager 仍是 filter contract 的语义 owner，provider 只负责 adapter 映射；
+  - 后续可继续补 contact event report、sleep/activation 或 debug draw。

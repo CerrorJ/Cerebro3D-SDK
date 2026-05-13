@@ -3,6 +3,7 @@ import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
 import { Logger } from '../src/diagnostics/Logger'
 import { PHYSICS_ERROR_CODES } from '../src/diagnostics/error-codes'
 import type { RenderBackendState } from '../src/render/types'
+import { createRapierPhysicsProvider } from '../src/physics/RapierPhysicsProvider'
 import { PhysicsManager } from '../src/physics/PhysicsManager'
 
 function createDiagnosticsManager(): DiagnosticsManager {
@@ -175,6 +176,11 @@ describe('PhysicsManager', () => {
           stepCount: 0,
           registeredBodyCount: 1,
           activeBodyCount: 0,
+          simulation: {
+            gravity: [0, -9.81, 0],
+            fixedTimeStepSeconds: null,
+            maxSubSteps: null,
+          },
           lastStartedAt: null,
           lastStoppedAt: null,
           lastSteppedAt: null,
@@ -203,6 +209,9 @@ describe('PhysicsManager', () => {
           objectName: 'Robot',
           bodyType: 'dynamic',
           mass: 12,
+          shape: null,
+          material: null,
+          filter: null,
           active: false,
           runtimeBindingActive: false,
           resolvedObjectName: null,
@@ -375,6 +384,9 @@ describe('PhysicsManager', () => {
       resolvedObjectName: 'Robot',
       bodyType: 'dynamic',
       mass: 8,
+      shape: null,
+      material: null,
+      filter: null,
       transform: {
         position: [1, 2, 3],
         rotation: [0.1, 0.2, 0.3],
@@ -391,6 +403,11 @@ describe('PhysicsManager', () => {
       worldId: 'default-world',
       startCount: 1,
       registeredBodyCount: 1,
+      simulation: {
+        gravity: [0, -9.81, 0],
+        fixedTimeStepSeconds: null,
+        maxSubSteps: null,
+      },
       backendBindings: [
         {
           backendId: 'rapier-runtime',
@@ -408,6 +425,9 @@ describe('PhysicsManager', () => {
           objectName: null,
           bodyType: 'dynamic',
           mass: 8,
+          shape: null,
+          material: null,
+          filter: null,
           active: true,
           runtimeBindingActive: true,
           resolvedObjectName: 'Robot',
@@ -426,6 +446,9 @@ describe('PhysicsManager', () => {
           resolvedObjectName: 'Robot',
           bodyType: 'dynamic',
           mass: 8,
+          shape: null,
+          material: null,
+          filter: null,
           transform: {
             position: [1, 2, 3],
             rotation: [0.1, 0.2, 0.3],
@@ -440,6 +463,11 @@ describe('PhysicsManager', () => {
       stepCount: 1,
       deltaSeconds: 1 / 60,
       bodyCount: 1,
+      simulation: {
+        gravity: [0, -9.81, 0],
+        fixedTimeStepSeconds: null,
+        maxSubSteps: null,
+      },
       backendBindings: [
         {
           backendId: 'rapier-runtime',
@@ -457,6 +485,9 @@ describe('PhysicsManager', () => {
           objectName: null,
           bodyType: 'dynamic',
           mass: 8,
+          shape: null,
+          material: null,
+          filter: null,
           active: true,
           runtimeBindingActive: true,
           resolvedObjectName: 'Robot',
@@ -475,6 +506,9 @@ describe('PhysicsManager', () => {
           resolvedObjectName: 'Robot',
           bodyType: 'dynamic',
           mass: 8,
+          shape: null,
+          material: null,
+          filter: null,
           transform: {
             position: [1, 2, 3],
             rotation: [0.1, 0.2, 0.3],
@@ -488,6 +522,11 @@ describe('PhysicsManager', () => {
       worldId: 'default-world',
       startCount: 1,
       stepCount: 1,
+      simulation: {
+        gravity: [0, -9.81, 0],
+        fixedTimeStepSeconds: null,
+        maxSubSteps: null,
+      },
       backendBindings: [
         {
           backendId: 'rapier-runtime',
@@ -505,6 +544,9 @@ describe('PhysicsManager', () => {
           objectName: null,
           bodyType: 'dynamic',
           mass: 8,
+          shape: null,
+          material: null,
+          filter: null,
           active: true,
           runtimeBindingActive: true,
           resolvedObjectName: 'Robot',
@@ -523,6 +565,9 @@ describe('PhysicsManager', () => {
           resolvedObjectName: 'Robot',
           bodyType: 'dynamic',
           mass: 8,
+          shape: null,
+          material: null,
+          filter: null,
           transform: {
             position: [1, 2, 3],
             rotation: [0.1, 0.2, 0.3],
@@ -542,6 +587,9 @@ describe('PhysicsManager', () => {
       resolvedObjectName: 'Robot',
       bodyType: 'dynamic',
       mass: 8,
+      shape: null,
+      material: null,
+      filter: null,
       transform: {
         position: [1, 2, 3],
         rotation: [0.1, 0.2, 0.3],
@@ -636,6 +684,162 @@ describe('PhysicsManager', () => {
         }),
       ])
     )
+  })
+
+  it('passes physics world simulation metadata to lifecycle and provider contexts', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+    const provider = {
+      createWorld: vi.fn(async () => undefined),
+      createBody: vi.fn(async () => undefined),
+      syncBodyFromObject: vi.fn(async () => undefined),
+      step: vi.fn(async () => undefined),
+      disposeBody: vi.fn(async () => undefined),
+      destroyWorld: vi.fn(async () => undefined),
+    }
+    const start = vi.fn(async () => undefined)
+    const step = vi.fn(async () => undefined)
+
+    manager.registerBackend({
+      id: 'provider-runtime',
+      kind: 'rigid-body',
+      provider,
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      simulation: {
+        gravity: [0, -3.72, 0],
+        fixedTimeStepSeconds: 1 / 120,
+        maxSubSteps: 4,
+      },
+      backendBindings: [{ backendId: 'provider-runtime' }],
+      start,
+      step,
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+    })
+
+    expect(manager.state.worlds[0]?.simulation).toEqual({
+      gravity: [0, -3.72, 0],
+      fixedTimeStepSeconds: 1 / 120,
+      maxSubSteps: 4,
+    })
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+    await expect(manager.stepWorld('default-world', 1 / 60)).resolves.toBeUndefined()
+
+    const simulation = {
+      gravity: [0, -3.72, 0],
+      fixedTimeStepSeconds: 1 / 120,
+      maxSubSteps: 4,
+    }
+
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        simulation,
+      })
+    )
+    expect(step).toHaveBeenCalledWith(
+      expect.objectContaining({
+        simulation,
+      })
+    )
+    expect(provider.createWorld).toHaveBeenCalledWith(
+      expect.objectContaining({
+        simulation,
+      })
+    )
+    expect(provider.step).toHaveBeenCalledWith(
+      expect.objectContaining({
+        simulation,
+      })
+    )
+  })
+
+  it('drives dynamic body write-back through the Rapier physics provider', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+      provider: createRapierPhysicsProvider(),
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      simulation: {
+        gravity: [0, -10, 0],
+      },
+      backendBindings: [{ backendId: 'rapier-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      shape: {
+        kind: 'box',
+        size: [1, 1, 1],
+      },
+      filter: {
+        collisionMemberships: [0],
+        collisionFilters: [0],
+        solverMemberships: [0],
+        solverFilters: [0],
+      },
+    })
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+    await expect(manager.stepWorld('default-world', 0.1)).resolves.toBeUndefined()
+
+    expect(manager.state.bodies[0]?.transform?.position[1]).toBeLessThan(2)
+    expect(manager.state.worlds[0]).toMatchObject({
+      id: 'default-world',
+      status: 'active',
+      stepCount: 1,
+      boundRuntimeBindingCount: 1,
+    })
+
+    await expect(manager.stopWorld('default-world')).resolves.toBe(true)
+  })
+
+  it('rejects physics world start when simulation metadata is invalid', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      simulation: {
+        gravity: [0, Number.NaN, 0],
+        fixedTimeStepSeconds: 1 / 60,
+        maxSubSteps: 2,
+      },
+      backendBindings: [{ backendId: 'rapier-runtime' }],
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+        message:
+          'Physics world "default-world" requires gravity to contain exactly three finite numbers.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          simulation: expect.objectContaining({
+            gravity: [0, Number.NaN, 0],
+          }),
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
   })
 
   it('drives physics provider world and body lifecycle through start, step, and stop', async () => {
@@ -749,6 +953,141 @@ describe('PhysicsManager', () => {
     )
     expect(manager.state.activeBindingCount).toBe(0)
     expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('applies provider step body transform updates back to runtime objects', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+    const provider = {
+      createWorld: vi.fn(async () => undefined),
+      createBody: vi.fn(async () => undefined),
+      syncBodyFromObject: vi.fn(async () => undefined),
+      step: vi.fn(async () => ({
+        bodyTransforms: [
+          {
+            bodyId: 'robot-body',
+            transform: {
+              position: [4, 5, 6] as [number, number, number],
+              rotation: [0.4, 0.5, 0.6] as [number, number, number],
+              scale: [2, 2, 2] as [number, number, number],
+            },
+          },
+        ],
+      })),
+      disposeBody: vi.fn(async () => undefined),
+      destroyWorld: vi.fn(async () => undefined),
+    }
+    const step = vi.fn(async () => undefined)
+
+    manager.registerBackend({
+      id: 'provider-runtime',
+      kind: 'rigid-body',
+      provider,
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'provider-runtime' }],
+      step,
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      shape: {
+        kind: 'box',
+        size: [1, 1, 1],
+      },
+    })
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+    await expect(manager.stepWorld('default-world', 1 / 60)).resolves.toBeUndefined()
+
+    expect(manager.state.bodies[0]).toMatchObject({
+      id: 'robot-body',
+      runtimeBindingActive: true,
+      transform: {
+        position: [4, 5, 6],
+        rotation: [0.4, 0.5, 0.6],
+        scale: [2, 2, 2],
+      },
+    })
+    expect(step).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runtimeBindings: [
+          expect.objectContaining({
+            bodyId: 'robot-body',
+            transform: {
+              position: [4, 5, 6],
+              rotation: [0.4, 0.5, 0.6],
+              scale: [2, 2, 2],
+            },
+          }),
+        ],
+      })
+    )
+  })
+
+  it('rejects invalid provider body transform updates during step', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+    const provider = {
+      createWorld: vi.fn(async () => undefined),
+      createBody: vi.fn(async () => undefined),
+      syncBodyFromObject: vi.fn(async () => undefined),
+      step: vi.fn(async () => ({
+        bodyTransforms: [
+          {
+            bodyId: 'robot-body',
+            transform: {
+              position: [4, 5, 6] as [number, number, number],
+              rotation: [0.4, 0.5, 0.6] as [number, number, number],
+              scale: [1, 0, 1] as [number, number, number],
+            },
+          },
+        ],
+      })),
+    }
+
+    manager.registerBackend({
+      id: 'provider-runtime',
+      kind: 'rigid-body',
+      provider,
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'provider-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+    })
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+    await expect(manager.stepWorld('default-world', 1 / 60)).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics body "robot-body" in world "default-world" requires a finite transform with positive scale values.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-body',
+          transform: {
+            position: [4, 5, 6],
+            rotation: [0.4, 0.5, 0.6],
+            scale: [1, 0, 1],
+          },
+        }),
+      },
+    })
+
+    expect(manager.state).toMatchObject({
+      activeWorldId: 'default-world',
+      activeBindingCount: 1,
+      activeRuntimeBindingCount: 1,
+    })
   })
 
   it('rolls back physics provider world creation when provider body creation fails', async () => {
@@ -1311,6 +1650,344 @@ describe('PhysicsManager', () => {
           bodyId: 'robot-body',
           bodyType: 'kinematic',
           mass: Number.NaN,
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('exposes validated physics body shape metadata to runtime bindings', async () => {
+    const { manager } = createPhysicsManager('webgpu', {
+      runtimeObjects: [
+        {
+          id: 'mesh-1',
+          name: 'Robot',
+        },
+        {
+          id: 'mesh-2',
+          name: 'Ball',
+        },
+        {
+          id: 'mesh-3',
+          name: 'Character',
+        },
+      ],
+    })
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'rapier-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      shape: {
+        kind: 'box',
+        size: [1, 2, 3],
+      },
+    })
+    manager.registerBody({
+      id: 'ball-body',
+      worldId: 'default-world',
+      objectId: 'mesh-2',
+      bodyType: 'static',
+      shape: {
+        kind: 'sphere',
+        radius: 0.5,
+      },
+    })
+    manager.registerBody({
+      id: 'character-body',
+      worldId: 'default-world',
+      objectId: 'mesh-3',
+      bodyType: 'kinematic',
+      shape: {
+        kind: 'capsule',
+        radius: 0.25,
+        height: 1.75,
+      },
+    })
+
+    expect(manager.state.bodies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'robot-body',
+          shape: {
+            kind: 'box',
+            size: [1, 2, 3],
+          },
+        }),
+        expect.objectContaining({
+          id: 'ball-body',
+          shape: {
+            kind: 'sphere',
+            radius: 0.5,
+          },
+        }),
+        expect.objectContaining({
+          id: 'character-body',
+          shape: {
+            kind: 'capsule',
+            radius: 0.25,
+            height: 1.75,
+          },
+        }),
+      ])
+    )
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+
+    expect(manager.state.worlds[0]?.boundRuntimeBindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          bodyId: 'robot-body',
+          shape: {
+            kind: 'box',
+            size: [1, 2, 3],
+          },
+        }),
+        expect.objectContaining({
+          bodyId: 'ball-body',
+          shape: {
+            kind: 'sphere',
+            radius: 0.5,
+          },
+        }),
+        expect.objectContaining({
+          bodyId: 'character-body',
+          shape: {
+            kind: 'capsule',
+            radius: 0.25,
+            height: 1.75,
+          },
+        }),
+      ])
+    )
+  })
+
+  it('exposes validated physics body material metadata to runtime bindings', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'rapier-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      material: {
+        friction: 0.7,
+        restitution: 0.25,
+        density: 1.2,
+      },
+    })
+
+    expect(manager.state.bodies[0]).toMatchObject({
+      id: 'robot-body',
+      material: {
+        friction: 0.7,
+        restitution: 0.25,
+        density: 1.2,
+      },
+    })
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+
+    expect(manager.state.worlds[0]?.boundRuntimeBindings[0]).toMatchObject({
+      bodyId: 'robot-body',
+      material: {
+        friction: 0.7,
+        restitution: 0.25,
+        density: 1.2,
+      },
+    })
+  })
+
+  it('rejects physics world start when body material metadata is invalid', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'rapier-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      material: {
+        friction: 0.6,
+        restitution: 1.5,
+      },
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics body "robot-body" in world "default-world" requires restitution to be a finite value between 0 and 1 when provided.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-body',
+          material: {
+            friction: 0.6,
+            restitution: 1.5,
+          },
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('exposes validated physics body filter metadata to runtime bindings', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'rapier-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      filter: {
+        collisionMemberships: [0, 2],
+        collisionFilters: [0, 1, 2],
+        solverMemberships: [2],
+        solverFilters: [0, 2],
+      },
+    })
+
+    expect(manager.state.bodies[0]).toMatchObject({
+      id: 'robot-body',
+      filter: {
+        collisionMemberships: [0, 2],
+        collisionFilters: [0, 1, 2],
+        solverMemberships: [2],
+        solverFilters: [0, 2],
+      },
+    })
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+
+    expect(manager.state.worlds[0]?.boundRuntimeBindings[0]).toMatchObject({
+      bodyId: 'robot-body',
+      filter: {
+        collisionMemberships: [0, 2],
+        collisionFilters: [0, 1, 2],
+        solverMemberships: [2],
+        solverFilters: [0, 2],
+      },
+    })
+  })
+
+  it('rejects physics world start when body filter metadata is invalid', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'rapier-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      filter: {
+        collisionMemberships: [0, 16],
+        collisionFilters: [0],
+      },
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics body "robot-body" in world "default-world" requires collisionMemberships to contain unique integer group ids between 0 and 15 when provided.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-body',
+          filter: {
+            collisionMemberships: [0, 16],
+            collisionFilters: [0],
+          },
+        }),
+      },
+    })
+
+    expect(manager.state.activeBindingCount).toBe(0)
+    expect(manager.state.activeRuntimeBindingCount).toBe(0)
+  })
+
+  it('rejects physics world start when body shape metadata is invalid', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'rapier-runtime',
+      kind: 'rigid-body',
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'rapier-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 8,
+      shape: {
+        kind: 'box',
+        size: [1, 0, 1],
+      },
+    })
+
+    await expect(manager.startWorld('default-world')).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics body "robot-body" in world "default-world" requires a box shape with finite positive size values.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          bodyId: 'robot-body',
+          shape: {
+            kind: 'box',
+            size: [1, 0, 1],
+          },
         }),
       },
     })

@@ -4,7 +4,23 @@ export type PhysicsWorldStatus = 'idle' | 'starting' | 'active' | 'failed'
 
 export type PhysicsBodyType = 'static' | 'dynamic' | 'kinematic'
 
+export type PhysicsBodyShapeKind = 'box' | 'sphere' | 'capsule'
+
 export type PhysicsBackendKind = 'rigid-body' | 'soft-body' | 'constraint-solver'
+
+export type PhysicsGravityVector = [number, number, number]
+
+export interface PhysicsWorldSimulationDefinition {
+  gravity?: PhysicsGravityVector
+  fixedTimeStepSeconds?: number | null
+  maxSubSteps?: number | null
+}
+
+export interface PhysicsWorldSimulationSnapshot {
+  gravity: PhysicsGravityVector
+  fixedTimeStepSeconds: number | null
+  maxSubSteps: number | null
+}
 
 export interface PhysicsBackendLifecycleContext {
   activeBackend: RenderBackendState
@@ -21,6 +37,7 @@ export interface PhysicsProviderWorldContext {
   worldId: string
   startCount: number
   backend: PhysicsWorldBackendBindingSnapshot
+  simulation: PhysicsWorldSimulationSnapshot
   registeredBodyCount: number
   runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
 }
@@ -40,7 +57,17 @@ export interface PhysicsProviderStepContext {
   stepCount: number
   deltaSeconds: number
   backend: PhysicsWorldBackendBindingSnapshot
+  simulation: PhysicsWorldSimulationSnapshot
   runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+}
+
+export interface PhysicsProviderBodyTransformUpdate {
+  bodyId: string
+  transform: PhysicsBodyTransformSnapshot
+}
+
+export interface PhysicsProviderStepResult {
+  bodyTransforms?: PhysicsProviderBodyTransformUpdate[]
 }
 
 export interface PhysicsProvider {
@@ -48,7 +75,9 @@ export interface PhysicsProvider {
   destroyWorld?(context: PhysicsProviderWorldContext): void | Promise<void>
   createBody?(context: PhysicsProviderBodyContext): void | Promise<void>
   syncBodyFromObject?(context: PhysicsProviderBodyContext): void | Promise<void>
-  step?(context: PhysicsProviderStepContext): void | Promise<void>
+  step?(
+    context: PhysicsProviderStepContext
+  ): void | PhysicsProviderStepResult | Promise<void | PhysicsProviderStepResult>
   disposeBody?(context: PhysicsProviderBodyContext): void | Promise<void>
 }
 
@@ -94,10 +123,56 @@ export interface PhysicsBodySnapshot {
   objectName: string | null
   bodyType: PhysicsBodyType
   mass: number | null
+  shape: PhysicsBodyShapeSnapshot | null
+  material: PhysicsBodyMaterialSnapshot | null
+  filter: PhysicsBodyFilterSnapshot | null
   active: boolean
   runtimeBindingActive: boolean
   resolvedObjectName: string | null
   transform: PhysicsBodyTransformSnapshot | null
+}
+
+export type PhysicsBodyShapeDefinition =
+  | {
+      kind: 'box'
+      size: [number, number, number]
+    }
+  | {
+      kind: 'sphere'
+      radius: number
+    }
+  | {
+      kind: 'capsule'
+      radius: number
+      height: number
+    }
+
+export type PhysicsBodyShapeSnapshot = PhysicsBodyShapeDefinition
+
+export interface PhysicsBodyMaterialDefinition {
+  friction?: number | null
+  restitution?: number | null
+  density?: number | null
+}
+
+export interface PhysicsBodyMaterialSnapshot {
+  friction: number | null
+  restitution: number | null
+  density: number | null
+}
+
+export interface PhysicsBodyFilterDefinition {
+  collisionMemberships?: number[] | null
+  collisionFilters?: number[] | null
+  solverMemberships?: number[] | null
+  solverFilters?: number[] | null
+}
+
+export interface PhysicsBodyFilterSnapshot {
+  collisionMemberships: number[] | null
+  collisionFilters: number[] | null
+  solverMemberships: number[] | null
+  solverFilters: number[] | null
 }
 
 export interface PhysicsBodyTransformSnapshot {
@@ -113,6 +188,9 @@ export interface PhysicsBodyRuntimeBindingSnapshot {
   resolvedObjectName: string | null
   bodyType: PhysicsBodyType
   mass: number | null
+  shape: PhysicsBodyShapeSnapshot | null
+  material: PhysicsBodyMaterialSnapshot | null
+  filter: PhysicsBodyFilterSnapshot | null
   transform: PhysicsBodyTransformSnapshot
 }
 
@@ -127,6 +205,9 @@ export interface PhysicsBodyRuntimeBindingContext {
   resolvedObjectName: string | null
   bodyType: PhysicsBodyType
   mass: number | null
+  shape: PhysicsBodyShapeSnapshot | null
+  material: PhysicsBodyMaterialSnapshot | null
+  filter: PhysicsBodyFilterSnapshot | null
   transform: PhysicsBodyTransformSnapshot
 }
 
@@ -135,6 +216,7 @@ export interface PhysicsWorldStartContext {
   worldId: string
   startCount: number
   registeredBodyCount: number
+  simulation: PhysicsWorldSimulationSnapshot
   backendBindings: PhysicsWorldBackendBindingSnapshot[]
   bodies: PhysicsBodySnapshot[]
   runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
@@ -146,6 +228,7 @@ export interface PhysicsWorldStepContext {
   stepCount: number
   deltaSeconds: number
   bodyCount: number
+  simulation: PhysicsWorldSimulationSnapshot
   backendBindings: PhysicsWorldBackendBindingSnapshot[]
   bodies: PhysicsBodySnapshot[]
   runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
@@ -156,6 +239,7 @@ export interface PhysicsWorldStopContext {
   worldId: string
   startCount: number
   stepCount: number
+  simulation: PhysicsWorldSimulationSnapshot
   backendBindings: PhysicsWorldBackendBindingSnapshot[]
   bodies: PhysicsBodySnapshot[]
   runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
@@ -164,6 +248,7 @@ export interface PhysicsWorldStopContext {
 export interface PhysicsWorldDefinition {
   id: string
   label?: string | null
+  simulation?: PhysicsWorldSimulationDefinition | null
   backendBindings?: PhysicsWorldBackendBindingDefinition[]
   start?(context: PhysicsWorldStartContext): void | Promise<void>
   step?(context: PhysicsWorldStepContext): void | Promise<void>
@@ -177,6 +262,9 @@ export interface PhysicsBodyDefinition {
   objectName?: string | null
   bodyType: PhysicsBodyType
   mass?: number
+  shape?: PhysicsBodyShapeDefinition | null
+  material?: PhysicsBodyMaterialDefinition | null
+  filter?: PhysicsBodyFilterDefinition | null
   coordinate?(context: PhysicsBodyRuntimeBindingContext): void | Promise<void>
   decoordinate?(context: PhysicsBodyRuntimeBindingContext): void | Promise<void>
 }
@@ -189,6 +277,7 @@ export interface PhysicsWorldSnapshot {
   stepCount: number
   registeredBodyCount: number
   activeBodyCount: number
+  simulation: PhysicsWorldSimulationSnapshot
   lastStartedAt: number | null
   lastStoppedAt: number | null
   lastSteppedAt: number | null

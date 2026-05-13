@@ -93,6 +93,18 @@ export type { GizmoMode, GizmoSpace, GizmoState } from './gizmo/types'
 export type { HighlightState } from './highlight/types'
 export type { InteractionHitSnapshot, SelectionSnapshot } from './interaction/types'
 export type { MaterialOverrideSnapshot, MaterialState } from './materials/types'
+export {
+  createBasicPhysicsProvider,
+} from './physics/BasicPhysicsProvider'
+export {
+  createRapierPhysicsProvider,
+} from './physics/RapierPhysicsProvider'
+export type {
+  BasicPhysicsProviderOptions,
+} from './physics/BasicPhysicsProvider'
+export type {
+  RapierPhysicsProviderOptions,
+} from './physics/RapierPhysicsProvider'
 export type {
   PhysicsBackendDefinition,
   PhysicsBackendKind,
@@ -100,18 +112,30 @@ export type {
   PhysicsBackendSnapshot,
   PhysicsProvider,
   PhysicsProviderBodyContext,
+  PhysicsProviderBodyTransformUpdate,
   PhysicsProviderStepContext,
+  PhysicsProviderStepResult,
   PhysicsProviderWorldContext,
   PhysicsBodyDefinition,
+  PhysicsBodyFilterDefinition,
+  PhysicsBodyFilterSnapshot,
+  PhysicsBodyMaterialDefinition,
+  PhysicsBodyMaterialSnapshot,
   PhysicsBodyRuntimeBindingContext,
   PhysicsBodyRuntimeBindingSnapshot,
+  PhysicsBodyShapeDefinition,
+  PhysicsBodyShapeKind,
+  PhysicsBodyShapeSnapshot,
   PhysicsBodyTransformSnapshot,
   PhysicsBodySnapshot,
   PhysicsBodyType,
   PhysicsState,
+  PhysicsGravityVector,
   PhysicsWorldBackendBindingDefinition,
   PhysicsWorldBackendBindingSnapshot,
   PhysicsWorldDefinition,
+  PhysicsWorldSimulationDefinition,
+  PhysicsWorldSimulationSnapshot,
   PhysicsWorldSnapshot,
   PhysicsWorldStartContext,
   PhysicsWorldStatus,

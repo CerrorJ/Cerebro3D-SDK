@@ -1,12 +1,12 @@
-import type {
-  CerebroEngine,
-  ComputeState,
-  PhysicsProvider,
-  PhysicsState,
-  SelectionSnapshot,
-  TSLState,
-  WebGPUPostFXState,
-  XRState,
+import {
+  createRapierPhysicsProvider,
+  type CerebroEngine,
+  type ComputeState,
+  type PhysicsState,
+  type SelectionSnapshot,
+  type TSLState,
+  type WebGPUPostFXState,
+  type XRState,
 } from '@cerebro3d/core'
 
 export const PHASE_E_DOGFOOD_IDS = {
@@ -24,14 +24,7 @@ export const PHASE_E_DOGFOOD_IDS = {
   physicsBody: 'playground-phase-e-physics-body',
 } as const
 
-const PHASE_E_DOGFOOD_PHYSICS_PROVIDER: PhysicsProvider = {
-  createWorld: () => undefined,
-  destroyWorld: () => undefined,
-  createBody: () => undefined,
-  syncBodyFromObject: () => undefined,
-  step: () => undefined,
-  disposeBody: () => undefined,
-}
+const PHASE_E_DOGFOOD_PHYSICS_PROVIDER = createRapierPhysicsProvider()
 
 export function ensurePhaseEDogfoodBaseRegistrations(
   engine: CerebroEngine
@@ -199,6 +192,11 @@ export function ensurePhaseEDogfoodBaseRegistrations(
   engine.physics.registerWorld({
     id: PHASE_E_DOGFOOD_IDS.physicsWorld,
     label: 'Playground Physics World',
+    simulation: {
+      gravity: [0, -9.81, 0],
+      fixedTimeStepSeconds: 1 / 60,
+      maxSubSteps: 2,
+    },
     backendBindings: [
       {
         backendId: PHASE_E_DOGFOOD_IDS.physicsBackend,
@@ -299,6 +297,21 @@ export function preparePhaseEDogfoodPhysicsBody(
     objectName: selection.name,
     bodyType: 'dynamic',
     mass: 1,
+    shape: {
+      kind: 'box',
+      size: [1, 1, 1],
+    },
+    material: {
+      friction: 0.7,
+      restitution: 0.15,
+      density: 1,
+    },
+    filter: {
+      collisionMemberships: [0],
+      collisionFilters: [0],
+      solverMemberships: [0],
+      solverFilters: [0],
+    },
     coordinate: () => undefined,
     decoordinate: () => undefined,
   })

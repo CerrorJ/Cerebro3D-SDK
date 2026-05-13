@@ -5,18 +5,24 @@ import type { CerebroErrorPayload, DiagnosticDegradationRecord } from '../diagno
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { CapabilityManager } from '../capabilities/CapabilityManager'
 import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
-import type { ObjectManager } from '../scene/ObjectManager'
 import type {
   PhysicsBackendDefinition,
   PhysicsBackendLifecycleContext,
   PhysicsProvider,
   PhysicsProviderBodyContext,
+  PhysicsProviderStepResult,
   PhysicsProviderStepContext,
   PhysicsProviderWorldContext,
   PhysicsBackendSnapshot,
   PhysicsBodyDefinition,
+  PhysicsBodyFilterDefinition,
+  PhysicsBodyFilterSnapshot,
+  PhysicsBodyMaterialDefinition,
+  PhysicsBodyMaterialSnapshot,
   PhysicsBodyRuntimeBindingContext,
   PhysicsBodyRuntimeBindingSnapshot,
+  PhysicsBodyShapeDefinition,
+  PhysicsBodyShapeSnapshot,
   PhysicsBodyTransformSnapshot,
   PhysicsBodySnapshot,
   PhysicsBodyType,
@@ -24,9 +30,17 @@ import type {
   PhysicsWorldBackendBindingDefinition,
   PhysicsWorldBackendBindingSnapshot,
   PhysicsWorldDefinition,
+  PhysicsWorldSimulationDefinition,
+  PhysicsWorldSimulationSnapshot,
   PhysicsWorldSnapshot,
   PhysicsWorldStatus,
 } from './types'
+
+const DEFAULT_PHYSICS_WORLD_SIMULATION: PhysicsWorldSimulationSnapshot = {
+  gravity: [0, -9.81, 0],
+  fixedTimeStepSeconds: null,
+  maxSubSteps: null,
+}
 
 interface InternalPhysicsBackendEntry {
   id: string
@@ -43,6 +57,7 @@ interface InternalPhysicsBackendEntry {
 interface InternalPhysicsWorldEntry {
   id: string
   label: string | null
+  simulation: PhysicsWorldSimulationDefinition | null
   backendBindings: PhysicsWorldBackendBindingDefinition[]
   start: PhysicsWorldDefinition['start']
   step: PhysicsWorldDefinition['step']
@@ -67,6 +82,9 @@ interface InternalPhysicsBodyEntry {
   objectName: string | null
   bodyType: PhysicsBodyType
   mass: number | null
+  shape: PhysicsBodyShapeDefinition | null
+  material: PhysicsBodyMaterialDefinition | null
+  filter: PhysicsBodyFilterDefinition | null
   coordinate: PhysicsBodyDefinition['coordinate']
   decoordinate: PhysicsBodyDefinition['decoordinate']
   boundRuntimeBinding: PhysicsBodyRuntimeBindingSnapshot | null
@@ -86,7 +104,17 @@ interface ResolvedPhysicsBodyRuntimeBinding {
   snapshot: PhysicsBodyRuntimeBindingSnapshot
 }
 
-type PhysicsRuntimeObjectResolver = Pick<ObjectManager, 'findById' | 'findByName'>
+interface PhysicsRuntimeObject {
+  name: string
+  position: { x: number; y: number; z: number }
+  rotation: { x: number; y: number; z: number }
+  scale: { x: number; y: number; z: number }
+}
+
+interface PhysicsRuntimeObjectResolver {
+  findById(objectId: string): PhysicsRuntimeObject | null
+  findByName(objectName: string): PhysicsRuntimeObject | null
+}
 
 interface PhysicsManagerOptions {
   featureEnabled?: boolean
@@ -191,6 +219,7 @@ export class PhysicsManager implements LifecycleParticipant {
     const entry: InternalPhysicsWorldEntry = {
       id,
       label: definition.label?.trim() || null,
+      simulation: definition.simulation ?? null,
       backendBindings: definition.backendBindings ?? [],
       start: definition.start,
       step: definition.step,
@@ -298,6 +327,9 @@ export class PhysicsManager implements LifecycleParticipant {
       objectName: definition.objectName?.trim() || null,
       bodyType: definition.bodyType,
       mass: definition.mass ?? null,
+      shape: definition.shape ?? null,
+      material: definition.material ?? null,
+      filter: definition.filter ?? null,
       coordinate: definition.coordinate,
       decoordinate: definition.decoordinate,
       boundRuntimeBinding: null,
@@ -423,6 +455,13 @@ export class PhysicsManager implements LifecycleParticipant {
     const startCount = entry.startCount + 1
     const startedAt = Date.now()
     const registeredBodyCount = this.getRegisteredBodyCountForWorld(worldId)
+    this.assertValidWorldSimulationMetadata(
+      entry,
+      activeBackend,
+      startCount,
+      0,
+      'startWorld'
+    )
     const resolvedBindings = this.resolveWorldBindings(
       entry,
       activeBackend,
@@ -496,6 +535,7 @@ export class PhysicsManager implements LifecycleParticipant {
         worldId,
         startCount,
         registeredBodyCount,
+        simulation: this.toWorldSimulationSnapshot(entry.simulation),
         backendBindings: resolvedBindings.map((binding) => binding.snapshot),
         bodies: this.getBodySnapshotsForWorld(worldId, worldId),
         runtimeBindings: entry.boundRuntimeBindings,
@@ -588,6 +628,13 @@ export class PhysicsManager implements LifecycleParticipant {
     }
 
     const activeBackend = this.capabilityManager.state.backend
+    this.assertValidWorldSimulationMetadata(
+      entry,
+      activeBackend,
+      entry.startCount,
+      entry.stepCount,
+      'stopWorld'
+    )
     this.refreshWorldRuntimeBindings(entry, activeBackend, entry.startCount, entry.stepCount, 'stopWorld')
     const bodies = this.getBodySnapshotsForWorld(worldId, worldId)
     await entry.stop?.({
@@ -595,6 +642,7 @@ export class PhysicsManager implements LifecycleParticipant {
       worldId,
       startCount: entry.startCount,
       stepCount: entry.stepCount,
+      simulation: this.toWorldSimulationSnapshot(entry.simulation),
       backendBindings: entry.boundBackends,
       bodies,
       runtimeBindings: entry.boundRuntimeBindings,
@@ -677,14 +725,20 @@ export class PhysicsManager implements LifecycleParticipant {
     const stepCount = entry.stepCount + 1
     const startedAt = Date.now()
     const bodyCount = this.getRegisteredBodyCountForWorld(worldId)
-    const runtimeBindings = this.refreshWorldRuntimeBindings(
+    this.assertValidWorldSimulationMetadata(
       entry,
       activeBackend,
       entry.startCount,
       stepCount,
       'stepWorld'
     )
-    const bodies = this.getBodySnapshotsForWorld(worldId, worldId)
+    let runtimeBindings = this.refreshWorldRuntimeBindings(
+      entry,
+      activeBackend,
+      entry.startCount,
+      stepCount,
+      'stepWorld'
+    )
     this.steppingWorldIds.add(worldId)
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
@@ -714,12 +768,21 @@ export class PhysicsManager implements LifecycleParticipant {
         deltaSeconds,
         runtimeBindings
       )
+      runtimeBindings = this.refreshWorldRuntimeBindings(
+        entry,
+        activeBackend,
+        entry.startCount,
+        stepCount,
+        'stepWorld'
+      )
+      const bodies = this.getBodySnapshotsForWorld(worldId, worldId)
       await entry.step?.({
         activeBackend,
         worldId,
         stepCount,
         deltaSeconds,
         bodyCount,
+        simulation: this.toWorldSimulationSnapshot(entry.simulation),
         backendBindings: entry.boundBackends,
         bodies,
         runtimeBindings,
@@ -744,7 +807,7 @@ export class PhysicsManager implements LifecycleParticipant {
           bodyCount,
           activeBackend,
           boundBackendCount: entry.boundBackends.length,
-          runtimeBindingCount: runtimeBindings.length,
+          runtimeBindingCount: entry.boundRuntimeBindings.length,
           durationMs: entry.lastDurationMs,
         },
       })
@@ -797,6 +860,7 @@ export class PhysicsManager implements LifecycleParticipant {
           worldId,
           startCount: world.startCount,
           stepCount: world.stepCount,
+          simulation: this.toWorldSimulationSnapshot(world.simulation),
           backendBindings: world.boundBackends,
           bodies: this.getBodySnapshotsForWorld(worldId, worldId),
           runtimeBindings: world.boundRuntimeBindings,
@@ -844,6 +908,7 @@ export class PhysicsManager implements LifecycleParticipant {
       registeredBodyCount: this.getRegisteredBodyCountForWorld(world.id),
       activeBodyCount:
         world.status === 'active' ? this.getRegisteredBodyCountForWorld(world.id) : 0,
+      simulation: this.toWorldSimulationSnapshot(world.simulation),
       lastStartedAt: world.lastStartedAt,
       lastStoppedAt: world.lastStoppedAt,
       lastSteppedAt: world.lastSteppedAt,
@@ -871,6 +936,9 @@ export class PhysicsManager implements LifecycleParticipant {
       objectName: body.objectName,
       bodyType: body.bodyType,
       mass: body.mass,
+      shape: this.toBodyShapeSnapshot(body.shape),
+      material: this.toBodyMaterialSnapshot(body.material),
+      filter: this.toBodyFilterSnapshot(body.filter),
       active: activeWorldId === body.worldId,
       runtimeBindingActive: body.boundRuntimeBinding !== null,
       resolvedObjectName: body.boundRuntimeBinding?.resolvedObjectName ?? null,
@@ -995,6 +1063,70 @@ export class PhysicsManager implements LifecycleParticipant {
         },
       }
     })
+  }
+
+  private assertValidWorldSimulationMetadata(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): void {
+    const simulation = world.simulation
+
+    if (!simulation) {
+      return
+    }
+
+    const fail = (message: string): never => {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.WORLD_BINDING_FAILED,
+        level: 'error',
+        message,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action,
+        context: {
+          worldId: world.id,
+          simulation,
+          startCount,
+          stepCount,
+          activeBackend,
+        },
+      })
+    }
+
+    if (
+      simulation.gravity !== undefined &&
+      (!Array.isArray(simulation.gravity) ||
+        simulation.gravity.length !== 3 ||
+        simulation.gravity.some((value) => !Number.isFinite(value)))
+    ) {
+      fail(
+        `Physics world "${world.id}" requires gravity to contain exactly three finite numbers.`
+      )
+    }
+
+    if (
+      simulation.fixedTimeStepSeconds !== undefined &&
+      simulation.fixedTimeStepSeconds !== null &&
+      (!Number.isFinite(simulation.fixedTimeStepSeconds) ||
+        simulation.fixedTimeStepSeconds <= 0)
+    ) {
+      fail(
+        `Physics world "${world.id}" requires fixedTimeStepSeconds to be a finite positive number when provided.`
+      )
+    }
+
+    if (
+      simulation.maxSubSteps !== undefined &&
+      simulation.maxSubSteps !== null &&
+      (!Number.isInteger(simulation.maxSubSteps) || simulation.maxSubSteps <= 0)
+    ) {
+      fail(
+        `Physics world "${world.id}" requires maxSubSteps to be a positive integer when provided.`
+      )
+    }
   }
 
   private hasBodiesForWorld(worldId: string): boolean {
@@ -1129,6 +1261,9 @@ export class PhysicsManager implements LifecycleParticipant {
           resolvedObjectName,
           bodyType: body.bodyType,
           mass: body.mass,
+          shape: this.toBodyShapeSnapshot(body.shape),
+          material: this.toBodyMaterialSnapshot(body.material),
+          filter: this.toBodyFilterSnapshot(body.filter),
           transform,
         },
       }
@@ -1158,6 +1293,9 @@ export class PhysicsManager implements LifecycleParticipant {
           objectName: body.objectName,
           bodyType: body.bodyType,
           mass: body.mass,
+          shape: body.shape,
+          material: body.material,
+          filter: body.filter,
           startCount,
           stepCount,
           activeBackend,
@@ -1179,12 +1317,264 @@ export class PhysicsManager implements LifecycleParticipant {
           `Physics body "${body.id}" in world "${worldId}" requires a positive mass because it is declared as dynamic.`
         )
       }
+    } else if (body.mass !== null && body.mass > 0) {
+      fail(
+        `Physics body "${body.id}" in world "${worldId}" cannot declare a positive mass because it is not dynamic.`
+      )
+    }
+
+    this.assertValidBodyShapeMetadata(body, worldId, activeBackend, startCount, stepCount, action)
+    this.assertValidBodyMaterialMetadata(
+      body,
+      worldId,
+      activeBackend,
+      startCount,
+      stepCount,
+      action
+    )
+    this.assertValidBodyFilterMetadata(
+      body,
+      worldId,
+      activeBackend,
+      startCount,
+      stepCount,
+      action
+    )
+  }
+
+  private assertValidBodyShapeMetadata(
+    body: InternalPhysicsBodyEntry,
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): void {
+    const shape = body.shape
+
+    if (!shape) {
       return
     }
 
-    if (body.mass !== null && body.mass > 0) {
+    const fail = (message: string): never => {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        level: 'error',
+        message,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action,
+        context: {
+          worldId,
+          bodyId: body.id,
+          objectId: body.objectId,
+          objectName: body.objectName,
+          bodyType: body.bodyType,
+          mass: body.mass,
+          shape,
+          material: body.material,
+          filter: body.filter,
+          startCount,
+          stepCount,
+          activeBackend,
+        },
+      })
+    }
+
+    if (shape.kind === 'box') {
+      if (
+        !Array.isArray(shape.size) ||
+        shape.size.length !== 3 ||
+        shape.size.some((value) => !Number.isFinite(value) || value <= 0)
+      ) {
+        fail(
+          `Physics body "${body.id}" in world "${worldId}" requires a box shape with finite positive size values.`
+        )
+      }
+      return
+    }
+
+    if (shape.kind === 'sphere') {
+      if (!Number.isFinite(shape.radius) || shape.radius <= 0) {
+        fail(
+          `Physics body "${body.id}" in world "${worldId}" requires a sphere shape with a finite positive radius.`
+        )
+      }
+      return
+    }
+
+    if (shape.kind === 'capsule') {
+      if (
+        !Number.isFinite(shape.radius) ||
+        shape.radius <= 0 ||
+        !Number.isFinite(shape.height) ||
+        shape.height <= 0
+      ) {
+        fail(
+          `Physics body "${body.id}" in world "${worldId}" requires a capsule shape with finite positive radius and height.`
+        )
+      }
+    }
+  }
+
+  private assertValidBodyMaterialMetadata(
+    body: InternalPhysicsBodyEntry,
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): void {
+    const material = body.material
+
+    if (!material) {
+      return
+    }
+
+    const fail = (message: string): never => {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        level: 'error',
+        message,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action,
+        context: {
+          worldId,
+          bodyId: body.id,
+          objectId: body.objectId,
+          objectName: body.objectName,
+          bodyType: body.bodyType,
+          mass: body.mass,
+          shape: body.shape,
+          material,
+          filter: body.filter,
+          startCount,
+          stepCount,
+          activeBackend,
+        },
+      })
+    }
+
+    if (
+      material.friction !== undefined &&
+      material.friction !== null &&
+      (!Number.isFinite(material.friction) || material.friction < 0)
+    ) {
       fail(
-        `Physics body "${body.id}" in world "${worldId}" cannot declare a positive mass because it is not dynamic.`
+        `Physics body "${body.id}" in world "${worldId}" requires friction to be a finite non-negative number when provided.`
+      )
+    }
+
+    if (
+      material.restitution !== undefined &&
+      material.restitution !== null &&
+      (!Number.isFinite(material.restitution) ||
+        material.restitution < 0 ||
+        material.restitution > 1)
+    ) {
+      fail(
+        `Physics body "${body.id}" in world "${worldId}" requires restitution to be a finite value between 0 and 1 when provided.`
+      )
+    }
+
+    if (
+      material.density !== undefined &&
+      material.density !== null &&
+      (!Number.isFinite(material.density) || material.density <= 0)
+    ) {
+      fail(
+        `Physics body "${body.id}" in world "${worldId}" requires density to be a finite positive number when provided.`
+      )
+    }
+  }
+
+  private assertValidBodyFilterMetadata(
+    body: InternalPhysicsBodyEntry,
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): void {
+    const filter = body.filter
+
+    if (!filter) {
+      return
+    }
+
+    const fail = (message: string): never => {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        level: 'error',
+        message,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action,
+        context: {
+          worldId,
+          bodyId: body.id,
+          objectId: body.objectId,
+          objectName: body.objectName,
+          bodyType: body.bodyType,
+          mass: body.mass,
+          shape: body.shape,
+          material: body.material,
+          filter,
+          startCount,
+          stepCount,
+          activeBackend,
+        },
+      })
+    }
+
+    if (typeof filter !== 'object' || Array.isArray(filter)) {
+      fail(
+        `Physics body "${body.id}" in world "${worldId}" requires filter metadata to be an object when provided.`
+      )
+    }
+
+    this.assertValidBodyFilterGroups(
+      body,
+      worldId,
+      filter,
+      'collisionMemberships',
+      fail
+    )
+    this.assertValidBodyFilterGroups(
+      body,
+      worldId,
+      filter,
+      'collisionFilters',
+      fail
+    )
+    this.assertValidBodyFilterGroups(body, worldId, filter, 'solverMemberships', fail)
+    this.assertValidBodyFilterGroups(body, worldId, filter, 'solverFilters', fail)
+  }
+
+  private assertValidBodyFilterGroups(
+    body: InternalPhysicsBodyEntry,
+    worldId: string,
+    filter: PhysicsBodyFilterDefinition,
+    field: keyof PhysicsBodyFilterDefinition,
+    fail: (message: string) => never
+  ): void {
+    const groups = filter[field]
+
+    if (groups === undefined || groups === null) {
+      return
+    }
+
+    const hasDuplicate = Array.isArray(groups) && new Set(groups).size !== groups.length
+
+    if (
+      !Array.isArray(groups) ||
+      groups.length === 0 ||
+      groups.some((group) => !Number.isInteger(group) || group < 0 || group > 15) ||
+      hasDuplicate
+    ) {
+      fail(
+        `Physics body "${body.id}" in world "${worldId}" requires ${field} to contain unique integer group ids between 0 and 15 when provided.`
       )
     }
   }
@@ -1583,7 +1973,7 @@ export class PhysicsManager implements LifecycleParticipant {
         )
       }
 
-      await backend.provider.step?.(
+      const result = await backend.provider.step?.(
         this.toProviderStepContext(
           world.id,
           activeBackend,
@@ -1594,6 +1984,136 @@ export class PhysicsManager implements LifecycleParticipant {
           runtimeBindings
         )
       )
+
+      if (result) {
+        this.applyProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          binding,
+          result
+        )
+      }
+    }
+  }
+
+  private applyProviderStepResult(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    result: PhysicsProviderStepResult
+  ): void {
+    if (!result.bodyTransforms) {
+      return
+    }
+
+    if (!Array.isArray(result.bodyTransforms)) {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        level: 'error',
+        message: `Physics provider step result for backend "${backend.backendId}" requires bodyTransforms to be an array when provided.`,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action: 'stepWorld',
+        context: {
+          worldId: world.id,
+          backendId: backend.backendId,
+          stepCount,
+          deltaSeconds,
+          activeBackend,
+        },
+      })
+    }
+
+    const updatedBodyIds = new Set<string>()
+
+    for (const update of result.bodyTransforms) {
+      const bodyId = update.bodyId?.trim()
+      const body = bodyId ? this.bodies.get(bodyId) : null
+
+      if (!body || body.worldId !== world.id) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+          level: 'error',
+          message: `Physics provider step result for backend "${backend.backendId}" references an unknown body "${bodyId ?? 'unknown'}".`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action: 'stepWorld',
+          context: {
+            worldId: world.id,
+            backendId: backend.backendId,
+            bodyId: bodyId ?? null,
+            stepCount,
+            deltaSeconds,
+            activeBackend,
+          },
+        })
+      }
+
+      if (updatedBodyIds.has(bodyId)) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+          level: 'error',
+          message: `Physics provider step result for backend "${backend.backendId}" contains a duplicated body transform update for "${bodyId}".`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action: 'stepWorld',
+          context: {
+            worldId: world.id,
+            backendId: backend.backendId,
+            bodyId,
+            stepCount,
+            deltaSeconds,
+            activeBackend,
+          },
+        })
+      }
+
+      updatedBodyIds.add(bodyId)
+
+      const runtimeBinding = world.boundRuntimeBindings.find(
+        (binding) => binding.bodyId === bodyId
+      )
+      const objectResolver = this.objectResolver
+      const object =
+        objectResolver?.findById(body.objectId) ??
+        (body.objectName ? objectResolver?.findByName(body.objectName) : null)
+
+      if (!runtimeBinding || !object) {
+        this.throwStructuredError({
+          code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+          level: 'error',
+          message: `Physics provider step result for backend "${backend.backendId}" cannot resolve runtime object for body "${bodyId}".`,
+          module: 'PhysicsManager',
+          phase: 'runtime',
+          action: 'stepWorld',
+          context: {
+            worldId: world.id,
+            backendId: backend.backendId,
+            bodyId,
+            objectId: body.objectId,
+            objectName: body.objectName,
+            stepCount,
+            deltaSeconds,
+            activeBackend,
+          },
+        })
+      }
+
+      const transform = this.toClonedBodyTransformSnapshot(update.transform)
+      this.assertValidBodyRuntimeTransform(
+        body,
+        world.id,
+        activeBackend,
+        world.startCount,
+        stepCount,
+        'stepWorld',
+        transform
+      )
+      this.applyBodyTransformToRuntimeObject(object, transform)
     }
   }
 
@@ -1766,6 +2286,9 @@ export class PhysicsManager implements LifecycleParticipant {
       resolvedObjectName: binding.resolvedObjectName,
       bodyType: binding.bodyType,
       mass: binding.mass,
+      shape: binding.shape,
+      material: binding.material,
+      filter: binding.filter,
       transform: binding.transform,
     }
   }
@@ -1783,6 +2306,7 @@ export class PhysicsManager implements LifecycleParticipant {
       worldId,
       startCount,
       backend,
+      simulation: this.getWorldSimulationSnapshot(worldId),
       registeredBodyCount,
       runtimeBindings,
     }
@@ -1820,8 +2344,110 @@ export class PhysicsManager implements LifecycleParticipant {
       stepCount,
       deltaSeconds,
       backend,
+      simulation: this.getWorldSimulationSnapshot(worldId),
       runtimeBindings,
     }
+  }
+
+  private getWorldSimulationSnapshot(worldId: string): PhysicsWorldSimulationSnapshot {
+    return this.toWorldSimulationSnapshot(this.worlds.get(worldId)?.simulation ?? null)
+  }
+
+  private toWorldSimulationSnapshot(
+    simulation: PhysicsWorldSimulationDefinition | null
+  ): PhysicsWorldSimulationSnapshot {
+    return {
+      gravity: [
+        simulation?.gravity?.[0] ?? DEFAULT_PHYSICS_WORLD_SIMULATION.gravity[0],
+        simulation?.gravity?.[1] ?? DEFAULT_PHYSICS_WORLD_SIMULATION.gravity[1],
+        simulation?.gravity?.[2] ?? DEFAULT_PHYSICS_WORLD_SIMULATION.gravity[2],
+      ],
+      fixedTimeStepSeconds:
+        simulation?.fixedTimeStepSeconds ?? DEFAULT_PHYSICS_WORLD_SIMULATION.fixedTimeStepSeconds,
+      maxSubSteps: simulation?.maxSubSteps ?? DEFAULT_PHYSICS_WORLD_SIMULATION.maxSubSteps,
+    }
+  }
+
+  private toBodyShapeSnapshot(
+    shape: PhysicsBodyShapeDefinition | null
+  ): PhysicsBodyShapeSnapshot | null {
+    if (!shape) {
+      return null
+    }
+
+    if (shape.kind === 'box') {
+      return {
+        kind: 'box',
+        size: [...shape.size],
+      }
+    }
+
+    if (shape.kind === 'sphere') {
+      return {
+        kind: 'sphere',
+        radius: shape.radius,
+      }
+    }
+
+    return {
+      kind: 'capsule',
+      radius: shape.radius,
+      height: shape.height,
+    }
+  }
+
+  private toBodyMaterialSnapshot(
+    material: PhysicsBodyMaterialDefinition | null
+  ): PhysicsBodyMaterialSnapshot | null {
+    if (!material) {
+      return null
+    }
+
+    return {
+      friction: material.friction ?? null,
+      restitution: material.restitution ?? null,
+      density: material.density ?? null,
+    }
+  }
+
+  private toBodyFilterSnapshot(
+    filter: PhysicsBodyFilterDefinition | null
+  ): PhysicsBodyFilterSnapshot | null {
+    if (!filter) {
+      return null
+    }
+
+    return {
+      collisionMemberships: toBodyFilterGroupSnapshot(filter.collisionMemberships),
+      collisionFilters: toBodyFilterGroupSnapshot(filter.collisionFilters),
+      solverMemberships: toBodyFilterGroupSnapshot(filter.solverMemberships),
+      solverFilters: toBodyFilterGroupSnapshot(filter.solverFilters),
+    }
+  }
+
+  private toClonedBodyTransformSnapshot(
+    transform: PhysicsBodyTransformSnapshot
+  ): PhysicsBodyTransformSnapshot {
+    return {
+      position: [...transform.position],
+      rotation: [...transform.rotation],
+      scale: [...transform.scale],
+    }
+  }
+
+  private applyBodyTransformToRuntimeObject(
+    object: PhysicsRuntimeObject,
+    transform: PhysicsBodyTransformSnapshot
+  ): void {
+    object.position.x = transform.position[0]
+    object.position.y = transform.position[1]
+    object.position.z = transform.position[2]
+    object.rotation.x = transform.rotation[0]
+    object.rotation.y = transform.rotation[1]
+    object.rotation.z = transform.rotation[2]
+    object.scale.x = transform.scale[0]
+    object.scale.y = transform.scale[1]
+    object.scale.z = transform.scale[2]
   }
 
   private toBodyTransformSnapshot(object: {
@@ -1870,6 +2496,10 @@ export class PhysicsManager implements LifecycleParticipant {
     this.diagnosticsManager.recordError(payload)
     throw new CerebroError(payload)
   }
+}
+
+function toBodyFilterGroupSnapshot(groups: number[] | null | undefined): number[] | null {
+  return Array.isArray(groups) ? [...groups] : null
 }
 
 function createPhysicsSupportState(

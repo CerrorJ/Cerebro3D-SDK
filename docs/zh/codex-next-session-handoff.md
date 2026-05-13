@@ -466,6 +466,131 @@
   - `pnpm --filter @cerebro3d/core test`
   - `pnpm --filter playground run build`
 
+## 36. 2026-05-13 Physics Body Shape Contract Follow-up
+
+- 本轮已完成：
+  - `PhysicsBodyDefinition` 新增可选 `shape`
+  - `PhysicsBodySnapshot`、`PhysicsBodyRuntimeBindingSnapshot`、`PhysicsBodyRuntimeBindingContext` 同步暴露 shape
+  - 首轮支持 `box / sphere / capsule`
+  - `PhysicsManager` 对 shape metadata 增加有限正数校验
+  - playground physics dogfood body 已声明 `box` shape
+- 当前推荐口径：
+  - F1 已开始沉淀真实 physics adapter 所需的 collider contract
+  - provider 仍只消费稳定 metadata，不暴露底层 collider/runtime 实例
+- 当前下一次开始节点建议：
+  - 若继续不引入外部依赖，可补 gravity / integration / write-back contract 设计
+  - 若允许新增依赖，可开始接 Rapier adapter，将当前 `shape` 映射到 collider descriptor
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 37. 2026-05-13 Physics Provider Step Write-back Follow-up
+
+- 本轮已完成：
+  - `PhysicsProvider.step()` 支持可选返回 `PhysicsProviderStepResult`
+  - `PhysicsProviderStepResult.bodyTransforms[]` 可以表达 provider 模拟后的 body transform
+  - `PhysicsManager.stepWorld()` 会校验 provider transform update，并由 manager 写回 scene object
+  - 写回后会再次刷新 runtime snapshot，再调用 world `step()`
+  - 新增测试覆盖 provider step transform write-back 与非法 provider transform update
+- 当前推荐口径：
+  - F1 已形成 provider 最小闭环：read scene object -> provider step -> manager write-back -> refreshed snapshot
+  - provider 仍不直接暴露底层 rigid body / collider / scene object 实例
+- 当前下一次开始节点建议：
+  - 若继续 contract 层，可补 world gravity / integration metadata
+  - 若进入真实 adapter，可将当前 `shape + bodyTransforms` contract 映射到 Rapier
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 38. 2026-05-13 Physics World Simulation Contract Follow-up
+
+- 本轮已完成：
+  - `PhysicsWorldDefinition` 新增可选 `simulation`
+  - simulation 支持 `gravity / fixedTimeStepSeconds / maxSubSteps`
+  - world snapshot、world lifecycle context、provider context 均暴露 normalized simulation
+  - `PhysicsManager` 增加 simulation metadata 校验
+  - playground physics dogfood world 已声明默认 simulation policy
+- 当前推荐口径：
+  - F1 provider contract 已具备 world-level simulation policy、body shape、step write-back 三个真实 adapter 必需面
+  - manager 继续持有语义 ownership，provider 只消费稳定 context
+- 当前下一次开始节点建议：
+  - 若继续 contract 层，可补 sleep/activation 或 collision filtering metadata
+  - 若进入真实 adapter，可开始接 Rapier，把 simulation + shape + bodyTransforms 串成最小 provider
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 39. 2026-05-13 Rapier Physics Provider Alpha Follow-up
+
+- 本轮已完成：
+  - `@cerebro3d/core` 新增 `@dimforge/rapier3d-compat`
+  - 新增 `createRapierPhysicsProvider()`
+  - Rapier provider 映射 world simulation、body type、body shape
+  - Rapier provider step 后返回 `bodyTransforms`，由 `PhysicsManager` 写回 scene object
+  - playground physics dogfood backend 已切到 Rapier provider
+  - 新增 Rapier provider smoke test
+- 当前推荐口径：
+  - F1 已从 contract alpha 推进到真实 provider alpha
+  - 当前 Rapier path 是最小闭环，不是完整物理引擎能力封装
+- 当前下一次开始节点建议：
+  - 补 friction/restitution/collision groups 这类 collider material/filtering metadata
+  - 或补 Rapier provider fallback/degraded 文档和 playground report 标记
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 40. 2026-05-13 Physics Collider Material Contract Follow-up
+
+- 本轮已完成：
+  - `PhysicsBodyDefinition` 新增可选 `material`
+  - material 支持 `friction / restitution / density`
+  - body snapshot、runtime binding snapshot、coordinate context 均暴露 normalized material
+  - `PhysicsManager` 增加 material metadata 校验
+  - Rapier provider 映射 `setFriction / setRestitution / setDensity`
+  - playground physics dogfood body 已声明 material
+- 当前推荐口径：
+  - F1 Rapier alpha 已覆盖 simulation、shape、material、step write-back
+  - 仍未覆盖 collision filtering、contact events、sleep/activation、debug draw
+- 当前下一次开始节点建议：
+  - 优先补 collision groups/filtering contract
+  - 或补 contact event diagnostics/report 路径
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 41. 2026-05-13 Physics Collision Filter Contract Follow-up
+
+- 本轮已完成：
+  - `PhysicsBodyDefinition` 新增可选 `filter`
+  - filter 支持 `collisionMemberships / collisionFilters / solverMemberships / solverFilters`
+  - group id 校验为唯一 `0..15` 整数，且提供时数组不能为空
+  - body snapshot、runtime binding snapshot、coordinate context 均暴露 normalized filter
+  - `PhysicsManager` 增加 filter metadata 校验
+  - Rapier provider 映射 `setCollisionGroups / setSolverGroups`
+  - playground physics dogfood body 已声明 collision / solver group 0
+- 当前推荐口径：
+  - F1 Rapier alpha 已覆盖 simulation、shape、material、collision filtering、step write-back
+  - provider 仍不暴露 Rapier `World / RigidBody / Collider` 给业务侧
+  - playground build 仍会出现 Rapier compat inline WASM 相关 chunk size warning，这是当前已知体积边界
+- 当前下一次开始节点建议：
+  - 优先补 contact event diagnostics/report 路径
+  - 或补 sleep/activation / debug draw 这类 provider runtime observability
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/physics-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
 ## 27. 2026-05-12 TSL Binding Target Uniqueness Follow-up
 
 - 本轮已完成：

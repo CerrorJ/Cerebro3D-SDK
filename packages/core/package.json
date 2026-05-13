@@ -24,6 +24,7 @@
   "license": "ISC",
   "packageManager": "pnpm@10.23.0",
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.19.3",
     "gsap": "^3.14.2",
     "three": "^0.183.2"
   },
