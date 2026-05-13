@@ -641,23 +641,107 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - `ComputeTaskDispatchDefinition.bindings` 新增首轮 bind group metadata。
 - 每个 dispatch binding 包含：
   - `runtimeBindingId`：指向 task 内部 runtime binding
+  - `group`：可选 bind group index，默认 `0`
   - `binding`：shader binding slot，非负整数
   - `visibility`：可选正整数，provider 默认 compute visibility
 - `ComputeManager` 会校验：
   - dispatch binding 必须指向已解析 runtime binding
   - `runtimeBindingId` 不可重复
-  - shader binding slot 不可重复
+  - `group` 必须为非负整数
+  - 同一 group 内 shader binding slot 不可重复
   - visibility 提供时必须为正整数
 - `ComputeTaskDispatchSnapshot.bindings` 会暴露 normalized binding layout。
 - `createWebGPUComputeProvider()` 已支持首轮映射：
   - buffer range -> bind group layout `buffer: { type }`
   - texture region -> bind group layout `storageTexture: { access, format }`
   - buffer range -> bind group entry `{ buffer, offset, size }`
-  - texture region -> bind group entry `texture handle`
+  - texture region -> bind group entry 优先使用 `texture.createView(descriptor)` 生成的 texture view，旧 handle 无 `createView` 时回退到 texture handle
 - provider dispatch runtime context 新增：
   - `bindGroupLayout`
   - `bindGroup`
+  - `bindGroups`
 - 当前边界：
-  - texture region 暂时直接使用 texture handle，尚未细化 texture view descriptor
   - 仍未自动提交 command encoder/pass encoder
   - bind group 已能被外部 dispatch hook 消费
+
+## 31. 2026-05-13 Compute Command Encoder Dispatch Update
+
+- `createWebGPUComputeProvider()` 新增可选 `autoDispatch`。
+- 当 `autoDispatch: true` 且 device 暴露 command 能力时，provider 会自动执行：
+  - `createCommandEncoder`
+  - `beginComputePass`
+  - `setPipeline`
+  - `setBindGroup(0, bindGroup)`（存在 bind group 时）
+  - `dispatchWorkgroups(x, y, z)`
+  - `end`
+  - `finish`
+  - `queue.submit([commandBuffer])`
+- provider dispatch runtime context 新增：
+  - `commandEncoder`
+  - `computePass`
+  - `commandBuffer`
+- 外部 `dispatch(context, runtime)` hook 仍会被调用，可观察 auto-dispatch 后的 command runtime。
+- 当前边界：
+  - command path 仍是 provider options 控制，不从业务 facade 暴露原生 WebGPU 对象
+  - 还未覆盖多 pass / command reuse / async GPU error reporting
+
+## 32. 2026-05-13 Compute Texture View Contract Update
+
+- `WebGPUComputeTexture` 新增可选 `createView(descriptor)`。
+- 新增 `WebGPUComputeTextureViewDescriptor` 与 `WebGPUComputeTextureView` 类型，并从 core index 公开导出。
+- `WebGPUComputeProviderRuntimeView` 新增 `textureView` 字段，用于保存 provider 为 `texture-region` 创建的 view。
+- WebGPU provider 创建 `texture-region` runtime view 时会生成首轮 texture view descriptor：
+  - `label` 使用 runtime binding id
+  - `format` 使用 resolved runtime binding format
+  - `dimension` 默认 `2d`，第三维大于 1 时使用 `2d-array`
+  - `baseMipLevel / mipLevelCount` 固定为首层 mip
+  - `baseArrayLayer / arrayLayerCount` 从 region 的第三维 origin/size 派生
+- bind group entry 对 texture region 会优先使用 texture view；当外部传入的 texture handle 没有 `createView` 时保留回退路径。
+- 当前边界：
+  - texture view descriptor 仍来自现有 runtime binding metadata，尚未暴露独立 view dimension / mip authoring 字段
+  - storage texture layout 仍只覆盖最小 `access / format` contract
+
+## 33. 2026-05-13 Compute Multi Bind Group Update
+
+- `ComputeTaskDispatchBindingDefinition` 新增可选 `group`，默认 `0`。
+- `ComputeTaskDispatchBindingSnapshot` 会暴露 normalized `group`。
+- `ComputeManager` dispatch binding 校验更新：
+  - `group` 必须是非负整数
+  - duplicated shader binding slot 从全局唯一调整为同一 group 内唯一
+  - 不同 group 可以复用相同 shader binding slot
+- `createWebGPUComputeProvider()` 会按 `group` 分组创建多个 bind group layout / bind group。
+- provider dispatch runtime context 新增 `bindGroups` 数组，每项包含：
+  - `group`
+  - `layout`
+  - `bindGroup`
+- 为兼容既有调用，`bindGroupLayout / bindGroup` 仍保留，并指向 group `0` 的 bind group；若没有 group `0`，则指向首个 group。
+- `autoDispatch: true` 时会按 group 依次执行 `computePass.setBindGroup(group, bindGroup)`。
+- 当前边界：
+  - multi-pass / command reuse / async GPU error reporting 仍待下一轮
+
+## 34. 2026-05-13 Compute Pipeline Layout Update
+
+- WebGPU provider device contract 新增可选 `createPipelineLayout(descriptor)`。
+- 新增 `WebGPUComputePipelineLayoutDescriptor` 与 `WebGPUComputePipelineLayout` 类型，并从 core index 公开导出。
+- `WebGPUComputePipelineDescriptor` 新增可选 `layout` 字段，支持传入 provider 创建的 pipeline layout 或 `'auto'`。
+- provider dispatch runtime context 新增 `pipelineLayout`。
+- 当 dispatch binding 生成了 bind group layouts 且 device 暴露 `createPipelineLayout` 时，provider 会：
+  - 先按 group 创建 bind group layouts / bind groups
+  - 再创建 pipeline layout `{ label, bindGroupLayouts }`
+  - 最后把 `layout: pipelineLayout` 写入 `createComputePipeline` descriptor
+- 当 device 未暴露 `createPipelineLayout` 时，provider 保持旧路径，不向 pipeline descriptor 写入 layout，用于兼容轻量 mock 或自定义 adapter。
+- 当前边界：
+  - 还未暴露业务层 pipeline layout authoring surface
+  - multi-pass / command reuse / async GPU error reporting 仍待下一轮
+
+## 35. 2026-05-13 Compute Queue Completion Update
+
+- WebGPU provider options 新增 `awaitSubmittedWorkDone`。
+- `WebGPUComputeQueue` 新增可选 `onSubmittedWorkDone(): Promise<void>`。
+- provider dispatch runtime context 新增 `submittedWorkDone`。
+- 当 `autoDispatch: true` 且 queue 暴露 `onSubmittedWorkDone` 时，provider 会在 `queue.submit([commandBuffer])` 后保存 completion promise。
+- 当 `awaitSubmittedWorkDone: true` 时，provider 会等待该 completion promise 后再继续外部 `dispatch(context, runtime)` hook 与 task `run`。
+- 默认 `awaitSubmittedWorkDone` 不开启，保持旧的 fire-and-observe 行为；外部 hook 仍可从 runtime context 观察 `submittedWorkDone`。
+- 当前边界：
+  - 仍未封装 `pushErrorScope / popErrorScope`
+  - GPU validation / out-of-memory error reporting 仍待下一轮

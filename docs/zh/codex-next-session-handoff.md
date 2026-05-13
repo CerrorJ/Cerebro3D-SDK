@@ -720,11 +720,51 @@
   - 新增测试覆盖 bind group descriptor 与 unknown runtime view binding
 - 当前推荐口径：
   - F2 已覆盖 resource、runtime view、shader module、pipeline、bind group layout、bind group 的最小 provider prototype
-  - texture view 与 command encoder/pass encoder 还没自动化
+  - texture region 已优先转换为 texture view，缺少 `createView` 的测试桩或自定义 handle 仍可回退
+  - command encoder/pass encoder 还没自动化
   - bind group 已可交给外部 dispatch hook 使用
 - 当前下一次开始节点建议：
   - 补 command encoder / compute pass / dispatchWorkgroups adapter
-  - 或细化 texture view descriptor contract
+  - 或继续细化独立 view dimension / mip authoring contract
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 48. 2026-05-13 Compute Command Encoder Dispatch Follow-up
+
+- 本轮已完成：
+  - `createWebGPUComputeProvider()` 新增可选 `autoDispatch`
+  - WebGPU provider device contract 新增 `createCommandEncoder` 与 `queue.submit`
+  - 新增 command encoder / pass encoder / queue / command buffer 类型
+  - `autoDispatch: true` 时 provider 会执行 `setPipeline / setBindGroup / dispatchWorkgroups / submit`
+  - provider dispatch runtime context 新增 `commandEncoder / computePass / commandBuffer`
+  - 外部 dispatch hook 仍会被调用，并可观察 auto-dispatch 生成的 command runtime
+  - 新增测试覆盖 auto-dispatch command path
+  - `WebGPUComputeTexture` 新增可选 `createView(descriptor)`，texture-region bind group entry 优先使用 texture view
+  - 新增 `WebGPUComputeTextureViewDescriptor / WebGPUComputeTextureView` 类型并导出
+  - `ComputeTaskDispatchBindingDefinition` 新增可选 `group`，默认 `0`
+  - WebGPU provider 会按 group 创建多个 bind group layout / bind group
+  - provider dispatch runtime context 新增 `bindGroups`
+  - `autoDispatch: true` 会按 group 调用 `setBindGroup(group, bindGroup)`
+  - WebGPU provider device contract 新增可选 `createPipelineLayout`
+  - 新增 `WebGPUComputePipelineLayoutDescriptor / WebGPUComputePipelineLayout` 类型并导出
+  - provider 会在可用时把 bind group layouts 组装成 pipeline layout，并写入 `createComputePipeline` descriptor
+  - provider dispatch runtime context 新增 `pipelineLayout`
+  - WebGPU provider options 新增 `awaitSubmittedWorkDone`
+  - `WebGPUComputeQueue` 新增可选 `onSubmittedWorkDone`
+  - auto dispatch 后会保存 `submittedWorkDone` promise，开启 `awaitSubmittedWorkDone` 时会等待 queue completion 后再继续 hook / task run
+- 当前推荐口径：
+  - F2 已覆盖到从 stable task metadata 到 WebGPU command submission 的最小 adapter path
+  - texture view descriptor 现在可由 runtime binding 派生，缺少 `createView` 时仍保留兼容回退
+  - dispatch binding 已支持多 bind group，`bindGroupLayout / bindGroup` 保留 group 0 兼容入口
+  - pipeline layout 已进入 provider adapter path，未提供 `createPipelineLayout` 时仍兼容旧 mock/adapter
+  - queue completion wait 已可选接入，默认不改变 fire-and-observe 行为
+  - command path 仍由 provider options 控制，不暴露给业务 facade
+- 当前下一次开始节点建议：
+  - 继续细化独立 texture view dimension / mip authoring contract
+  - 或补 WebGPU error scope / multi-pass / command reuse
 - 本轮建议验证：
   - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
   - `pnpm --filter @cerebro3d/core run typecheck`

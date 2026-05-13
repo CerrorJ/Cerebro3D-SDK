@@ -618,6 +618,7 @@ export class ComputeManager implements LifecycleParticipant {
       workgroups: dispatch.workgroups ? [...dispatch.workgroups] : [1, 1, 1],
       bindings: (dispatch.bindings ?? []).map((binding) => ({
         runtimeBindingId: binding.runtimeBindingId.trim(),
+        group: binding.group ?? 0,
         binding: binding.binding,
         visibility: binding.visibility ?? null,
       })),
@@ -818,7 +819,7 @@ export class ComputeManager implements LifecycleParticipant {
 
     const runtimeBindingIds = new Set(runtimeBindings.map((binding) => binding.snapshot.id))
     const seenRuntimeBindingIds = new Set<string>()
-    const seenBindingSlots = new Set<number>()
+    const seenBindingSlots = new Set<string>()
 
     for (const binding of bindings) {
       this.assertValidTaskDispatchBinding(
@@ -839,7 +840,7 @@ export class ComputeManager implements LifecycleParticipant {
     binding: ComputeTaskDispatchBindingDefinition,
     runtimeBindingIds: Set<string>,
     seenRuntimeBindingIds: Set<string>,
-    seenBindingSlots: Set<number>,
+    seenBindingSlots: Set<string>,
     fail: (message: string) => never
   ): void {
     const runtimeBindingId = binding.runtimeBindingId?.trim()
@@ -862,9 +863,19 @@ export class ComputeManager implements LifecycleParticipant {
       )
     }
 
-    if (seenBindingSlots.has(binding.binding)) {
+    const group = binding.group ?? 0
+
+    if (!this.isNonNegativeInteger(group)) {
       fail(
-        `Compute task "${task.id}" contains a duplicated dispatch binding slot "${binding.binding}".`
+        `Compute task "${task.id}" requires dispatch binding groups to be non-negative integers when provided.`
+      )
+    }
+
+    const bindingSlotKey = `${group}:${binding.binding}`
+
+    if (seenBindingSlots.has(bindingSlotKey)) {
+      fail(
+        `Compute task "${task.id}" contains a duplicated dispatch binding slot "${binding.binding}" in group "${group}".`
       )
     }
 
@@ -879,7 +890,7 @@ export class ComputeManager implements LifecycleParticipant {
     }
 
     seenRuntimeBindingIds.add(runtimeBindingId)
-    seenBindingSlots.add(binding.binding)
+    seenBindingSlots.add(bindingSlotKey)
   }
 
   private resolveTaskRuntimeBindings(

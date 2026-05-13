@@ -569,7 +569,9 @@ describe('ComputeManager', () => {
     const buffer = {
       destroy: vi.fn(),
     }
+    const textureView = {}
     const texture = {
+      createView: vi.fn(() => textureView),
       destroy: vi.fn(),
     }
     const device = {
@@ -826,7 +828,9 @@ describe('ComputeManager', () => {
     const buffer = {
       destroy: vi.fn(),
     }
+    const textureView = {}
     const texture = {
+      createView: vi.fn(() => textureView),
       destroy: vi.fn(),
     }
     const shaderModule = {}
@@ -908,6 +912,15 @@ describe('ComputeManager', () => {
 
     await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
 
+    expect(texture.createView).toHaveBeenCalledWith({
+      label: 'histogram-region',
+      format: 'rgba8unorm',
+      dimension: '2d',
+      baseMipLevel: 0,
+      mipLevelCount: 1,
+      baseArrayLayer: 0,
+      arrayLayerCount: 1,
+    })
     expect(device.createBindGroupLayout).toHaveBeenCalledWith({
       label: undefined,
       entries: [
@@ -942,7 +955,7 @@ describe('ComputeManager', () => {
         },
         {
           binding: 1,
-          resource: texture,
+          resource: textureView,
         },
       ],
     })
@@ -952,11 +965,13 @@ describe('ComputeManager', () => {
           bindings: [
             {
               runtimeBindingId: 'particle-window',
+              group: 0,
               binding: 0,
               visibility: null,
             },
             {
               runtimeBindingId: 'histogram-region',
+              group: 0,
               binding: 1,
               visibility: 4,
             },
@@ -966,6 +981,515 @@ describe('ComputeManager', () => {
       expect.objectContaining({
         bindGroupLayout,
         bindGroup,
+      })
+    )
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('falls back to texture handles for WebGPU bind groups when createView is unavailable', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const texture = {
+      destroy: vi.fn(),
+    }
+    const shaderModule = {}
+    const pipeline = {}
+    const bindGroupLayout = {}
+    const bindGroup = {}
+    const device = {
+      createBuffer: vi.fn(),
+      createTexture: vi.fn(() => texture),
+      createShaderModule: vi.fn(() => shaderModule),
+      createComputePipeline: vi.fn(() => pipeline),
+      createBindGroupLayout: vi.fn(() => bindGroupLayout),
+      createBindGroup: vi.fn(() => bindGroup),
+    }
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'histogram',
+      kind: 'storage-texture',
+      format: 'rgba8unorm',
+      textureExtent: [16, 16, 1],
+    })
+    manager.registerTask({
+      id: 'build-histogram',
+      provider: createWebGPUComputeProvider({
+        device,
+      }),
+      dispatch: {
+        shaderCode: '@compute @workgroup_size(8, 8) fn main() {}',
+        bindings: [
+          {
+            runtimeBindingId: 'histogram-region',
+            binding: 0,
+          },
+        ],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'histogram',
+          access: 'write',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'histogram-region',
+          kind: 'texture-region',
+          resourceId: 'histogram',
+          origin: [0, 0, 0],
+          size: [16, 16, 1],
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('build-histogram')).resolves.toBeUndefined()
+
+    expect(device.createBindGroup).toHaveBeenCalledWith({
+      label: undefined,
+      layout: bindGroupLayout,
+      entries: [
+        {
+          binding: 0,
+          resource: texture,
+        },
+      ],
+    })
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('can auto-dispatch WebGPU compute workgroups through a command encoder', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const buffer = {
+      destroy: vi.fn(),
+    }
+    const shaderModule = {}
+    const pipeline = {}
+    const bindGroupLayout = {}
+    const bindGroup = {}
+    const commandBuffer = {}
+    const computePass = {
+      setPipeline: vi.fn(),
+      setBindGroup: vi.fn(),
+      dispatchWorkgroups: vi.fn(),
+      end: vi.fn(),
+    }
+    const commandEncoder = {
+      beginComputePass: vi.fn(() => computePass),
+      finish: vi.fn(() => commandBuffer),
+    }
+    const queue = {
+      submit: vi.fn(),
+    }
+    const device = {
+      createBuffer: vi.fn(() => buffer),
+      createTexture: vi.fn(),
+      createShaderModule: vi.fn(() => shaderModule),
+      createComputePipeline: vi.fn(() => pipeline),
+      createBindGroupLayout: vi.fn(() => bindGroupLayout),
+      createBindGroup: vi.fn(() => bindGroup),
+      createCommandEncoder: vi.fn(() => commandEncoder),
+      queue,
+    }
+    const dispatch = vi.fn(async () => undefined)
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider: createWebGPUComputeProvider({
+        device,
+        autoDispatch: true,
+        dispatch,
+      }),
+      dispatch: {
+        label: 'Particle Integrate',
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        workgroups: [4, 2, 1],
+        bindings: [
+          {
+            runtimeBindingId: 'particle-window',
+            binding: 0,
+          },
+        ],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
+
+    expect(device.createCommandEncoder).toHaveBeenCalledWith({
+      label: 'Particle Integrate',
+    })
+    expect(commandEncoder.beginComputePass).toHaveBeenCalledWith({
+      label: 'Particle Integrate',
+    })
+    expect(computePass.setPipeline).toHaveBeenCalledWith(pipeline)
+    expect(computePass.setBindGroup).toHaveBeenCalledWith(0, bindGroup)
+    expect(computePass.dispatchWorkgroups).toHaveBeenCalledWith(4, 2, 1)
+    expect(computePass.end).toHaveBeenCalledOnce()
+    expect(commandEncoder.finish).toHaveBeenCalledOnce()
+    expect(queue.submit).toHaveBeenCalledWith([commandBuffer])
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 'simulate-particles',
+      }),
+      expect.objectContaining({
+        commandEncoder,
+        computePass,
+        commandBuffer,
+        bindGroup,
+        pipeline,
+      })
+    )
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('can await submitted WebGPU queue work before continuing the compute task', async () => {
+    const { manager } = createComputeManager('webgpu')
+    let resolveSubmittedWork: (() => void) | null = null
+    const buffer = {
+      destroy: vi.fn(),
+    }
+    const shaderModule = {}
+    const pipeline = {}
+    const bindGroupLayout = {}
+    const bindGroup = {}
+    const commandBuffer = {}
+    const submittedWorkDone = new Promise<void>((resolve) => {
+      resolveSubmittedWork = resolve
+    })
+    const computePass = {
+      setPipeline: vi.fn(),
+      setBindGroup: vi.fn(),
+      dispatchWorkgroups: vi.fn(),
+      end: vi.fn(),
+    }
+    const commandEncoder = {
+      beginComputePass: vi.fn(() => computePass),
+      finish: vi.fn(() => commandBuffer),
+    }
+    const queue = {
+      submit: vi.fn(),
+      onSubmittedWorkDone: vi.fn(() => submittedWorkDone),
+    }
+    const device = {
+      createBuffer: vi.fn(() => buffer),
+      createTexture: vi.fn(),
+      createShaderModule: vi.fn(() => shaderModule),
+      createComputePipeline: vi.fn(() => pipeline),
+      createBindGroupLayout: vi.fn(() => bindGroupLayout),
+      createBindGroup: vi.fn(() => bindGroup),
+      createCommandEncoder: vi.fn(() => commandEncoder),
+      queue,
+    }
+    const dispatch = vi.fn(async () => undefined)
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider: createWebGPUComputeProvider({
+        device,
+        autoDispatch: true,
+        awaitSubmittedWorkDone: true,
+        dispatch,
+      }),
+      dispatch: {
+        label: 'Particle Integrate',
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        bindings: [
+          {
+            runtimeBindingId: 'particle-window',
+            binding: 0,
+          },
+        ],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    const pendingTask = manager.runTask('simulate-particles')
+
+    await vi.waitFor(() => {
+      expect(queue.submit).toHaveBeenCalledWith([commandBuffer])
+    })
+    expect(queue.onSubmittedWorkDone).toHaveBeenCalledOnce()
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+
+    expect(resolveSubmittedWork).not.toBeNull()
+    resolveSubmittedWork!()
+    await expect(pendingTask).resolves.toBeUndefined()
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 'simulate-particles',
+      }),
+      expect.objectContaining({
+        submittedWorkDone,
+      })
+    )
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('creates and auto-dispatches multiple WebGPU bind groups', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const positionsBuffer = {
+      destroy: vi.fn(),
+    }
+    const velocitiesBuffer = {
+      destroy: vi.fn(),
+    }
+    const shaderModule = {}
+    const pipelineLayout = {}
+    const pipeline = {}
+    const bindGroupLayout0 = {}
+    const bindGroupLayout1 = {}
+    const bindGroup0 = {}
+    const bindGroup1 = {}
+    const commandBuffer = {}
+    const computePass = {
+      setPipeline: vi.fn(),
+      setBindGroup: vi.fn(),
+      dispatchWorkgroups: vi.fn(),
+      end: vi.fn(),
+    }
+    const commandEncoder = {
+      beginComputePass: vi.fn(() => computePass),
+      finish: vi.fn(() => commandBuffer),
+    }
+    const queue = {
+      submit: vi.fn(),
+    }
+    const device = {
+      createBuffer: vi.fn((descriptor: { label?: string }) =>
+        descriptor.label === 'Positions' ? positionsBuffer : velocitiesBuffer
+      ),
+      createTexture: vi.fn(),
+      createShaderModule: vi.fn(() => shaderModule),
+      createPipelineLayout: vi.fn(() => pipelineLayout),
+      createComputePipeline: vi.fn(() => pipeline),
+      createBindGroupLayout: vi
+        .fn()
+        .mockReturnValueOnce(bindGroupLayout0)
+        .mockReturnValueOnce(bindGroupLayout1),
+      createBindGroup: vi.fn().mockReturnValueOnce(bindGroup0).mockReturnValueOnce(bindGroup1),
+      createCommandEncoder: vi.fn(() => commandEncoder),
+      queue,
+    }
+    const dispatch = vi.fn(async () => undefined)
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'positions',
+      label: 'Positions',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerResource({
+      id: 'velocities',
+      label: 'Velocities',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'integrate-particles',
+      provider: createWebGPUComputeProvider({
+        device,
+        autoDispatch: true,
+        dispatch,
+      }),
+      dispatch: {
+        label: 'Particle Integrate',
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        workgroups: [2, 1, 1],
+        bindings: [
+          {
+            runtimeBindingId: 'positions-window',
+            group: 0,
+            binding: 0,
+          },
+          {
+            runtimeBindingId: 'velocities-window',
+            group: 1,
+            binding: 0,
+          },
+        ],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'positions',
+          access: 'read-write',
+          alias: 'positions',
+        },
+        {
+          resourceId: 'velocities',
+          access: 'read',
+          alias: 'velocities',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'positions-window',
+          kind: 'buffer-range',
+          resourceAlias: 'positions',
+          byteOffset: 0,
+          byteLength: 2048,
+        },
+        {
+          id: 'velocities-window',
+          kind: 'buffer-range',
+          resourceAlias: 'velocities',
+          byteOffset: 512,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('integrate-particles')).resolves.toBeUndefined()
+
+    expect(device.createBindGroupLayout).toHaveBeenNthCalledWith(1, {
+      label: 'Particle Integrate',
+      entries: [
+        {
+          binding: 0,
+          visibility: 4,
+          buffer: {
+            type: 'storage',
+          },
+        },
+      ],
+    })
+    expect(device.createBindGroupLayout).toHaveBeenNthCalledWith(2, {
+      label: 'Particle Integrate:group-1',
+      entries: [
+        {
+          binding: 0,
+          visibility: 4,
+          buffer: {
+            type: 'read-only-storage',
+          },
+        },
+      ],
+    })
+    expect(device.createBindGroup).toHaveBeenNthCalledWith(1, {
+      label: 'Particle Integrate',
+      layout: bindGroupLayout0,
+      entries: [
+        {
+          binding: 0,
+          resource: {
+            buffer: positionsBuffer,
+            offset: 0,
+            size: 2048,
+          },
+        },
+      ],
+    })
+    expect(device.createBindGroup).toHaveBeenNthCalledWith(2, {
+      label: 'Particle Integrate:group-1',
+      layout: bindGroupLayout1,
+      entries: [
+        {
+          binding: 0,
+          resource: {
+            buffer: velocitiesBuffer,
+            offset: 512,
+            size: 1024,
+          },
+        },
+      ],
+    })
+    expect(device.createPipelineLayout).toHaveBeenCalledWith({
+      label: 'Particle Integrate',
+      bindGroupLayouts: [bindGroupLayout0, bindGroupLayout1],
+    })
+    expect(device.createComputePipeline).toHaveBeenCalledWith({
+      label: 'Particle Integrate',
+      layout: pipelineLayout,
+      compute: {
+        module: shaderModule,
+        entryPoint: 'main',
+      },
+    })
+    expect(computePass.setBindGroup).toHaveBeenNthCalledWith(1, 0, bindGroup0)
+    expect(computePass.setBindGroup).toHaveBeenNthCalledWith(2, 1, bindGroup1)
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dispatch: expect.objectContaining({
+          bindings: [
+            {
+              runtimeBindingId: 'positions-window',
+              group: 0,
+              binding: 0,
+              visibility: null,
+            },
+            {
+              runtimeBindingId: 'velocities-window',
+              group: 1,
+              binding: 0,
+              visibility: null,
+            },
+          ],
+        }),
+      }),
+      expect.objectContaining({
+        pipelineLayout,
+        bindGroupLayout: bindGroupLayout0,
+        bindGroup: bindGroup0,
+        bindGroups: [
+          {
+            group: 0,
+            layout: bindGroupLayout0,
+            bindGroup: bindGroup0,
+          },
+          {
+            group: 1,
+            layout: bindGroupLayout1,
+            bindGroup: bindGroup1,
+          },
+        ],
       })
     )
     expect(run).toHaveBeenCalledOnce()
@@ -1067,6 +1591,60 @@ describe('ComputeManager', () => {
             shaderCode: '@compute @workgroup_size(64) fn main() {}',
             workgroups: [4, 0, 1],
           },
+        }),
+      },
+    })
+
+    expect(run).not.toHaveBeenCalled()
+    expect(manager.state.activeBindingCount).toBe(0)
+  })
+
+  it('rejects compute dispatch bindings with invalid bind group indexes', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      dispatch: {
+        shaderCode: '@compute @workgroup_size(64) fn main() {}',
+        bindings: [
+          {
+            runtimeBindingId: 'particle-window',
+            group: -1,
+            binding: 0,
+          },
+        ],
+      },
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceId: 'particles',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+        message:
+          'Compute task "simulate-particles" requires dispatch binding groups to be non-negative integers when provided.',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
         }),
       },
     })

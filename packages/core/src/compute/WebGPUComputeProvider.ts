@@ -13,11 +13,18 @@ export interface WebGPUComputeProviderDevice {
   createBuffer(descriptor: WebGPUComputeBufferDescriptor): WebGPUComputeBuffer
   createTexture(descriptor: WebGPUComputeTextureDescriptor): WebGPUComputeTexture
   createShaderModule?(descriptor: WebGPUComputeShaderModuleDescriptor): WebGPUComputeShaderModule
+  createPipelineLayout?(
+    descriptor: WebGPUComputePipelineLayoutDescriptor
+  ): WebGPUComputePipelineLayout
   createComputePipeline?(descriptor: WebGPUComputePipelineDescriptor): WebGPUComputePipeline
   createBindGroupLayout?(
     descriptor: WebGPUComputeBindGroupLayoutDescriptor
   ): WebGPUComputeBindGroupLayout
   createBindGroup?(descriptor: WebGPUComputeBindGroupDescriptor): WebGPUComputeBindGroup
+  createCommandEncoder?(
+    descriptor?: WebGPUComputeCommandEncoderDescriptor
+  ): WebGPUComputeCommandEncoder
+  queue?: WebGPUComputeQueue
 }
 
 export interface WebGPUComputeBufferDescriptor {
@@ -33,6 +40,16 @@ export interface WebGPUComputeTextureDescriptor {
   usage: number
 }
 
+export interface WebGPUComputeTextureViewDescriptor {
+  label?: string
+  format?: string
+  dimension?: '1d' | '2d' | '2d-array' | '3d'
+  baseMipLevel?: number
+  mipLevelCount?: number
+  baseArrayLayer?: number
+  arrayLayerCount?: number
+}
+
 export interface WebGPUComputeShaderModuleDescriptor {
   label?: string
   code: string
@@ -40,10 +57,16 @@ export interface WebGPUComputeShaderModuleDescriptor {
 
 export interface WebGPUComputePipelineDescriptor {
   label?: string
+  layout?: WebGPUComputePipelineLayout | 'auto'
   compute: {
     module: WebGPUComputeShaderModule
     entryPoint: string
   }
+}
+
+export interface WebGPUComputePipelineLayoutDescriptor {
+  label?: string
+  bindGroupLayouts: WebGPUComputeBindGroupLayout[]
 }
 
 export interface WebGPUComputeBindGroupLayoutDescriptor {
@@ -74,9 +97,18 @@ export interface WebGPUComputeBindGroupEntry {
   resource: WebGPUComputeBindingResource
 }
 
+export interface WebGPUComputeCommandEncoderDescriptor {
+  label?: string
+}
+
+export interface WebGPUComputePassDescriptor {
+  label?: string
+}
+
 export type WebGPUComputeBindingResource =
   | WebGPUComputeBufferBinding
   | WebGPUComputeTexture
+  | WebGPUComputeTextureView
 
 export interface WebGPUComputeBufferBinding {
   buffer: WebGPUComputeBuffer
@@ -89,16 +121,46 @@ export interface WebGPUComputeBuffer {
 }
 
 export interface WebGPUComputeTexture {
+  createView?(descriptor?: WebGPUComputeTextureViewDescriptor): WebGPUComputeTextureView
   destroy?(): void
 }
 
+export interface WebGPUComputeTextureView {}
+
 export interface WebGPUComputeShaderModule {}
+
+export interface WebGPUComputePipelineLayout {}
 
 export interface WebGPUComputePipeline {}
 
 export interface WebGPUComputeBindGroupLayout {}
 
 export interface WebGPUComputeBindGroup {}
+
+export interface WebGPUComputeBindGroupRuntime {
+  group: number
+  layout: WebGPUComputeBindGroupLayout
+  bindGroup: WebGPUComputeBindGroup
+}
+
+export interface WebGPUComputeCommandEncoder {
+  beginComputePass(descriptor?: WebGPUComputePassDescriptor): WebGPUComputePassEncoder
+  finish(): WebGPUComputeCommandBuffer
+}
+
+export interface WebGPUComputePassEncoder {
+  setPipeline(pipeline: WebGPUComputePipeline): void
+  setBindGroup(index: number, bindGroup: WebGPUComputeBindGroup): void
+  dispatchWorkgroups(x: number, y?: number, z?: number): void
+  end(): void
+}
+
+export interface WebGPUComputeCommandBuffer {}
+
+export interface WebGPUComputeQueue {
+  submit(commandBuffers: WebGPUComputeCommandBuffer[]): void
+  onSubmittedWorkDone?(): Promise<void>
+}
 
 export interface WebGPUComputeProviderResourceRuntime {
   resource: ComputeTaskResourceBindingSnapshot
@@ -108,6 +170,7 @@ export interface WebGPUComputeProviderResourceRuntime {
 export interface WebGPUComputeProviderRuntimeView {
   runtimeBinding: ComputeTaskRuntimeBindingSnapshot
   resource: WebGPUComputeProviderResourceRuntime
+  textureView: WebGPUComputeTextureView | null
 }
 
 export interface WebGPUComputeProviderDispatchRuntimeContext {
@@ -115,13 +178,21 @@ export interface WebGPUComputeProviderDispatchRuntimeContext {
   runtimeViews: WebGPUComputeProviderRuntimeView[]
   dispatch: ComputeTaskDispatchSnapshot | null
   shaderModule: WebGPUComputeShaderModule | null
+  pipelineLayout: WebGPUComputePipelineLayout | null
   pipeline: WebGPUComputePipeline | null
   bindGroupLayout: WebGPUComputeBindGroupLayout | null
   bindGroup: WebGPUComputeBindGroup | null
+  bindGroups: WebGPUComputeBindGroupRuntime[]
+  commandEncoder: WebGPUComputeCommandEncoder | null
+  computePass: WebGPUComputePassEncoder | null
+  commandBuffer: WebGPUComputeCommandBuffer | null
+  submittedWorkDone: Promise<void> | null
 }
 
 export interface WebGPUComputeProviderOptions {
   device: WebGPUComputeProviderDevice | (() => WebGPUComputeProviderDevice | null)
+  autoDispatch?: boolean
+  awaitSubmittedWorkDone?: boolean
   storageBufferUsage?: number
   storageTextureUsage?: number
   dispatch?(
@@ -186,6 +257,7 @@ export function createWebGPUComputeProvider(
       runtime.runtimeViews.set(context.runtimeBinding.id, {
         runtimeBinding: cloneRuntimeBinding(context.runtimeBinding),
         resource,
+        textureView: createTextureView(context.runtimeBinding, resource),
       })
     },
 
@@ -209,6 +281,12 @@ export function createWebGPUComputeProvider(
         )
       }
 
+      const dispatchRuntime = createDispatchRuntime(context, runtime, options)
+
+      if (options.autoDispatch === true) {
+        await executeDispatchCommands(context, dispatchRuntime, options)
+      }
+
       await options.dispatch?.(
         {
           ...context,
@@ -221,10 +299,66 @@ export function createWebGPUComputeProvider(
           resourceBindings: context.resourceBindings.map(cloneResource),
           runtimeBindings: context.runtimeBindings.map(cloneRuntimeBinding),
         },
-        createDispatchRuntime(context, runtime, options)
+        dispatchRuntime
       )
     },
   }
+}
+
+function executeDispatchCommands(
+  context: ComputeProviderDispatchContext,
+  runtime: WebGPUComputeProviderDispatchRuntimeContext,
+  options: WebGPUComputeProviderOptions
+): Promise<void> {
+  if (!context.dispatch) {
+    return Promise.resolve()
+  }
+
+  if (!runtime.pipeline) {
+    throw new Error(
+      'WebGPUComputeProvider requires a compute pipeline before auto dispatch can run.'
+    )
+  }
+
+  const device = resolveDevice(options)
+
+  if (!device.createCommandEncoder || !device.queue) {
+    throw new Error(
+      'WebGPUComputeProvider requires createCommandEncoder and queue.submit for auto dispatch.'
+    )
+  }
+
+  const commandEncoder = device.createCommandEncoder({
+    label: context.dispatch.label ?? undefined,
+  })
+  const computePass = commandEncoder.beginComputePass({
+    label: context.dispatch.label ?? undefined,
+  })
+
+  computePass.setPipeline(runtime.pipeline)
+
+  for (const bindGroup of runtime.bindGroups) {
+    computePass.setBindGroup(bindGroup.group, bindGroup.bindGroup)
+  }
+
+  computePass.dispatchWorkgroups(...context.dispatch.workgroups)
+  computePass.end()
+
+  const commandBuffer = commandEncoder.finish()
+  device.queue.submit([commandBuffer])
+  runtime.commandEncoder = commandEncoder
+  runtime.computePass = computePass
+  runtime.commandBuffer = commandBuffer
+
+  if (device.queue.onSubmittedWorkDone) {
+    runtime.submittedWorkDone = device.queue.onSubmittedWorkDone()
+  }
+
+  if (options.awaitSubmittedWorkDone === true && runtime.submittedWorkDone) {
+    return runtime.submittedWorkDone
+  }
+
+  return Promise.resolve()
 }
 
 function createDispatchRuntime(
@@ -236,9 +370,15 @@ function createDispatchRuntime(
     ? createPipelineRuntime(context.dispatch, runtime, options)
     : {
         shaderModule: null,
+        pipelineLayout: null,
         pipeline: null,
         bindGroupLayout: null,
         bindGroup: null,
+        bindGroups: [],
+        commandEncoder: null,
+        computePass: null,
+        commandBuffer: null,
+        submittedWorkDone: null,
       }
 
   return {
@@ -251,9 +391,15 @@ function createDispatchRuntime(
         }
       : null,
     shaderModule: pipelineRuntime.shaderModule,
+    pipelineLayout: pipelineRuntime.pipelineLayout,
     pipeline: pipelineRuntime.pipeline,
     bindGroupLayout: pipelineRuntime.bindGroupLayout,
     bindGroup: pipelineRuntime.bindGroup,
+    bindGroups: pipelineRuntime.bindGroups,
+    commandEncoder: null,
+    computePass: null,
+    commandBuffer: null,
+    submittedWorkDone: null,
   }
 }
 
@@ -263,9 +409,11 @@ function createPipelineRuntime(
   options: WebGPUComputeProviderOptions
 ): {
   shaderModule: WebGPUComputeShaderModule
+  pipelineLayout: WebGPUComputePipelineLayout | null
   pipeline: WebGPUComputePipeline
   bindGroupLayout: WebGPUComputeBindGroupLayout | null
   bindGroup: WebGPUComputeBindGroup | null
+  bindGroups: WebGPUComputeBindGroupRuntime[]
 } {
   const device = resolveDevice(options)
 
@@ -279,26 +427,36 @@ function createPipelineRuntime(
     label: dispatch.label ?? undefined,
     code: dispatch.shaderCode,
   })
-  const pipeline = device.createComputePipeline({
-    label: dispatch.label ?? undefined,
-    compute: {
-      module: shaderModule,
-      entryPoint: dispatch.entryPoint,
-    },
-  })
   const bindGroupRuntime =
     dispatch.bindings.length > 0
       ? createBindGroupRuntime(dispatch, runtime, device)
       : {
           bindGroupLayout: null,
           bindGroup: null,
+          bindGroups: [],
         }
+  const pipelineLayout = createPipelineLayout(dispatch, bindGroupRuntime.bindGroups, device)
+  const pipelineDescriptor: WebGPUComputePipelineDescriptor = {
+    label: dispatch.label ?? undefined,
+    compute: {
+      module: shaderModule,
+      entryPoint: dispatch.entryPoint,
+    },
+  }
+
+  if (pipelineLayout) {
+    pipelineDescriptor.layout = pipelineLayout
+  }
+
+  const pipeline = device.createComputePipeline(pipelineDescriptor)
 
   return {
     shaderModule,
+    pipelineLayout,
     pipeline,
     bindGroupLayout: bindGroupRuntime.bindGroupLayout,
     bindGroup: bindGroupRuntime.bindGroup,
+    bindGroups: bindGroupRuntime.bindGroups,
   }
 }
 
@@ -309,6 +467,7 @@ function createBindGroupRuntime(
 ): {
   bindGroupLayout: WebGPUComputeBindGroupLayout
   bindGroup: WebGPUComputeBindGroup
+  bindGroups: WebGPUComputeBindGroupRuntime[]
 } {
   if (!device.createBindGroupLayout || !device.createBindGroup) {
     throw new Error(
@@ -316,44 +475,104 @@ function createBindGroupRuntime(
     )
   }
 
-  const entries = dispatch.bindings.map((binding) => {
-    const runtimeView = runtime.runtimeViews.get(binding.runtimeBindingId)
+  const createBindGroupLayout = device.createBindGroupLayout
+  const createBindGroup = device.createBindGroup
+  const bindGroups = Array.from(groupDispatchBindings(dispatch.bindings).entries()).map(
+    ([group, bindings]) => {
+      const entries = bindings.map((binding) => {
+        const runtimeView = runtime.runtimeViews.get(binding.runtimeBindingId)
 
-    if (!runtimeView) {
-      throw new Error(
-        `WebGPUComputeProvider dispatch binding references an uncreated runtime view "${binding.runtimeBindingId}".`
-      )
-    }
+        if (!runtimeView) {
+          throw new Error(
+            `WebGPUComputeProvider dispatch binding references an uncreated runtime view "${binding.runtimeBindingId}".`
+          )
+        }
 
-    return toBindGroupLayoutEntry(binding, runtimeView)
-  })
-  const bindGroupLayout = device.createBindGroupLayout({
-    label: dispatch.label ?? undefined,
-    entries,
-  })
-  const bindGroup = device.createBindGroup({
-    label: dispatch.label ?? undefined,
-    layout: bindGroupLayout,
-    entries: dispatch.bindings.map((binding) => {
-      const runtimeView = runtime.runtimeViews.get(binding.runtimeBindingId)
+        return toBindGroupLayoutEntry(binding, runtimeView)
+      })
+      const label = toBindGroupLabel(dispatch, group)
+      const bindGroupLayout = createBindGroupLayout({
+        label,
+        entries,
+      })
+      const bindGroup = createBindGroup({
+        label,
+        layout: bindGroupLayout,
+        entries: bindings.map((binding) => {
+          const runtimeView = runtime.runtimeViews.get(binding.runtimeBindingId)
 
-      if (!runtimeView) {
-        throw new Error(
-          `WebGPUComputeProvider dispatch binding references an uncreated runtime view "${binding.runtimeBindingId}".`
-        )
-      }
+          if (!runtimeView) {
+            throw new Error(
+              `WebGPUComputeProvider dispatch binding references an uncreated runtime view "${binding.runtimeBindingId}".`
+            )
+          }
+
+          return {
+            binding: binding.binding,
+            resource: toBindGroupEntryResource(runtimeView),
+          }
+        }),
+      })
 
       return {
-        binding: binding.binding,
-        resource: toBindGroupEntryResource(runtimeView),
+        group,
+        layout: bindGroupLayout,
+        bindGroup,
       }
-    }),
-  })
+    }
+  )
+  const primaryBindGroup = bindGroups.find((bindGroup) => bindGroup.group === 0) ?? bindGroups[0]
+
+  if (!primaryBindGroup) {
+    throw new Error(
+      'WebGPUComputeProvider requires at least one dispatch binding to create bind groups.'
+    )
+  }
 
   return {
-    bindGroupLayout,
-    bindGroup,
+    bindGroupLayout: primaryBindGroup.layout,
+    bindGroup: primaryBindGroup.bindGroup,
+    bindGroups,
   }
+}
+
+function createPipelineLayout(
+  dispatch: ComputeTaskDispatchSnapshot,
+  bindGroups: WebGPUComputeBindGroupRuntime[],
+  device: WebGPUComputeProviderDevice
+): WebGPUComputePipelineLayout | null {
+  if (bindGroups.length === 0 || !device.createPipelineLayout) {
+    return null
+  }
+
+  return device.createPipelineLayout({
+    label: dispatch.label ?? undefined,
+    bindGroupLayouts: bindGroups.map((bindGroup) => bindGroup.layout),
+  })
+}
+
+function groupDispatchBindings(
+  bindings: ComputeTaskDispatchSnapshot['bindings']
+): Map<number, ComputeTaskDispatchSnapshot['bindings']> {
+  const groups = new Map<number, ComputeTaskDispatchSnapshot['bindings']>()
+
+  for (const binding of bindings) {
+    const group = binding.group
+    const groupBindings = groups.get(group) ?? []
+
+    groupBindings.push(binding)
+    groups.set(group, groupBindings)
+  }
+
+  return new Map([...groups.entries()].sort(([left], [right]) => left - right))
+}
+
+function toBindGroupLabel(dispatch: ComputeTaskDispatchSnapshot, group: number): string | undefined {
+  if (dispatch.label === null) {
+    return undefined
+  }
+
+  return group === 0 ? dispatch.label : `${dispatch.label}:group-${group}`
 }
 
 function toBindGroupLayoutEntry(
@@ -393,7 +612,47 @@ function toBindGroupEntryResource(
     }
   }
 
-  return runtimeView.resource.handle as WebGPUComputeTexture
+  return runtimeView.textureView ?? (runtimeView.resource.handle as WebGPUComputeTexture)
+}
+
+function createTextureView(
+  runtimeBinding: ComputeTaskRuntimeBindingSnapshot,
+  resource: WebGPUComputeProviderResourceRuntime
+): WebGPUComputeTextureView | null {
+  if (runtimeBinding.kind !== 'texture-region') {
+    return null
+  }
+
+  const texture = resource.handle as WebGPUComputeTexture
+
+  if (!texture.createView) {
+    return null
+  }
+
+  return texture.createView(toTextureViewDescriptor(runtimeBinding))
+}
+
+function toTextureViewDescriptor(
+  runtimeBinding: ComputeTaskRuntimeBindingSnapshot
+): WebGPUComputeTextureViewDescriptor {
+  return {
+    label: runtimeBinding.id,
+    format: runtimeBinding.format ?? undefined,
+    dimension: toTextureViewDimension(runtimeBinding),
+    baseMipLevel: 0,
+    mipLevelCount: 1,
+    baseArrayLayer: runtimeBinding.origin?.[2] ?? 0,
+    arrayLayerCount: runtimeBinding.size?.[2] ?? 1,
+  }
+}
+
+function toTextureViewDimension(
+  runtimeBinding: ComputeTaskRuntimeBindingSnapshot
+): WebGPUComputeTextureViewDescriptor['dimension'] {
+  const depthOrArrayLayers =
+    runtimeBinding.textureExtent?.[2] ?? runtimeBinding.size?.[2] ?? 1
+
+  return depthOrArrayLayers > 1 ? '2d-array' : '2d'
 }
 
 function toStorageTextureAccess(

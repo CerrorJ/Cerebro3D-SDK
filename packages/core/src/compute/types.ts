@@ -16,12 +16,14 @@ export type ComputeWorkgroupCount = [number, number, number]
 
 export interface ComputeTaskDispatchBindingDefinition {
   runtimeBindingId: string
+  group?: number | null
   binding: number
   visibility?: number | null
 }
 
 export interface ComputeTaskDispatchBindingSnapshot {
   runtimeBindingId: string
+  group: number
   binding: number
   visibility: number | null
 }
