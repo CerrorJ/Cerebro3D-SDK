@@ -15,6 +15,8 @@ export type WebGPUPostFXPipelineKind = 'compute' | 'render'
 
 export type WebGPUPostFXPipelineStage = 'setup' | 'main' | 'composite'
 
+export type WebGPUPostFXPipelineBlendMode = 'replace' | 'alpha' | 'additive'
+
 export type WebGPUPostFXPostProcessingBindingKind =
   | 'enabled'
   | 'quality-profile'
@@ -44,11 +46,32 @@ export interface WebGPUPostFXPipelineLifecycleContext {
   alias: string | null
 }
 
+export interface WebGPUPostFXPipelineProviderDescriptorDefinition {
+  label?: string | null
+  shaderCode?: string | null
+  entryPoint?: string | null
+  workgroups?: readonly [number, number, number] | null
+  colorFormat?: string | null
+  depthFormat?: string | null
+  blendMode?: WebGPUPostFXPipelineBlendMode | null
+}
+
+export interface WebGPUPostFXPipelineProviderDescriptorSnapshot {
+  label: string | null
+  shaderCode: string | null
+  entryPoint: string | null
+  workgroups: [number, number, number] | null
+  colorFormat: string | null
+  depthFormat: string | null
+  blendMode: WebGPUPostFXPipelineBlendMode | null
+}
+
 export interface WebGPUPostFXPipelineDefinition {
   id: string
   label?: string | null
   kind: WebGPUPostFXPipelineKind
   stage?: WebGPUPostFXPipelineStage
+  providerDescriptor?: WebGPUPostFXPipelineProviderDescriptorDefinition | null
   acquire?(
     context: WebGPUPostFXPipelineLifecycleContext
   ): void | Promise<void>
@@ -69,6 +92,7 @@ export interface WebGPUPostFXEffectPipelineBindingSnapshot {
   pipelineKind: WebGPUPostFXPipelineKind | null
   stage: WebGPUPostFXPipelineStage
   alias: string | null
+  providerDescriptor: WebGPUPostFXPipelineProviderDescriptorSnapshot | null
 }
 
 export interface WebGPUPostFXEffectPostProcessingBindingDefinition {
@@ -86,11 +110,47 @@ export interface WebGPUPostFXEffectPostProcessingBindingSnapshot {
   previousValue: WebGPUPostFXPostProcessingBindingValue
 }
 
+export interface WebGPUPostFXProviderPipelineContext {
+  backend: WebGPUPostFXBackend
+  effectId: string
+  effectLabel: string | null
+  enableCount: number
+  pipeline: WebGPUPostFXEffectPipelineBindingSnapshot
+  pipelineBindings: WebGPUPostFXEffectPipelineBindingSnapshot[]
+  postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[]
+}
+
+export interface WebGPUPostFXProviderEffectContext {
+  backend: WebGPUPostFXBackend
+  effectId: string
+  effectLabel: string | null
+  enableCount: number
+  pipelineBindings: WebGPUPostFXEffectPipelineBindingSnapshot[]
+  postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[]
+}
+
+export interface WebGPUPostFXProvider {
+  createPipeline?(
+    context: WebGPUPostFXProviderPipelineContext
+  ): void | Promise<void>
+  acquirePipeline?(
+    context: WebGPUPostFXProviderPipelineContext
+  ): void | Promise<void>
+  applyEffect?(context: WebGPUPostFXProviderEffectContext): void | Promise<void>
+  releasePipeline?(
+    context: WebGPUPostFXProviderPipelineContext
+  ): void | Promise<void>
+  disposePipeline?(
+    context: WebGPUPostFXProviderPipelineContext
+  ): void | Promise<void>
+}
+
 export interface WebGPUPostFXPipelineSnapshot {
   id: string
   label: string | null
   kind: WebGPUPostFXPipelineKind
   stage: WebGPUPostFXPipelineStage
+  providerDescriptor: WebGPUPostFXPipelineProviderDescriptorSnapshot | null
   activeBindingCount: number
   ownerEffectIds: string[]
   lastAcquiredAt: number | null
@@ -118,6 +178,7 @@ export interface WebGPUPostFXEffectDefinition {
   backend?: WebGPUPostFXBackend
   pipelineBindings?: WebGPUPostFXEffectPipelineBindingDefinition[]
   postProcessingBindings?: WebGPUPostFXEffectPostProcessingBindingDefinition[]
+  provider?: WebGPUPostFXProvider | null
   enable(context: WebGPUPostFXEffectEnableContext): void | Promise<void>
   disable?(context: WebGPUPostFXEffectDisableContext): void | Promise<void>
 }
@@ -132,6 +193,7 @@ export interface WebGPUPostFXEffectSnapshot {
   lastDisabledAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  providerAttached: boolean
   boundPipelineCount: number
   boundPipelines: WebGPUPostFXEffectPipelineBindingSnapshot[]
   boundPostProcessingCount: number

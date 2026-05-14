@@ -17,6 +17,9 @@ import type {
   XRSessionRuntimeBindingSnapshot,
   XRSessionSnapshot,
   XRSessionStatus,
+  XRRuntimeProvider,
+  XRProviderRuntimeBindingContext,
+  XRProviderSessionContext,
   XRState,
 } from './types'
 
@@ -39,6 +42,7 @@ interface InternalXRSessionEntry {
   mode: XRSessionDefinition['mode']
   capabilityBindings: XRSessionCapabilityBindingDefinition[]
   runtimeBindings: XRSessionRuntimeBindingDefinition[]
+  provider: XRRuntimeProvider | null
   start: XRSessionDefinition['start']
   stop: XRSessionDefinition['stop']
   status: XRSessionStatus
@@ -168,6 +172,7 @@ export class XRManager implements LifecycleParticipant {
       mode: definition.mode,
       capabilityBindings: definition.capabilityBindings ?? [],
       runtimeBindings: definition.runtimeBindings ?? [],
+      provider: definition.provider ?? null,
       start: definition.start,
       stop: definition.stop,
       status: 'idle',
@@ -351,6 +356,8 @@ export class XRManager implements LifecycleParticipant {
     )
     const acquiredBindings: ResolvedXRCapabilityBinding[] = []
     const coordinatedRuntimeBindings: ResolvedXRRuntimeBinding[] = []
+    const providerResolvedRuntimeBindings: XRSessionRuntimeBindingSnapshot[] = []
+    let providerSessionRequested = false
     this.startingSessionIds.add(sessionId)
     entry.status = 'starting'
     entry.lastStartedAt = startedAt
@@ -394,11 +401,32 @@ export class XRManager implements LifecycleParticipant {
       coordinatedRuntimeBindings.push(...resolvedRuntimeBindings)
       entry.boundRuntimeBindings = resolvedRuntimeBindings.map((binding) => binding.snapshot)
 
+      const capabilityBindingSnapshots = resolvedBindings.map((binding) => binding.snapshot)
+      const runtimeBindingSnapshots = resolvedRuntimeBindings.map((binding) => binding.snapshot)
+      await entry.provider?.requestSession?.(
+        this.toProviderSessionContext(
+          entry,
+          activeBackend,
+          startCount,
+          capabilityBindingSnapshots,
+          runtimeBindingSnapshots
+        )
+      )
+      providerSessionRequested = entry.provider !== null
+      await this.resolveProviderRuntimeBindings(
+        entry,
+        activeBackend,
+        startCount,
+        capabilityBindingSnapshots,
+        runtimeBindingSnapshots,
+        providerResolvedRuntimeBindings
+      )
+
       await entry.start({
         activeBackend,
         mode: entry.mode,
         startCount,
-        capabilityBindings: resolvedBindings.map((binding) => binding.snapshot),
+        capabilityBindings: capabilityBindingSnapshots,
         runtimeBindings: entry.boundRuntimeBindings,
       })
 
@@ -426,6 +454,15 @@ export class XRManager implements LifecycleParticipant {
         },
       })
     } catch (error) {
+      await this.safeCleanupProviderSession(
+        entry,
+        activeBackend,
+        startCount,
+        resolvedBindings.map((binding) => binding.snapshot),
+        resolvedRuntimeBindings.map((binding) => binding.snapshot),
+        providerResolvedRuntimeBindings,
+        providerSessionRequested
+      )
       await this.decoordinateResolvedRuntimeBindings(
         sessionId,
         entry.mode,
@@ -489,6 +526,15 @@ export class XRManager implements LifecycleParticipant {
       capabilityBindings: entry.boundCapabilities,
       runtimeBindings: entry.boundRuntimeBindings,
     })
+    await this.safeCleanupProviderSession(
+      entry,
+      activeBackend,
+      entry.startCount,
+      entry.boundCapabilities,
+      entry.boundRuntimeBindings,
+      entry.boundRuntimeBindings,
+      entry.provider !== null
+    )
     await this.decoordinateSessionRuntimeBindings(entry, activeBackend)
     await this.releaseSessionBoundCapabilities(entry, activeBackend)
     entry.status = 'idle'
@@ -524,6 +570,15 @@ export class XRManager implements LifecycleParticipant {
           capabilityBindings: entry.boundCapabilities,
           runtimeBindings: entry.boundRuntimeBindings,
         })
+        await this.safeCleanupProviderSession(
+          entry,
+          activeBackend,
+          entry.startCount,
+          entry.boundCapabilities,
+          entry.boundRuntimeBindings,
+          entry.boundRuntimeBindings,
+          entry.provider !== null
+        )
         await this.decoordinateSessionRuntimeBindings(entry, activeBackend)
         await this.releaseSessionBoundCapabilities(entry, activeBackend)
       }
@@ -564,6 +619,7 @@ export class XRManager implements LifecycleParticipant {
       lastStoppedAt: session.lastStoppedAt,
       lastDurationMs: session.lastDurationMs,
       lastErrorMessage: session.lastErrorMessage,
+      providerAttached: session.provider !== null,
       boundCapabilityCount: session.boundCapabilities.length,
       boundCapabilities:
         session.boundCapabilities.length > 0
@@ -965,6 +1021,103 @@ export class XRManager implements LifecycleParticipant {
     }
   }
 
+  private async resolveProviderRuntimeBindings(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    capabilityBindings: XRSessionCapabilityBindingSnapshot[],
+    runtimeBindings: XRSessionRuntimeBindingSnapshot[],
+    resolvedBindings: XRSessionRuntimeBindingSnapshot[]
+  ): Promise<void> {
+    const provider = session.provider
+
+    if (!provider) {
+      return
+    }
+
+    for (const runtimeBinding of runtimeBindings) {
+      const context = this.toProviderRuntimeBindingContext(
+        session,
+        activeBackend,
+        startCount,
+        capabilityBindings,
+        runtimeBindings,
+        runtimeBinding
+      )
+
+      switch (runtimeBinding.kind) {
+        case 'reference-space':
+          await provider.resolveReferenceSpace?.(context)
+          break
+        case 'input-source':
+          await provider.resolveInputSource?.(context)
+          break
+        case 'hit-test':
+          await provider.createHitTestSource?.(context)
+          break
+      }
+
+      resolvedBindings.push(runtimeBinding)
+    }
+  }
+
+  private async safeCleanupProviderSession(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    capabilityBindings: XRSessionCapabilityBindingSnapshot[],
+    runtimeBindings: XRSessionRuntimeBindingSnapshot[],
+    resolvedRuntimeBindings: XRSessionRuntimeBindingSnapshot[],
+    sessionRequested: boolean
+  ): Promise<void> {
+    const provider = session.provider
+
+    if (!provider) {
+      return
+    }
+
+    for (const runtimeBinding of [...resolvedRuntimeBindings].reverse()) {
+      try {
+        await provider.disposeRuntimeBinding?.(
+          this.toProviderRuntimeBindingContext(
+            session,
+            activeBackend,
+            startCount,
+            capabilityBindings,
+            runtimeBindings,
+            runtimeBinding
+          )
+        )
+      } catch (error) {
+        this.recordProviderCleanupFailure(session, activeBackend, startCount, error, {
+          runtimeBindingId: runtimeBinding.id,
+          runtimeBindingKind: runtimeBinding.kind,
+          action: 'disposeRuntimeBinding',
+        })
+      }
+    }
+
+    if (!sessionRequested) {
+      return
+    }
+
+    try {
+      await provider.endSession?.(
+        this.toProviderSessionContext(
+          session,
+          activeBackend,
+          startCount,
+          capabilityBindings,
+          runtimeBindings
+        )
+      )
+    } catch (error) {
+      this.recordProviderCleanupFailure(session, activeBackend, startCount, error, {
+        action: 'endSession',
+      })
+    }
+  }
+
   private async releaseSessionBoundCapabilities(
     session: InternalXRSessionEntry,
     activeBackend: RenderBackendState
@@ -1211,6 +1364,44 @@ export class XRManager implements LifecycleParticipant {
     }
   }
 
+  private toProviderSessionContext(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    capabilityBindings: XRSessionCapabilityBindingSnapshot[],
+    runtimeBindings: XRSessionRuntimeBindingSnapshot[]
+  ): XRProviderSessionContext {
+    return {
+      activeBackend,
+      sessionId: session.id,
+      sessionLabel: session.label,
+      mode: session.mode,
+      startCount,
+      capabilityBindings,
+      runtimeBindings,
+    }
+  }
+
+  private toProviderRuntimeBindingContext(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    capabilityBindings: XRSessionCapabilityBindingSnapshot[],
+    runtimeBindings: XRSessionRuntimeBindingSnapshot[],
+    runtimeBinding: XRSessionRuntimeBindingSnapshot
+  ): XRProviderRuntimeBindingContext {
+    return {
+      ...this.toProviderSessionContext(
+        session,
+        activeBackend,
+        startCount,
+        capabilityBindings,
+        runtimeBindings
+      ),
+      runtimeBinding,
+    }
+  }
+
   private recordDegradation(
     kind: DiagnosticDegradationRecord['kind'],
     backend: RenderBackendState,
@@ -1236,6 +1427,31 @@ export class XRManager implements LifecycleParticipant {
       reason,
       phase: 'runtime',
       context,
+    })
+  }
+
+  private recordProviderCleanupFailure(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    error: unknown,
+    context: Record<string, unknown>
+  ): void {
+    this.diagnosticsManager.recordError({
+      code: XR_ERROR_CODES.PROVIDER_CLEANUP_FAILED,
+      level: 'error',
+      message: `XR session "${session.id}" provider cleanup failed.`,
+      module: 'XRManager',
+      phase: 'runtime',
+      action: String(context.action ?? 'providerCleanup'),
+      cause: error,
+      context: {
+        sessionId: session.id,
+        mode: session.mode,
+        startCount,
+        activeBackend,
+        ...context,
+      },
     })
   }
 

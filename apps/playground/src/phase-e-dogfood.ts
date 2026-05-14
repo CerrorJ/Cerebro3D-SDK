@@ -1,5 +1,7 @@
 import {
   createBasicComputeProvider,
+  createBasicWebGPUPostFXProvider,
+  createBasicXRRuntimeProvider,
   createRapierPhysicsProvider,
   type CerebroEngine,
   type ComputeState,
@@ -26,6 +28,8 @@ export const PHASE_E_DOGFOOD_IDS = {
 } as const
 
 const PHASE_E_DOGFOOD_COMPUTE_PROVIDER = createBasicComputeProvider()
+const PHASE_E_DOGFOOD_POSTFX_PROVIDER = createBasicWebGPUPostFXProvider()
+const PHASE_E_DOGFOOD_XR_PROVIDER = createBasicXRRuntimeProvider()
 const PHASE_E_DOGFOOD_PHYSICS_PROVIDER = createRapierPhysicsProvider()
 
 export function ensurePhaseEDogfoodBaseRegistrations(
@@ -92,11 +96,19 @@ export function ensurePhaseEDogfoodBaseRegistrations(
     label: 'Playground Composite Pipeline',
     kind: 'render',
     stage: 'composite',
+    providerDescriptor: {
+      label: 'Playground Composite Pass',
+      shaderCode: '@fragment fn main() {}',
+      entryPoint: 'main',
+      colorFormat: 'rgba16float',
+      blendMode: 'alpha',
+    },
   })
 
   engine.webgpuPostfx.registerEffect({
     id: PHASE_E_DOGFOOD_IDS.webgpuEffect,
     label: 'Playground Runtime Coordination Effect',
+    provider: PHASE_E_DOGFOOD_POSTFX_PROVIDER,
     pipelineBindings: [
       {
         pipelineId: PHASE_E_DOGFOOD_IDS.webgpuPipeline,
@@ -150,6 +162,7 @@ export function ensurePhaseEDogfoodBaseRegistrations(
     id: PHASE_E_DOGFOOD_IDS.xrSession,
     label: 'Playground Inline Session',
     mode: 'inline',
+    provider: PHASE_E_DOGFOOD_XR_PROVIDER,
     capabilityBindings: [
       {
         capabilityId: PHASE_E_DOGFOOD_IDS.xrReferenceSpace,
@@ -370,6 +383,9 @@ export function formatPhaseEDogfoodPostFXLabel(
     `${state.enabledEffectCount} enabled`,
     `${state.activePostProcessingBindingCount} bindings`,
     firstEffect
+      ? `provider:${firstEffect.providerAttached ? 'adapter' : 'none'}`
+      : 'provider:none',
+    firstEffect
       ? `${firstEffect.id}:${firstEffect.status}/${firstEffect.boundPostProcessingCount}`
       : 'sample:none',
   ].join(' / ')
@@ -388,6 +404,9 @@ export function formatPhaseEDogfoodXRLabel(state: XRState): string {
     `${state.registeredCapabilityCount} capabilities`,
     `${state.registeredSessionCount} sessions`,
     `${state.activeRuntimeBindingCount} runtime`,
+    firstSession
+      ? `provider:${firstSession.providerAttached ? 'adapter' : 'none'}`
+      : 'provider:none',
     firstSession
       ? `${firstSession.id}:${firstSession.status}/${firstSession.boundRuntimeBindingCount}`
       : 'sample:none',

@@ -81,8 +81,8 @@
 | F1 Physics Provider | alpha | 已接入首个最小 Rapier provider adapter，继续补真实碰撞/材质/过滤等能力 |
 | F2 Compute Provider | alpha | 已完成 WebGPU compute provider adapter path，可作为 F2 当前阶段收口 |
 | F3 TSL Provider | scaffold | 已接入首轮 provider lifecycle，可继续接真实 TSL / node material adapter |
-| F4 WebGPU PostFX Provider | 未开始 | 依赖真实 pipeline / pass / render graph adapter |
-| F5 XR Runtime Provider | 未开始 | 依赖真实浏览器 WebXR lifecycle 与设备能力验证 |
+| F4 WebGPU PostFX Provider | alpha | 已接入 WebGPU provider prototype 与 command/error-scope path，继续补 render graph / multi-pass |
+| F5 XR Runtime Provider | alpha | 已接入 WebXR runtime provider prototype，继续补真实设备 smoke / examples |
 | F6 Examples / Automation | 未开始 | 应穿插推进，用于沉淀真实 provider dogfood |
 
 ## 5. 推荐落地顺序
@@ -815,3 +815,255 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前边界：
   - 还未接真实 Three.js TSL / node material adapter
   - provider cleanup failure 目前作为 diagnostics error 记录，不改变 deactivate 返回值
+
+## 39. 2026-05-14 WebGPU PostFX Provider Contract Scaffold Update
+
+- `WebGPUPostFXEffectDefinition` 新增可选 `provider`。
+- `WebGPUPostFXEffectSnapshot` 新增 `providerAttached`，用于稳定暴露 effect 是否挂载 provider adapter。
+- 新增 `WebGPUPostFXProvider` contract：
+  - `createPipeline(context)`
+  - `acquirePipeline(context)`
+  - `applyEffect(context)`
+  - `releasePipeline(context)`
+  - `disposePipeline(context)`
+- 新增 provider context 类型：
+  - `WebGPUPostFXProviderPipelineContext`
+  - `WebGPUPostFXProviderEffectContext`
+- `WebGPUPostFXManager.enableEffect()` 首轮 provider lifecycle：
+  1. resolve pipeline / post-processing bindings
+  2. acquire manager-owned pipeline claims
+  3. coordinate post-processing bindings
+  4. provider `createPipeline / acquirePipeline`
+  5. effect `enable`
+  6. provider `applyEffect`
+- `disableEffect()` / `dispose()` 会通过 cleanup fallback 调用 provider `releasePipeline / disposePipeline`，再执行既有 post-processing decoordinate 与 pipeline release。
+- enable 失败时会回滚 provider runtime、post-processing coordination 与 manager pipeline claim。
+- `WEBGPU_POSTFX_ERROR_CODES` 新增 `PROVIDER_CLEANUP_FAILED / C3D-WGPU-PFX-010`，provider cleanup failure 会记录 diagnostics，但不会替换原始 enable error。
+- 新增 `createBasicWebGPUPostFXProvider()` dogfood adapter：
+  - 保存 active effect runtime snapshot
+  - 记录 pipeline acquire / release 状态
+  - 支持透传 provider lifecycle hooks
+- 当前边界：
+  - 还未接真实 WebGPU render graph / pass / renderer adapter
+  - provider context 仍只暴露稳定 pipeline 与 post-processing binding snapshot
+  - 原生 WebGPU command encoder / pass instance 不对业务 facade 暴露
+
+## 40. 2026-05-14 WebGPU PostFX Provider Playground Dogfood Update
+
+- `apps/playground` 的 Phase E/F dogfood WebGPU PostFX effect 已挂载 `createBasicWebGPUPostFXProvider()`。
+- `formatPhaseEDogfoodPostFXLabel()` 已增加 `provider:adapter / provider:none` 摘要。
+- 现有 dogfood report 会通过 runtime label 间接暴露 PostFX provider mode，不新增独立业务 facade。
+- 当前意义是：
+  - F4 provider scaffold 已从 core manager lifecycle 推进到 playground 消费层；
+  - Basic provider 只作为 snapshot-aware dogfood adapter，不等同于真实 WebGPU pass/render graph implementation；
+  - 下一步可继续设计真实 PostFX provider 的 pipeline/pass descriptor。
+
+## 41. 2026-05-14 WebGPU PostFX Provider Descriptor Update
+
+- `WebGPUPostFXPipelineDefinition` 新增可选 `providerDescriptor`。
+- 首轮 provider descriptor 支持：
+  - `label`
+  - `shaderCode`
+  - `entryPoint`
+  - `workgroups`
+  - `colorFormat`
+  - `depthFormat`
+  - `blendMode`
+- 新增公开类型：
+  - `WebGPUPostFXPipelineProviderDescriptorDefinition`
+  - `WebGPUPostFXPipelineProviderDescriptorSnapshot`
+  - `WebGPUPostFXPipelineBlendMode`
+- `WebGPUPostFXPipelineSnapshot` 与 `WebGPUPostFXEffectPipelineBindingSnapshot` 会暴露 normalized `providerDescriptor`。
+- `WebGPUPostFXProviderPipelineContext.pipeline.providerDescriptor` 现在可被 Basic provider 与后续真实 provider adapter 消费。
+- `createBasicWebGPUPostFXProvider()` 会 clone provider descriptor，避免 runtime snapshot 与 manager state 共享可变数组引用。
+- playground dogfood PostFX pipeline 已声明最小 render pass descriptor。
+- 当前意义是：
+  - F4 从“provider lifecycle 插槽”继续推进到“provider 可消费的 pipeline/pass descriptor contract”；
+  - 真实 WebGPU render graph / pass adapter 后续可以基于 descriptor 做映射；
+  - descriptor 仍保持 snapshot-only，不暴露原生命令编码器、pass instance 或 renderer internals。
+
+## 42. 2026-05-14 WebGPU PostFX Provider Descriptor Validation Update
+
+- `WEBGPU_POSTFX_ERROR_CODES` 新增 `PIPELINE_DESCRIPTOR_FAILED / C3D-WGPU-PFX-011`。
+- `WebGPUPostFXManager.enableEffect()` 会在 pipeline acquire 前校验 provider descriptor。
+- 首轮校验覆盖：
+  - `blendMode` 必须是 `replace / alpha / additive`
+  - `workgroups` 必须是三元正整数
+  - render pipeline 不允许声明 compute `workgroups`
+  - `entryPoint` 不能在没有 `shaderCode` 时单独声明
+  - compute pipeline 声明 `shaderCode` 时必须具备 `entryPoint / workgroups`
+- 非法 descriptor 会以结构化 `PIPELINE_DESCRIPTOR_FAILED` 失败，并且不会调用 pipeline acquire 或 provider runtime lifecycle。
+- 新增测试覆盖 invalid blend mode、render pipeline workgroups、entryPoint without shader code。
+- 当前意义是：
+  - F4 provider descriptor 不再只是透传 metadata，已经具备首轮真实 adapter 前置防线；
+  - 后续真实 WebGPU pass/render graph adapter 可以假设 descriptor 已经过 manager 级最小语义校验。
+
+## 43. 2026-05-14 WebGPU PostFX Provider Prototype Update
+
+- 新增 `createWebGPUPostFXProvider()`。
+- provider 通过 options 注入 device，不从业务 facade 暴露 WebGPU 原生对象。
+- 新增 WebGPU PostFX provider device / runtime 类型：
+  - `WebGPUPostFXProviderDevice`
+  - `WebGPUPostFXShaderModuleDescriptor`
+  - `WebGPUPostFXComputePipelineDescriptor`
+  - `WebGPUPostFXRenderPipelineDescriptor`
+  - `WebGPUPostFXProviderPipelineRuntime`
+  - `WebGPUPostFXProviderEffectRuntime`
+- 当前 prototype 支持：
+  - shader-backed descriptor -> `device.createShaderModule`
+  - compute pipeline -> `device.createComputePipeline`
+  - render pipeline -> `device.createRenderPipeline`
+  - render color target format / blend mode / depth format descriptor 映射
+  - provider lifecycle hooks 观察 pipeline runtime
+- 当前边界：
+  - 还未自动创建 render pass / command encoder / render graph node
+  - render pipeline descriptor 仍是 provider adapter 级最小形态，不代表完整 WebGPU pipeline authoring surface
+  - runtime handles 仍只在 provider 内部与 hook 中可见，不进入 facade / manager snapshot
+
+## 44. 2026-05-14 WebGPU PostFX Command Path Update
+
+- `createWebGPUPostFXProvider()` 新增可选 command path：
+  - `autoDispatch`
+  - `autoRender`
+  - `awaitSubmittedWorkDone`
+  - `renderPassDescriptor(context, runtime)`
+  - `renderVertexCount`
+  - `renderInstanceCount`
+- provider device contract 新增：
+  - `createCommandEncoder`
+  - `queue.submit`
+  - 可选 `queue.onSubmittedWorkDone`
+- 新增 command runtime 类型：
+  - `WebGPUPostFXCommandEncoder`
+  - `WebGPUPostFXComputePassEncoder`
+  - `WebGPUPostFXRenderPassEncoder`
+  - `WebGPUPostFXCommandBuffer`
+  - `WebGPUPostFXQueue`
+  - `WebGPUPostFXRenderPassDescriptor`
+- `autoDispatch: true` 时 provider 会执行：
+  - `createCommandEncoder`
+  - `beginComputePass`
+  - `setPipeline`
+  - `dispatchWorkgroups`
+  - `end`
+  - `finish`
+  - `queue.submit`
+- `autoRender: true` 时 provider 会执行：
+  - `createCommandEncoder`
+  - `beginRenderPass`
+  - `setPipeline`
+  - `draw`
+  - `end`
+  - `finish`
+  - `queue.submit`
+- 当前边界：
+  - render pass attachment 由 provider options 的 `renderPassDescriptor()` 提供，仍不进入业务 facade；
+  - command handles 只在 provider runtime/hook 中可观察；
+  - 还未封装多 render pass、render graph node reuse、GPU error scope。
+
+## 45. 2026-05-14 WebGPU PostFX GPU Error Scope Update
+
+- `createWebGPUPostFXProvider()` 新增可选 GPU error scope：
+  - `errorScope`
+  - `awaitErrorScope`
+- provider device contract 新增：
+  - `pushErrorScope(filter)`
+  - `popErrorScope()`
+- provider pipeline runtime 新增：
+  - `gpuErrorScope`
+  - `gpuError`
+- 默认不启用 error scope，保持旧 command submission 行为。
+- 当 `errorScope` 开启且 `awaitErrorScope` 未开启时：
+  - provider 会 push/pop GPU error scope；
+  - error scope promise 会保存在 runtime 中，供 hook 或 adapter 观察；
+  - 不阻断当前 effect enable。
+- 当 `awaitErrorScope: true` 时：
+  - provider 会等待 `popErrorScope()`；
+  - 如果返回 GPU error，会抛出 provider error；
+  - `WebGPUPostFXManager.enableEffect()` 会沿既有 `EFFECT_ENABLE_FAILED` 路径执行 rollback 与 diagnostics。
+- 当前边界：
+  - error scope 仍是 provider 内部能力，不进入业务 facade；
+  - 还未做多 scope stacking 或按 pipeline stage 自动分类 error scope。
+
+## 46. 2026-05-14 XR Runtime Provider Contract Scaffold Update
+
+- `XRSessionDefinition` 新增可选 `provider`。
+- `XRSessionSnapshot` 新增 `providerAttached`。
+- 新增 `XRRuntimeProvider` contract：
+  - `requestSession(context)`
+  - `resolveReferenceSpace(context)`
+  - `resolveInputSource(context)`
+  - `createHitTestSource(context)`
+  - `disposeRuntimeBinding(context)`
+  - `endSession(context)`
+- 新增 provider context 类型：
+  - `XRProviderSessionContext`
+  - `XRProviderRuntimeBindingContext`
+- `XRManager.startSession()` 首轮 provider lifecycle：
+  1. resolve capability / runtime bindings
+  2. acquire capabilities
+  3. coordinate runtime bindings
+  4. provider `requestSession`
+  5. provider resolve runtime bindings by kind
+  6. session `start`
+- `stopSession()` / active `dispose()` 会通过 cleanup fallback 调用 provider `disposeRuntimeBinding / endSession`，再执行既有 runtime decoordinate 与 capability release。
+- start 失败时会回滚 provider runtime、runtime coordination 与 capability claims。
+- `XR_ERROR_CODES` 新增 `PROVIDER_CLEANUP_FAILED / C3D-XR-011`，provider cleanup failure 会记录 diagnostics，但不覆盖原始 start error。
+- 当前边界：
+  - 还未接真实浏览器 `navigator.xr.requestSession`
+  - provider context 仍只暴露稳定 session/capability/runtime binding snapshot
+  - 不向业务 facade 暴露 `XRSession / XRReferenceSpace / XRHitTestSource`
+
+## 47. 2026-05-14 Basic XR Runtime Provider Dogfood Update
+
+- 新增 `createBasicXRRuntimeProvider()`。
+- 新增公开类型：
+  - `BasicXRRuntimeProvider`
+  - `BasicXRRuntimeProviderOptions`
+  - `BasicXRRuntimeProviderSnapshot`
+  - `BasicXRRuntimeProviderSessionSnapshot`
+- Basic provider 会保存 active session runtime snapshot：
+  - `sessionId / sessionLabel / mode / startCount`
+  - cloned capability bindings
+  - cloned runtime bindings
+  - resolved runtime binding ids
+  - ended flag
+- Basic provider 支持透传 hooks：
+  - `requestSession`
+  - `resolveReferenceSpace`
+  - `resolveInputSource`
+  - `createHitTestSource`
+  - `disposeRuntimeBinding`
+  - `endSession`
+- playground dogfood XR session 已挂载 Basic XR runtime provider。
+- `formatPhaseEDogfoodXRLabel()` 已增加 `provider:adapter / provider:none` 摘要。
+- 当前意义是：
+  - F5 不只完成 manager contract scaffold，也开始被 playground dogfood 消费；
+  - Basic provider 只作为 snapshot-aware adapter，不代表真实 WebXR browser runtime 已完成。
+
+## 48. 2026-05-14 WebXR Runtime Provider Prototype Update
+
+- 新增 `createWebXRRuntimeProvider()`，作为 F5 首个真实浏览器 runtime adapter prototype。
+- provider 通过 options 注入 `xr` runtime，不从业务 facade 暴露原生 WebXR 对象。
+- 新增公开类型：
+  - `WebXRRuntime`
+  - `WebXRRuntimeSession`
+  - `WebXRRuntimeSessionInit`
+  - `WebXRRuntimeReferenceSpace`
+  - `WebXRRuntimeInputSource`
+  - `WebXRRuntimeHitTestSource`
+  - `WebXRRuntimeProviderOptions`
+  - `WebXRRuntimeProviderSessionRuntime`
+- 当前 prototype 支持：
+  - `xr.requestSession(mode, sessionInit)`
+  - `session.requestReferenceSpace(type)`
+  - 从 `session.inputSources` 按 handedness / targetRayMode / profile 匹配 input source
+  - 基于已解析 reference space 创建 `session.requestHitTestSource({ space, entityTypes })`
+  - stop / rollback 时取消 hit-test source、释放 runtime binding、结束 WebXR session
+- 新增测试覆盖：
+  - WebXR prototype request session / reference space / input source / hit-test / cleanup 成功链路
+  - hit-test 缺少 resolved reference space 时的 provider rollback
+- 当前边界：
+  - 真实设备权限、浏览器 secure context、session rendering loop 尚未纳入自动化 smoke；
+  - 原生 `XRSession / XRReferenceSpace / XRHitTestSource` 只在 provider runtime 与 hooks 中可见，不进入 manager state 或业务 facade；
+  - F5 已达到 alpha 级 provider path，下一步建议补 example / smoke 文档与真实浏览器验证入口。

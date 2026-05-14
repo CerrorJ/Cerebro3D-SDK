@@ -1,6 +1,6 @@
 # Codex 下次续接记录
 
-更新时间：2026-04-28
+更新时间：2026-05-14
 
 ## 1. 当前阶段总览
 
@@ -840,6 +840,212 @@
   - `pnpm --filter @cerebro3d/core exec vitest run tests/tsl-manager.test.ts`
   - `pnpm --filter @cerebro3d/core run typecheck`
 
+## 50. 2026-05-14 WebGPU PostFX Provider Scaffold Follow-up
+
+- 本轮已完成：
+  - `WebGPUPostFXEffectDefinition` 新增可选 `provider`
+  - `WebGPUPostFXEffectSnapshot` 新增 `providerAttached`
+  - 新增 `WebGPUPostFXProvider` contract：`createPipeline / acquirePipeline / applyEffect / releasePipeline / disposePipeline`
+  - 新增 `WebGPUPostFXProviderPipelineContext / WebGPUPostFXProviderEffectContext`
+  - `WebGPUPostFXManager.enableEffect()` 接入 provider pipeline create/acquire、effect apply 与失败回滚
+  - `disableEffect()` / active `dispose()` 接入 provider release/dispose cleanup fallback
+  - `WEBGPU_POSTFX_ERROR_CODES.PROVIDER_CLEANUP_FAILED / C3D-WGPU-PFX-010` 用于记录 provider cleanup failure
+  - 新增 `createBasicWebGPUPostFXProvider()` dogfood adapter 与 snapshot 观察面
+  - 新增测试覆盖 provider lifecycle success、provider apply failure rollback、provider cleanup failure 不覆盖原始 enable error
+- 当前推荐口径：
+  - F4 已完成首轮 provider 插槽、manager lifecycle 桥接与 Basic provider dogfood adapter
+  - 真实 WebGPU render graph / pass / renderer adapter 还未开始
+  - provider context 继续保持 snapshot-only，不暴露 command encoder、pass instance 或 renderer internals
+- 当前下一次开始节点建议：
+  - 开始设计真实 WebGPU PostFX provider 的 pipeline/pass descriptor
+  - 或先把 BasicWebGPUPostFXProvider 接入 playground dogfood provider mode 展示
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 51. 2026-05-14 WebGPU PostFX Provider Dogfood Follow-up
+
+- 本轮已完成：
+  - playground Phase E/F WebGPU PostFX sample effect 挂载 `createBasicWebGPUPostFXProvider()`
+  - `formatPhaseEDogfoodPostFXLabel()` 增加 `provider:adapter / provider:none`
+  - dogfood report 可通过 WebGPU PostFX runtime label 消费 provider mode
+- 当前推荐口径：
+  - F4 已从 core scaffold 推进到 playground dogfood 消费层
+  - Basic provider 仍是 snapshot-aware adapter，不代表真实 WebGPU render graph/pass 已完成
+- 当前下一次开始节点建议：
+  - 设计 `WebGPUPostFXPipelineDefinition` 的真实 provider-side descriptor metadata
+  - 或进入 F5 XR Runtime Provider scaffold
+- 本轮建议验证：
+  - `pnpm --filter playground run build`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+
+## 52. 2026-05-14 WebGPU PostFX Provider Descriptor Follow-up
+
+- 本轮已完成：
+  - `WebGPUPostFXPipelineDefinition.providerDescriptor`
+  - `WebGPUPostFXPipelineProviderDescriptorDefinition`
+  - `WebGPUPostFXPipelineProviderDescriptorSnapshot`
+  - `WebGPUPostFXPipelineBlendMode`
+  - pipeline state snapshot 与 effect pipeline binding snapshot 暴露 normalized descriptor
+  - provider pipeline context 可消费 `pipeline.providerDescriptor`
+  - Basic provider clone descriptor，避免共享 `workgroups` 数组引用
+  - playground PostFX dogfood pipeline 声明最小 render pass descriptor
+- 当前推荐口径：
+  - F4 已从 provider lifecycle scaffold 继续推进到 provider-side pipeline/pass descriptor contract
+  - 真实 WebGPU pass/render graph adapter 仍未开始
+- 当前下一次开始节点建议：
+  - 继续补 provider descriptor validation / failure diagnostics
+  - 或设计真实 WebGPU render pass adapter prototype
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 53. 2026-05-14 WebGPU PostFX Descriptor Validation Follow-up
+
+- 本轮已完成：
+  - `WEBGPU_POSTFX_ERROR_CODES.PIPELINE_DESCRIPTOR_FAILED / C3D-WGPU-PFX-011`
+  - `WebGPUPostFXManager.enableEffect()` 在 pipeline acquire 前校验 provider descriptor
+  - 校验 invalid `blendMode`
+  - 校验 `workgroups` 为三元正整数
+  - 阻止 render pipeline 声明 compute `workgroups`
+  - 阻止 `entryPoint` 在缺少 `shaderCode` 时单独声明
+  - compute pipeline 声明 `shaderCode` 时要求 `entryPoint / workgroups`
+  - 新增测试覆盖 descriptor validation failure 不触发 pipeline acquire
+- 当前推荐口径：
+  - F4 provider descriptor 已从 snapshot metadata 进入 manager-level validation
+  - 真实 WebGPU pass/render graph adapter 仍未开始
+- 当前下一次开始节点建议：
+  - 开始实现最小 `createWebGPUPostFXProvider()` prototype
+  - 或切到 F5 XR Runtime Provider scaffold
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 54. 2026-05-14 WebGPU PostFX Provider Prototype Follow-up
+
+- 本轮已完成：
+  - 新增 `createWebGPUPostFXProvider()`
+  - 新增 WebGPU PostFX provider device / descriptor / runtime handle 类型
+  - provider 通过 options 注入 device，不从业务 facade 暴露原生 WebGPU 对象
+  - shader-backed descriptor 支持 `createShaderModule`
+  - compute pipeline descriptor 支持 `createComputePipeline`
+  - render pipeline descriptor 支持 `createRenderPipeline`
+  - render color target format、blend mode、depth format 已映射到 provider descriptor
+  - provider lifecycle hooks 可以观察 pipeline runtime
+  - 新增测试覆盖 render pipeline runtime 与 compute pipeline runtime
+- 当前推荐口径：
+  - F4 已从 Basic provider / descriptor contract 推进到 WebGPU provider prototype
+  - 还未自动创建 render pass、command encoder 或 render graph node
+- 当前下一次开始节点建议：
+  - 继续补 render pass / command encoder adapter
+  - 或切到 F5 XR Runtime Provider scaffold
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 55. 2026-05-14 WebGPU PostFX Command Path Follow-up
+
+- 本轮已完成：
+  - `createWebGPUPostFXProvider()` 新增 `autoDispatch / autoRender`
+  - 新增 `awaitSubmittedWorkDone`
+  - 新增 `renderPassDescriptor(context, runtime)`
+  - 新增 `renderVertexCount / renderInstanceCount`
+  - provider device contract 新增 `createCommandEncoder / queue.submit / queue.onSubmittedWorkDone`
+  - compute pipeline 可自动执行 command encoder + compute pass + dispatchWorkgroups + submit
+  - render pipeline 可自动执行 command encoder + render pass + draw + submit
+  - provider runtime 新增 command encoder / pass / command buffer / queue completion handles
+  - 新增测试覆盖 auto compute dispatch 与 auto render pass command path
+- 当前推荐口径：
+  - F4 WebGPU PostFX provider prototype 已覆盖 shader module、pipeline creation 与 opt-in command submission
+  - render pass attachment 仍由 provider options 注入，不进入业务 facade
+  - 还未实现 render graph node reuse、multi-pass 编排或 WebGPU error scope
+- 当前下一次开始节点建议：
+  - 若继续 F4：补 queue completion/error scope diagnostics 或 multi-pass descriptor
+  - 或切到 F5 XR Runtime Provider scaffold
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 56. 2026-05-14 WebGPU PostFX GPU Error Scope Follow-up
+
+- 本轮已完成：
+  - `createWebGPUPostFXProvider()` 新增 `errorScope / awaitErrorScope`
+  - provider device contract 新增 `pushErrorScope / popErrorScope`
+  - provider runtime 新增 `gpuErrorScope / gpuError`
+  - command submission 可选 push/pop GPU error scope
+  - 非阻塞 error scope promise 可由 provider hook 观察
+  - `awaitErrorScope: true` 时 GPU error 会触发 provider failure，并通过 `WebGPUPostFXManager` 既有 `EFFECT_ENABLE_FAILED` rollback
+  - 新增测试覆盖非阻塞 error scope observation 与 awaited error rollback
+- 当前推荐口径：
+  - F4 WebGPU PostFX provider prototype 已覆盖 pipeline creation、command submission、queue completion 与 GPU error scope
+  - 还未实现 render graph node reuse / multi-pass 编排
+- 当前下一次开始节点建议：
+  - F4 可视为 alpha 级 provider path，下一步可以提交一版
+  - 或开始 F5 XR Runtime Provider scaffold
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 57. 2026-05-14 XR Runtime Provider Scaffold Follow-up
+
+- 本轮已完成：
+  - `XRSessionDefinition.provider`
+  - `XRSessionSnapshot.providerAttached`
+  - `XRRuntimeProvider` contract：`requestSession / resolveReferenceSpace / resolveInputSource / createHitTestSource / disposeRuntimeBinding / endSession`
+  - `XRProviderSessionContext / XRProviderRuntimeBindingContext`
+  - `XRManager.startSession()` 接入 provider request/resolve lifecycle
+  - `stopSession()` 与 active `dispose()` 接入 provider cleanup fallback
+  - start 失败时回滚 provider runtime、runtime coordination 与 capability claim
+  - `XR_ERROR_CODES.PROVIDER_CLEANUP_FAILED / C3D-XR-011`
+  - 新增测试覆盖 provider lifecycle success 与 provider runtime resolution failure rollback
+- 当前推荐口径：
+  - F5 已完成首轮 provider scaffold
+  - 真实浏览器 WebXR adapter 尚未开始
+  - provider context 仍保持 snapshot-only，不暴露 `XRSession / XRReferenceSpace / XRHitTestSource`
+- 当前下一次开始节点建议：
+  - 新增 BasicXRRuntimeProvider dogfood adapter
+  - 或开始真实 WebXR provider prototype
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/xr-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
+## 58. 2026-05-14 Basic XR Runtime Provider Dogfood Follow-up
+
+- 本轮已完成：
+  - 新增 `createBasicXRRuntimeProvider()`
+  - 新增 Basic XR provider snapshot / options 类型
+  - Basic provider 保存 active session runtime snapshot
+  - 支持 request/resolve/create/dispose/end hooks
+  - playground XR dogfood session 挂载 Basic XR runtime provider
+  - `formatPhaseEDogfoodXRLabel()` 增加 `provider:adapter / provider:none`
+  - 新增测试覆盖 Basic provider snapshot lifecycle
+- 当前推荐口径：
+  - F5 已从 manager scaffold 推进到 playground dogfood 消费层
+  - 真实浏览器 WebXR adapter 仍未开始
+- 当前下一次开始节点建议：
+  - 开始真实 WebXR provider prototype
+  - 或提交一版 F4/F5 provider scaffold 代码
+- 本轮建议验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/xr-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+
 ## 31. 2026-05-13 Phase E Metadata Contract Closure Follow-up
 
 - 本轮已完成：
@@ -942,3 +1148,29 @@
 - 本轮建议验证：
   - `pnpm --filter @cerebro3d/core exec vitest run tests/tsl-manager.test.ts`
   - `pnpm --filter @cerebro3d/core run typecheck`
+
+## 59. 2026-05-14 WebXR Runtime Provider Prototype Follow-up
+
+- 本轮已完成：
+  - 新增 `createWebXRRuntimeProvider()`
+  - 新增 WebXR runtime / session / reference space / input source / hit-test source adapter 类型
+  - provider 通过 options 注入 `xr` runtime，不从业务 facade 暴露原生 WebXR 对象
+  - `sessionInit` 会在 request session 前 clone required / optional features
+  - reference-space runtime binding 映射到 `session.requestReferenceSpace()`
+  - input-source runtime binding 按 handedness / targetRayMode / profile 从 `session.inputSources` 中匹配
+  - hit-test runtime binding 基于已解析 reference space 创建 `session.requestHitTestSource()`
+  - stop / failure rollback 会取消 hit-test source、清理 runtime binding，并调用 `session.end()`
+  - `createWebXRRuntimeProvider()` 与相关类型已从 core index 公开导出
+  - 新增 `tests/xr-manager.test.ts` 覆盖 WebXR prototype 成功链路与 hit-test setup failure rollback
+- 当前推荐口径：
+  - F5 已从 Basic dogfood adapter 推进到 WebXR runtime provider prototype
+  - `XRManager` state/facade 仍保持 snapshot-only，不暴露 `XRSession / XRReferenceSpace / XRHitTestSource`
+  - F5 当前可视为 alpha 级 provider path
+- 当前下一次开始节点建议：
+  - 补 F5 example / browser smoke 文档，说明 secure context、权限与真实设备验证边界
+  - 或进入 F6 Examples / Automation，把 F1-F5 provider alpha path 汇总成可复跑 smoke workflows
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/xr-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`

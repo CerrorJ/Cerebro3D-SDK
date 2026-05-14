@@ -58,9 +58,72 @@ export {
 export {
   createWebGPUComputeProvider,
 } from './compute/WebGPUComputeProvider'
+export {
+  createBasicWebGPUPostFXProvider,
+} from './postfx/BasicWebGPUPostFXProvider'
+export {
+  createWebGPUPostFXProvider,
+} from './postfx/WebGPUPostFXProvider'
+export {
+  createBasicXRRuntimeProvider,
+} from './xr/BasicXRRuntimeProvider'
+export {
+  createWebXRRuntimeProvider,
+} from './xr/WebXRRuntimeProvider'
 export type {
   BasicComputeProviderOptions,
 } from './compute/BasicComputeProvider'
+export type {
+  BasicWebGPUPostFXProvider,
+  BasicWebGPUPostFXProviderEffectSnapshot,
+  BasicWebGPUPostFXProviderOptions,
+  BasicWebGPUPostFXProviderSnapshot,
+} from './postfx/BasicWebGPUPostFXProvider'
+export type {
+  BasicXRRuntimeProvider,
+  BasicXRRuntimeProviderOptions,
+  BasicXRRuntimeProviderSessionSnapshot,
+  BasicXRRuntimeProviderSnapshot,
+} from './xr/BasicXRRuntimeProvider'
+export type {
+  WebXRRuntime,
+  WebXRRuntimeHitTestSource,
+  WebXRRuntimeHitTestSourceOptions,
+  WebXRRuntimeInputSource,
+  WebXRRuntimeProviderOptions,
+  WebXRRuntimeProviderSessionRuntime,
+  WebXRRuntimeReferenceSpace,
+  WebXRRuntimeSession,
+  WebXRRuntimeSessionInit,
+} from './xr/WebXRRuntimeProvider'
+export type {
+  WebGPUPostFXBlendState,
+  WebGPUPostFXCommandBuffer,
+  WebGPUPostFXCommandEncoder,
+  WebGPUPostFXCommandEncoderDescriptor,
+  WebGPUPostFXColorTargetState,
+  WebGPUPostFXComputePassDescriptor,
+  WebGPUPostFXComputePassEncoder,
+  WebGPUPostFXComputePipeline,
+  WebGPUPostFXComputePipelineDescriptor,
+  WebGPUPostFXDepthStencilState,
+  WebGPUPostFXErrorScopeFilter,
+  WebGPUPostFXGPUError,
+  WebGPUPostFXProviderDevice,
+  WebGPUPostFXProviderEffectRuntime,
+  WebGPUPostFXProviderOptions,
+  WebGPUPostFXProviderPipelineRuntime,
+  WebGPUPostFXQueue,
+  WebGPUPostFXRenderPassColorAttachment,
+  WebGPUPostFXRenderPassDepthStencilAttachment,
+  WebGPUPostFXRenderPassDescriptor,
+  WebGPUPostFXRenderPassEncoder,
+  WebGPUPostFXRenderPipeline,
+  WebGPUPostFXRenderPipelineDescriptor,
+  WebGPUPostFXShaderModule,
+  WebGPUPostFXShaderModuleDescriptor,
+  WebGPUPostFXTextureView,
+} from './postfx/WebGPUPostFXProvider'
 export type {
   WebGPUComputeBuffer,
   WebGPUComputeBindGroup,
@@ -219,13 +282,19 @@ export type {
   WebGPUPostFXEffectPostProcessingBindingSnapshot,
   WebGPUPostFXEffectSnapshot,
   WebGPUPostFXEffectStatus,
+  WebGPUPostFXPipelineBlendMode,
   WebGPUPostFXPostProcessingBindingKind,
   WebGPUPostFXPostProcessingBindingValue,
   WebGPUPostFXPipelineDefinition,
   WebGPUPostFXPipelineKind,
   WebGPUPostFXPipelineLifecycleContext,
+  WebGPUPostFXPipelineProviderDescriptorDefinition,
+  WebGPUPostFXPipelineProviderDescriptorSnapshot,
   WebGPUPostFXPipelineSnapshot,
   WebGPUPostFXPipelineStage,
+  WebGPUPostFXProvider,
+  WebGPUPostFXProviderEffectContext,
+  WebGPUPostFXProviderPipelineContext,
   WebGPUPostFXState,
 } from './postfx/types'
 export type {
@@ -238,6 +307,9 @@ export type {
   XRInputSourceHandedness,
   XRInputSourceTargetRayMode,
   XRReferenceSpaceType,
+  XRRuntimeProvider,
+  XRProviderRuntimeBindingContext,
+  XRProviderSessionContext,
   XRSessionDefinition,
   XRSessionCapabilityBindingDefinition,
   XRSessionCapabilityBindingSnapshot,

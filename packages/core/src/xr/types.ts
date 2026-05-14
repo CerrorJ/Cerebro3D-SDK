@@ -114,6 +114,29 @@ export interface XRSessionRuntimeBindingSnapshot {
   referenceSpaceBindingId: string | null
 }
 
+export interface XRProviderSessionContext {
+  activeBackend: RenderBackendState
+  sessionId: string
+  sessionLabel: string | null
+  mode: XRSessionMode
+  startCount: number
+  capabilityBindings: XRSessionCapabilityBindingSnapshot[]
+  runtimeBindings: XRSessionRuntimeBindingSnapshot[]
+}
+
+export interface XRProviderRuntimeBindingContext extends XRProviderSessionContext {
+  runtimeBinding: XRSessionRuntimeBindingSnapshot
+}
+
+export interface XRRuntimeProvider {
+  requestSession?(context: XRProviderSessionContext): void | Promise<void>
+  resolveReferenceSpace?(context: XRProviderRuntimeBindingContext): void | Promise<void>
+  resolveInputSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>
+  createHitTestSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>
+  disposeRuntimeBinding?(context: XRProviderRuntimeBindingContext): void | Promise<void>
+  endSession?(context: XRProviderSessionContext): void | Promise<void>
+}
+
 export interface XRCapabilitySnapshot {
   id: string
   label: string | null
@@ -147,6 +170,7 @@ export interface XRSessionDefinition {
   mode: XRSessionMode
   capabilityBindings?: XRSessionCapabilityBindingDefinition[]
   runtimeBindings?: XRSessionRuntimeBindingDefinition[]
+  provider?: XRRuntimeProvider | null
   start(context: XRSessionStartContext): void | Promise<void>
   stop?(context: XRSessionStopContext): void | Promise<void>
 }
@@ -161,6 +185,7 @@ export interface XRSessionSnapshot {
   lastStoppedAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  providerAttached: boolean
   boundCapabilityCount: number
   boundCapabilities: XRSessionCapabilityBindingSnapshot[]
   boundRuntimeBindingCount: number
