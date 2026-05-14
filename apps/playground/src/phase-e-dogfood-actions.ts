@@ -4,6 +4,8 @@ import type { PhaseEScenarioId } from './phase-e-scenarios'
 export type PhaseEDogfoodActionId =
   | 'run-suite-copy-markdown'
   | 'run-suite-download-markdown'
+  | 'run-provider-smoke-copy-markdown'
+  | 'run-provider-smoke-download-json'
   | 'copy-report-json'
   | 'copy-report-text'
   | 'copy-report-markdown'
@@ -39,6 +41,16 @@ const PHASE_E_DOGFOOD_ACTION_PLANS: Record<
     operation: 'download-report',
     format: 'markdown',
     runScenarioId: 'phase-e-suite',
+  },
+  'run-provider-smoke-copy-markdown': {
+    operation: 'copy-report',
+    format: 'markdown',
+    runScenarioId: 'provider-smoke-suite',
+  },
+  'run-provider-smoke-download-json': {
+    operation: 'download-report',
+    format: 'json',
+    runScenarioId: 'provider-smoke-suite',
   },
   'copy-report-json': {
     operation: 'copy-report',
@@ -85,6 +97,23 @@ export const PHASE_E_DOGFOOD_ACTION_DEFINITIONS: PhaseEDogfoodActionDefinition[]
         'Run the recommended suite first, then download the latest dogfood report markdown in one step.',
       tone: 'secondary',
       recommended: true,
+    },
+    {
+      id: 'run-provider-smoke-copy-markdown',
+      title: 'Provider Smoke + Copy',
+      buttonLabel: 'Run Provider Smoke + Copy',
+      description:
+        'Run the Phase F provider smoke path, then copy the resulting markdown report for examples or handoff.',
+      tone: 'primary',
+      recommended: true,
+    },
+    {
+      id: 'run-provider-smoke-download-json',
+      title: 'Provider Smoke JSON',
+      buttonLabel: 'Run Provider Smoke + Download JSON',
+      description:
+        'Run the Phase F provider smoke path and download the structured report payload for automation.',
+      tone: 'secondary',
     },
     {
       id: 'copy-report-json',

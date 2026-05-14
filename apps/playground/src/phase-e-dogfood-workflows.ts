@@ -9,6 +9,7 @@ import type {
 
 export type PhaseEDogfoodWorkflowId =
   | 'recommended-regression'
+  | 'provider-alpha-smoke'
   | 'runtime-probe'
   | 'selection-lifecycle-validation'
   | 'repeatability-validation'
@@ -61,6 +62,34 @@ const PHASE_E_DOGFOOD_WORKFLOW_DEFINITIONS: PhaseEDogfoodWorkflowDefinition[] = 
         label: 'Carry Out Markdown Report',
         detail:
           'Use the exported markdown as the standard Phase E handoff, example, or issue note artifact.',
+      },
+    ],
+  },
+  {
+    id: 'provider-alpha-smoke',
+    title: 'Provider Alpha Smoke Flow',
+    badge: 'Phase F',
+    description:
+      'Run the provider-backed sample path across Compute, TSL, WebGPU PostFX, XR, and Physics, then export the result.',
+    expectation:
+      'Use this as the first Phase F examples/automation smoke path. Blocked is acceptable when selection, WebXR, or backend prerequisites are missing; failed indicates provider regression.',
+    recommended: true,
+    primaryActionId: 'run-provider-smoke-copy-markdown',
+    steps: [
+      {
+        label: 'Check Provider Attachment',
+        detail:
+          'Verifies the sample tasks, effects, sessions, and backends expose providerAttached before driving runtime lifecycle.',
+      },
+      {
+        label: 'Run Provider Lifecycle',
+        detail:
+          'Exercises dispatch, activate, enable, start, step, stop, and cleanup paths where current runtime preconditions allow.',
+      },
+      {
+        label: 'Export Provider Report',
+        detail:
+          'Carries out a report with provider mode and scenario outcome details for examples, handoff, or automation.',
       },
     ],
   },

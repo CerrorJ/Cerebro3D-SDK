@@ -1,0 +1,28 @@
+{
+  "scenarioReport": {
+    "currentScenario": {
+      "scenarioId": "provider-smoke-suite",
+      "counts": {
+        "passed": 0,
+        "blocked": 0,
+        "failed": 1,
+        "total": 1
+      },
+      "steps": [
+        {
+          "label": "Compute provider attachment",
+          "outcome": "failed"
+        }
+      ]
+    }
+  },
+  "runtimeContext": {
+    "providers": {
+      "tsl": "none",
+      "compute": "adapter",
+      "webgpuPostfx": "adapter",
+      "xr": "adapter",
+      "physics": "adapter"
+    }
+  }
+}

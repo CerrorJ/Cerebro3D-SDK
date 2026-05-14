@@ -9,6 +9,8 @@ import type {
 
 export type PhaseEDogfoodArtifactId =
   | 'recommended-handoff-markdown'
+  | 'provider-alpha-smoke-markdown'
+  | 'provider-alpha-smoke-json'
   | 'recommended-archive-markdown'
   | 'automation-json-snapshot'
   | 'quick-status-summary'
@@ -47,6 +49,42 @@ const PHASE_E_DOGFOOD_ARTIFACT_DEFINITIONS: PhaseEDogfoodArtifactDefinition[] = 
       'runtime context summary',
       'recent diagnostics summary',
       'scenario history snapshot',
+    ],
+    recommended: true,
+  },
+  {
+    id: 'provider-alpha-smoke-markdown',
+    title: 'Provider Alpha Smoke Markdown',
+    audience: 'Examples',
+    description:
+      'Run the Phase F provider smoke path and copy a markdown report that records provider mode and lifecycle outcomes.',
+    whenToUse:
+      'Use this as the default example or handoff artifact for F1-F5 provider alpha validation.',
+    workflowId: 'provider-alpha-smoke',
+    actionId: 'run-provider-smoke-copy-markdown',
+    contents: [
+      'provider attachment signals',
+      'provider lifecycle outcomes',
+      'runtime context summary',
+      'recent diagnostics summary',
+    ],
+    recommended: true,
+  },
+  {
+    id: 'provider-alpha-smoke-json',
+    title: 'Provider Alpha Smoke JSON',
+    audience: 'Automation',
+    description:
+      'Run the Phase F provider smoke path and download a structured JSON payload for scripted checks or CI-adjacent inspection.',
+    whenToUse:
+      'Use this when an automation needs provider mode, scenario counts, and diagnostics in a machine-readable shape.',
+    workflowId: 'provider-alpha-smoke',
+    actionId: 'run-provider-smoke-download-json',
+    contents: [
+      'provider mode fields',
+      'provider smoke scenario steps',
+      'scenario outcome counts',
+      'diagnostics counts',
     ],
     recommended: true,
   },

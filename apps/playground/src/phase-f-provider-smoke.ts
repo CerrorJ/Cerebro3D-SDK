@@ -1,0 +1,183 @@
+import type { PhaseEDogfoodReportSnapshot } from './phase-e-report'
+import type { PhaseEScenarioStepResult } from './phase-e-scenarios'
+
+export const PHASE_F_PROVIDER_SMOKE_SCENARIO_ID = 'provider-smoke-suite'
+
+export const PHASE_F_PROVIDER_SMOKE_WORKFLOW_ID = 'provider-alpha-smoke'
+
+export const PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS = [
+  'Compute provider dispatch',
+  'TSL provider selection precondition',
+  'TSL provider activation',
+  'WebGPU PostFX provider enable',
+  'XR provider start',
+  'Physics provider body preparation',
+  'Physics provider lifecycle',
+] as const
+
+export const PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS = [
+  'tsl',
+  'compute',
+  'webgpuPostfx',
+  'xr',
+  'physics',
+] as const
+
+export const PHASE_F_PROVIDER_SMOKE_ARTIFACT_IDS = [
+  'provider-alpha-smoke-markdown',
+  'provider-alpha-smoke-json',
+] as const
+
+export const PHASE_F_PROVIDER_SMOKE_MANIFEST = {
+  id: 'phase-f-provider-smoke',
+  version: 1,
+  scenarioId: PHASE_F_PROVIDER_SMOKE_SCENARIO_ID,
+  workflowId: PHASE_F_PROVIDER_SMOKE_WORKFLOW_ID,
+  artifactIds: PHASE_F_PROVIDER_SMOKE_ARTIFACT_IDS,
+  providerKeys: PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS,
+  allowedBlockedStepLabels: PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS,
+  exitCodes: {
+    automationReady: 0,
+    matchedButNotReady: 1,
+    notRunOrInvalid: 2,
+  },
+} as const
+
+export type PhaseFProviderSmokeProviderKey =
+  (typeof PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS)[number]
+
+export type PhaseFProviderSmokeStatus =
+  | 'not-run'
+  | 'passed'
+  | 'blocked'
+  | 'failed'
+
+export interface PhaseFProviderSmokeEvaluation {
+  scenarioMatched: boolean
+  manifest: {
+    id: string
+    version: number
+    scenarioId: string
+    workflowId: string
+    artifactIds: string[]
+  }
+  status: PhaseFProviderSmokeStatus
+  passed: number
+  blocked: number
+  failed: number
+  total: number
+  unexpectedFailedSteps: string[]
+  unexpectedBlockedSteps: string[]
+  missingProviderKeys: PhaseFProviderSmokeProviderKey[]
+  providerModes: Record<PhaseFProviderSmokeProviderKey, string>
+  automationReady: boolean
+  summary: string
+}
+
+const EMPTY_PROVIDER_MODES = {
+  tsl: '-',
+  compute: '-',
+  webgpuPostfx: '-',
+  xr: '-',
+  physics: '-',
+} satisfies Record<PhaseFProviderSmokeProviderKey, string>
+
+export function evaluatePhaseFProviderSmokeReport(
+  snapshot: PhaseEDogfoodReportSnapshot
+): PhaseFProviderSmokeEvaluation {
+  const currentScenario = snapshot.scenarioReport.currentScenario
+  const providerModes = {
+    ...EMPTY_PROVIDER_MODES,
+    ...snapshot.runtimeContext.providers,
+  }
+  const missingProviderKeys = PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.filter(
+    (key) => providerModes[key] === '-'
+  )
+
+  if (currentScenario?.scenarioId !== PHASE_F_PROVIDER_SMOKE_SCENARIO_ID) {
+    return {
+      scenarioMatched: false,
+      manifest: toPhaseFProviderSmokeEvaluationManifest(),
+      status: 'not-run',
+      passed: 0,
+      blocked: 0,
+      failed: 0,
+      total: 0,
+      unexpectedFailedSteps: [],
+      unexpectedBlockedSteps: [],
+      missingProviderKeys,
+      providerModes,
+      automationReady: false,
+      summary: 'Provider smoke has not been run in the current dogfood report.',
+    }
+  }
+
+  const unexpectedFailedSteps = currentScenario.steps
+    .filter((step) => step.outcome === 'failed')
+    .map((step) => step.label)
+  const unexpectedBlockedSteps = currentScenario.steps
+    .filter(
+      (step) =>
+        step.outcome === 'blocked' &&
+        !isAllowedPhaseFProviderSmokeBlockedStep(step)
+    )
+    .map((step) => step.label)
+  const automationReady =
+    unexpectedFailedSteps.length === 0 &&
+    unexpectedBlockedSteps.length === 0 &&
+    missingProviderKeys.length === 0
+  const status: PhaseFProviderSmokeStatus =
+    unexpectedFailedSteps.length > 0 || unexpectedBlockedSteps.length > 0
+      ? 'failed'
+      : currentScenario.counts.blocked > 0
+        ? 'blocked'
+        : 'passed'
+
+  return {
+    scenarioMatched: true,
+    manifest: toPhaseFProviderSmokeEvaluationManifest(),
+    status,
+    passed: currentScenario.counts.passed,
+    blocked: currentScenario.counts.blocked,
+    failed: currentScenario.counts.failed,
+    total: currentScenario.counts.total,
+    unexpectedFailedSteps,
+    unexpectedBlockedSteps,
+    missingProviderKeys,
+    providerModes,
+    automationReady,
+    summary: automationReady
+      ? `Provider smoke is automation-ready: ${currentScenario.counts.passed} passed / ${currentScenario.counts.blocked} blocked / ${currentScenario.counts.failed} failed.`
+      : [
+          unexpectedFailedSteps.length > 0
+            ? `unexpected failed: ${unexpectedFailedSteps.join(', ')}`
+            : null,
+          unexpectedBlockedSteps.length > 0
+            ? `unexpected blocked: ${unexpectedBlockedSteps.join(', ')}`
+            : null,
+          missingProviderKeys.length > 0
+            ? `missing provider keys: ${missingProviderKeys.join(', ')}`
+            : null,
+        ]
+          .filter((item): item is string => item !== null)
+          .join(' / '),
+  }
+}
+
+function toPhaseFProviderSmokeEvaluationManifest(): PhaseFProviderSmokeEvaluation['manifest'] {
+  return {
+    id: PHASE_F_PROVIDER_SMOKE_MANIFEST.id,
+    version: PHASE_F_PROVIDER_SMOKE_MANIFEST.version,
+    scenarioId: PHASE_F_PROVIDER_SMOKE_MANIFEST.scenarioId,
+    workflowId: PHASE_F_PROVIDER_SMOKE_MANIFEST.workflowId,
+    artifactIds: [...PHASE_F_PROVIDER_SMOKE_MANIFEST.artifactIds],
+  }
+}
+
+export function isAllowedPhaseFProviderSmokeBlockedStep(
+  step: Pick<PhaseEScenarioStepResult, 'label'>
+): boolean {
+  return PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS.includes(
+    step.label as (typeof PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS)[number]
+  )
+}

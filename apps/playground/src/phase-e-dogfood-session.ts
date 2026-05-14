@@ -30,6 +30,13 @@ export interface PhaseEDogfoodRuntimeContextSource {
     xr: string
     physics: string
   }
+  providers: {
+    tsl: string
+    compute: string
+    webgpuPostfx: string
+    xr: string
+    physics: string
+  }
   diagnostics: {
     recentIssueCount: number
     recentEventCount: number
@@ -74,6 +81,13 @@ export function createPhaseEDogfoodRuntimeContext(
       webgpuPostfx: source.runtimes.webgpuPostfx,
       xr: source.runtimes.xr,
       physics: source.runtimes.physics,
+    },
+    providers: {
+      tsl: source.providers.tsl,
+      compute: source.providers.compute,
+      webgpuPostfx: source.providers.webgpuPostfx,
+      xr: source.providers.xr,
+      physics: source.providers.physics,
     },
     diagnostics: {
       recentIssueCount: source.diagnostics.recentIssueCount,

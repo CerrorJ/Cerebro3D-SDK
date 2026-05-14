@@ -8,6 +8,7 @@
 - 承接阶段 B / C / D 的交互、材质、纹理、阴影、后处理、时间与动画能力演示。
 - 承接阶段 E 的消费层验证，直接通过 facade 驱动 `TSL`、`Compute`、`WebGPU PostFX`、`XR`、`Physics`。
 - 承接阶段 E 的预设验证流，快速复现“支持路径 / 退化路径 / 选中对象生命周期路径”。
+- 承接阶段 F 的 provider smoke，验证 provider alpha path 是否能形成可导出的自动化信号。
 
 ## 当前 Phase E Dogfood 范围
 
@@ -54,6 +55,34 @@ pnpm dev
 pnpm --filter playground run build
 ```
 
+## Phase F Provider Smoke
+
+playground 当前也提供阶段 F provider smoke 入口：
+
+- `Run Provider Smoke`
+- `Provider Alpha Smoke Markdown`
+- `Provider Alpha Smoke JSON`
+- `smoke/phase-f-provider-smoke.manifest.json`
+
+导出的 JSON 可以用 CLI 判定：
+
+```bash
+pnpm --filter playground run smoke:provider-report -- path/to/provider-smoke-report.json
+```
+
+也可以先跑内置 fixture 和 selftest：
+
+```bash
+pnpm --filter playground run smoke:provider-report:fixture
+pnpm --filter playground run smoke:provider-report:selftest
+```
+
+退出码约定：
+
+- `0`：provider smoke report 可作为自动化通过信号
+- `1`：provider smoke 已运行但存在 unexpected failed / blocked 或 provider key 缺失
+- `2`：provider smoke 未运行或输入无效
+
 ## 使用建议
 
 - 先加载模型，再点击对象，方便测试 `TSL` 与 `Physics` 的选中对象绑定语义。
@@ -64,9 +93,11 @@ pnpm --filter playground run build
 - 运行完 scenario 或 suite 后，可以直接复制或下载 `Dogfood Report`，把 runtime context、scenario history 与 diagnostics 摘要一起带出 playground。
 - report 区域当前也已经改成注册式 action 列表，后续如果继续补 example / demo 快捷流，优先在 action registry 上扩展，而不是继续往页面里硬编码按钮。
 - scenario 与 report action 之外，playground 当前也补了 `Workflow Manifest`，把推荐回归流、支持探测流、生命周期验证流与重入验证流沉淀成标准入口。
+- 如果要验证阶段 F provider alpha path，优先运行 `Run Provider Smoke`，再用 `Provider Alpha Smoke JSON` 交给 CLI evaluator。
 - 如果想确认 cleanup 后是否还能稳定重入同一条能力路径，再补跑一轮 `Run Repeatability Sweep`。
 - 如果后续继续推进阶段 E，优先在这个 playground 里先消费一轮，再决定是否继续深化 manager 侧 runtime semantics。
 
 ## 相关文档
 
 - `docs/zh/cerebro3d-phase-e-playground-dogfood-guide.md`
+- `docs/zh/cerebro3d-phase-f-provider-smoke-guide.md`

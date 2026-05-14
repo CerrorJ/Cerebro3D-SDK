@@ -14,6 +14,7 @@
 - [cerebro3d-task-plan.md](./cerebro3d-task-plan.md)
 - [cerebro3d-phase-d-checklist.md](./cerebro3d-phase-d-checklist.md)
 - [cerebro3d-phase-e-checklist.md](./cerebro3d-phase-e-checklist.md)
+- [cerebro3d-phase-f-provider-smoke-guide.md](./cerebro3d-phase-f-provider-smoke-guide.md)
 - [cerebro3d-architecture-v2.md](./cerebro3d-architecture-v2.md)
 - [standards/cerebro3d-sdk-development-guidelines.md](./standards/cerebro3d-sdk-development-guidelines.md)
 - [standards/cerebro3d-error-diagnostics-guidelines.md](./standards/cerebro3d-error-diagnostics-guidelines.md)
@@ -83,7 +84,7 @@
 | F3 TSL Provider | scaffold | 已接入首轮 provider lifecycle，可继续接真实 TSL / node material adapter |
 | F4 WebGPU PostFX Provider | alpha | 已接入 WebGPU provider prototype 与 command/error-scope path，继续补 render graph / multi-pass |
 | F5 XR Runtime Provider | alpha | 已接入 WebXR runtime provider prototype，继续补真实设备 smoke / examples |
-| F6 Examples / Automation | 未开始 | 应穿插推进，用于沉淀真实 provider dogfood |
+| F6 Examples / Automation | started | 已新增 provider alpha smoke workflow / artifact，继续补自动化与真实浏览器 smoke |
 
 ## 5. 推荐落地顺序
 
@@ -1067,3 +1068,123 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
   - 真实设备权限、浏览器 secure context、session rendering loop 尚未纳入自动化 smoke；
   - 原生 `XRSession / XRReferenceSpace / XRHitTestSource` 只在 provider runtime 与 hooks 中可见，不进入 manager state 或业务 facade；
   - F5 已达到 alpha 级 provider path，下一步建议补 example / smoke 文档与真实浏览器验证入口。
+
+## 49. 2026-05-14 F6 Provider Alpha Smoke Update
+
+- playground dogfood 已新增 Phase F provider smoke scenario：
+  - `provider-smoke-suite`
+  - 覆盖 Compute / TSL / WebGPU PostFX / XR / Physics provider attachment signal
+  - 在当前 runtime precondition 满足时驱动 provider lifecycle
+  - selection / backend / WebXR API 不满足时保留 blocked 语义
+- workflow manifest 新增：
+  - `provider-alpha-smoke`
+  - 主动作：`run-provider-smoke-copy-markdown`
+  - 用于一键执行 provider smoke 并导出 markdown handoff/example artifact
+- artifact catalog 新增：
+  - `provider-alpha-smoke-markdown`
+  - `provider-alpha-smoke-json`
+  - 分别面向 examples/handoff 与 automation 消费
+- dogfood report runtime context 新增 `providers` 字段：
+  - `tsl`
+  - `compute`
+  - `webgpuPostfx`
+  - `xr`
+  - `physics`
+- playground telemetry 新增 provider mode 行，便于手工 smoke 时直接观察 provider adapter / status。
+- TSL playground sample graph 已挂载 `createBasicTSLProvider()`，让 F6 smoke 能覆盖 TSL provider attachment。
+- 当前边界：
+  - provider smoke 仍是 playground 内手工/半自动入口，还不是独立 CI job；
+  - WebXR 真实设备权限、secure context、render loop 仍需后续单独 example 文档说明；
+  - F6 已启动，下一步建议把 provider smoke report 固化为 automation 入口或补浏览器 smoke guide。
+
+## 50. 2026-05-14 F6 Provider Smoke Guide Update
+
+- 新增 `docs/zh/cerebro3d-phase-f-provider-smoke-guide.md`。
+- guide 明确：
+  - 当前 provider smoke 的 scenario / workflow / action / artifact id
+  - Compute / TSL / WebGPU PostFX / XR / Physics 的覆盖范围
+  - `passed / blocked / failed` 判定语义
+  - report 中 `runtimeContext.providers` 的自动化读取方式
+  - 无 selection 与有 selection 两种推荐手工流程
+  - 后续 browser smoke / automation 的推进建议
+- 中文文档导航已加入 provider smoke guide。
+- 当前意义：
+  - F6 不再只有 playground UI 入口，也有可交接的 smoke 使用文档；
+  - provider alpha path 的 examples / handoff / automation 消费口径开始稳定。
+
+## 51. 2026-05-14 F6 Provider Smoke Evaluator Update
+
+- 新增 `apps/playground/src/phase-f-provider-smoke.ts`。
+- evaluator 当前导出：
+  - `PHASE_F_PROVIDER_SMOKE_SCENARIO_ID`
+  - `PHASE_F_PROVIDER_SMOKE_WORKFLOW_ID`
+  - `PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS`
+  - `PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS`
+  - `evaluatePhaseFProviderSmokeReport()`
+  - `isAllowedPhaseFProviderSmokeBlockedStep()`
+- `evaluatePhaseFProviderSmokeReport(report)` 会输出：
+  - 当前 report 是否匹配 provider smoke scenario
+  - `passed / blocked / failed / total`
+  - unexpected failed steps
+  - unexpected blocked steps
+  - missing provider keys
+  - provider modes
+  - `automationReady`
+- playground Dogfood Report 区域已新增 `Provider smoke automation signal`，直接展示 evaluator summary。
+- 当前意义：
+  - F6 provider smoke 不再只靠 UI 文案解释；
+  - 后续 browser smoke 或 CI-adjacent 脚本可以直接复用同一套判定逻辑。
+
+## 52. 2026-05-14 F6 Provider Smoke CLI Update
+
+- 新增 `apps/playground/scripts/evaluate-phase-f-provider-smoke.mjs`。
+- `apps/playground/package.json` 新增：
+  - `smoke:provider-report`
+- CLI 支持：
+  - 从文件路径读取 provider smoke report JSON
+  - 从 stdin 读取 provider smoke report JSON
+  - 输出结构化 evaluation JSON
+  - `automationReady=false` 时返回非 0 exit code
+- 退出码约定：
+  - `0`：provider smoke report 可作为自动化通过信号
+  - `1`：provider smoke 已运行但存在 unexpected failed / blocked 或 provider key 缺失
+  - `2`：provider smoke 未运行或输入无效
+- 已用内联 JSON 验证：
+  - `6 passed / 4 blocked / 0 failed` 的 provider smoke report 返回 `0`
+  - unexpected failed step 返回 `1`
+- 当前意义：
+  - F6 已从 playground UI / guide / evaluator 继续推进到可接脚本或 CI 的离线判定入口。
+
+## 53. 2026-05-14 F6 Provider Smoke Fixture Update
+
+- 新增 provider smoke fixture reports：
+  - `apps/playground/smoke/phase-f-provider-smoke-ready.report.json`
+  - `apps/playground/smoke/phase-f-provider-smoke-unexpected-failed.report.json`
+- 新增 `apps/playground/scripts/selftest-phase-f-provider-smoke.mjs`。
+- `apps/playground/package.json` 新增：
+  - `smoke:provider-report:fixture`
+  - `smoke:provider-report:selftest`
+- selftest 当前直接复用 CLI evaluator 逻辑：
+  - ready fixture 必须 `automationReady=true`
+  - unexpected failed fixture 必须 `status=failed`
+- `apps/playground/README.md` 已加入 Phase F provider smoke 与 CLI/selftest 命令说明。
+- 当前意义：
+  - F6 的自动化判定入口自身也有可复跑的 fixture 验证；
+  - playground README 已能作为开发者直接入口，不必只依赖阶段文档。
+
+## 54. 2026-05-14 F6 Provider Smoke Manifest Update
+
+- 新增 `apps/playground/smoke/phase-f-provider-smoke.manifest.json`。
+- manifest 当前提供机器可读 contract：
+  - `scenarioId`
+  - `workflowId`
+  - `artifactIds`
+  - `providerKeys`
+  - `allowedBlockedStepLabels`
+  - `exitCodes`
+- CLI evaluator 现在从 manifest 读取 scenario / provider / allowed blocked / exit code 约定。
+- CLI evaluation 输出新增 manifest 摘要，便于 automation 确认 contract id / version。
+- TS evaluator `phase-f-provider-smoke.ts` 同步导出 `PHASE_F_PROVIDER_SMOKE_MANIFEST`。
+- 当前意义：
+  - F6 provider smoke 的约定不再只散落在文档和脚本常量里；
+  - 后续 browser automation / CI-adjacent job 可以读取 manifest 作为 contract source。

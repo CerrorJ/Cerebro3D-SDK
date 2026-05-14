@@ -1,0 +1,238 @@
+# Cerebro3D Phase F Provider Smoke Guide
+
+本文档聚焦阶段 `F6 Examples / Automation` 的第一条 provider smoke 路径。
+
+阶段 F 已经让多条高级能力从 manager contract 推进到 provider adapter alpha path：
+
+- `PhysicsProvider`
+- `ComputeProvider`
+- `TSLProvider`
+- `WebGPUPostFXProvider`
+- `XRRuntimeProvider`
+
+F6 的目标不是把这些 provider 伪装成生产完整能力，而是把它们沉淀成可复跑、可解释、可导出的 smoke workflow。
+
+## 1. 当前入口
+
+当前 provider smoke 入口位于 `apps/playground` 的 Phase E/F dogfood 面板中。
+
+启动 playground：
+
+```bash
+pnpm --filter playground run dev
+```
+
+构建验证：
+
+```bash
+pnpm --filter playground run build
+```
+
+当前新增的入口包括：
+
+- Scenario：`provider-smoke-suite`
+- Workflow：`provider-alpha-smoke`
+- Actions：
+  - `run-provider-smoke-copy-markdown`
+  - `run-provider-smoke-download-json`
+- Artifacts：
+  - `provider-alpha-smoke-markdown`
+  - `provider-alpha-smoke-json`
+- Automation evaluator：`apps/playground/src/phase-f-provider-smoke.ts`
+- CLI evaluator：`apps/playground/scripts/evaluate-phase-f-provider-smoke.mjs`
+- Machine-readable manifest：`apps/playground/smoke/phase-f-provider-smoke.manifest.json`
+- Fixture reports：
+  - `apps/playground/smoke/phase-f-provider-smoke-ready.report.json`
+  - `apps/playground/smoke/phase-f-provider-smoke-unexpected-failed.report.json`
+- Selftest：`apps/playground/scripts/selftest-phase-f-provider-smoke.mjs`
+
+这些入口复用现有 dogfood registry，不在页面里新增独立的硬编码流程。
+
+## 2. Smoke 覆盖范围
+
+`provider-smoke-suite` 当前覆盖以下信号：
+
+| 能力线 | Provider 信号 | Lifecycle 信号 |
+| --- | --- | --- |
+| Compute | task `providerAttached` | provider dispatch |
+| TSL | graph `providerAttached` | provider activation / cleanup |
+| WebGPU PostFX | effect `providerAttached` | provider enable / cleanup |
+| XR | session `providerAttached` | provider start / cleanup |
+| Physics | backend `providerAttached` | provider world start / step / cleanup |
+
+其中 TSL 和 Physics 依赖当前 selection。
+
+如果没有 selection，相关步骤应为 `blocked`，不是失败。
+
+## 3. 结果语义
+
+### passed
+
+`passed` 表示当前 runtime 满足该 provider smoke 步骤的前提，并且 lifecycle 完成。
+
+典型例子：
+
+- sample task/effect/session/backend 暴露 `providerAttached=true`
+- XR inline session 可以通过 Basic runtime provider start/stop
+- Physics 在 selection 存在时可以 start/step/stop
+
+### blocked
+
+`blocked` 表示当前环境不满足 precondition，但退出路径符合设计。
+
+典型原因：
+
+- 当前 backend 是 `webgl`，Compute / WebGPU PostFX 需要 `webgpu`
+- 没有 selection，TSL / Physics 无法绑定对象
+- 浏览器没有 WebXR API、权限、secure context 或真实设备支持
+
+这类结果可以进入 report，作为当前 runtime 限制的可解释记录。
+
+### failed
+
+`failed` 表示偏离 provider smoke contract。
+
+需要关注：
+
+- provider attachment 缺失
+- cleanup 抛出未分类异常
+- 本应 blocked 的 precondition 变成未包装错误
+- manager state 或 diagnostics 没有留下可解释信号
+
+## 4. Report 字段
+
+dogfood report 的 `runtimeContext` 现在包含两组 provider 相关信息：
+
+```json
+{
+  "runtimes": {
+    "compute": "unsupported:webgl / ... / provider:adapter / ...",
+    "xr": "native / ... / provider:adapter / ..."
+  },
+  "providers": {
+    "tsl": "none",
+    "compute": "adapter / idle",
+    "webgpuPostfx": "adapter / idle",
+    "xr": "adapter / idle",
+    "physics": "adapter / idle"
+  }
+}
+```
+
+建议 automation 优先读取：
+
+- `scenarioReport.currentScenario.scenarioId`
+- `scenarioReport.currentScenario.counts`
+- `scenarioReport.currentScenario.steps[].outcome`
+- `runtimeContext.providers`
+- `runtimeContext.diagnostics.recentIssueCount`
+
+playground 也提供纯函数判定入口：
+
+```ts
+import { evaluatePhaseFProviderSmokeReport } from './phase-f-provider-smoke'
+
+const evaluation = evaluatePhaseFProviderSmokeReport(report)
+```
+
+`evaluation.automationReady` 为 `true` 时，表示：
+
+- 当前 report 的 scenario 是 `provider-smoke-suite`
+- 没有 unexpected failed step
+- blocked step 都属于当前允许的 runtime / selection precondition block
+- `runtimeContext.providers` 包含 TSL / Compute / WebGPU PostFX / XR / Physics 五个 provider key
+
+机器可读 manifest 当前包含：
+
+- `scenarioId`
+- `workflowId`
+- `artifactIds`
+- `providerKeys`
+- `allowedBlockedStepLabels`
+- `exitCodes`
+
+CLI 输出的 evaluation 也会带上 manifest 摘要，方便脚本侧确认 report contract 版本。
+
+离线脚本入口：
+
+```bash
+pnpm --filter playground run smoke:provider-report -- path/to/provider-smoke-report.json
+```
+
+也可以从 stdin 读取 report JSON：
+
+```bash
+cat path/to/provider-smoke-report.json | pnpm --filter playground run smoke:provider-report
+```
+
+内置 fixture / selftest：
+
+```bash
+pnpm --filter playground run smoke:provider-report:fixture
+pnpm --filter playground run smoke:provider-report:selftest
+```
+
+退出码约定：
+
+- `0`：report 匹配 provider smoke，且 `automationReady=true`
+- `1`：report 匹配 provider smoke，但存在 unexpected failed / blocked 或 provider key 缺失
+- `2`：report 未运行 provider smoke，或输入 JSON 无法解析
+
+## 5. 推荐手工流程
+
+无模型 / 无 selection 时：
+
+1. 打开 playground。
+2. 运行 `Run Provider Smoke`。
+3. 确认结果可以是 `passed + blocked`，但不应有 `failed`。
+4. 导出 `Provider Alpha Smoke JSON`，保存当前 runtime 限制。
+
+有模型 / 有 selection 时：
+
+1. 加载模型。
+2. 选择一个 scene object。
+3. 运行 `Run Provider Smoke`。
+4. 重点观察 TSL provider activation 与 Physics provider start/step/cleanup 是否从 `blocked` 变为 `passed`。
+5. 导出 `Provider Alpha Smoke Markdown` 作为 handoff/example artifact。
+
+## 6. 自动化建议
+
+当前 F6 第一笔仍是 playground 内 workflow，不是独立 CI job。
+
+后续自动化可以按以下顺序推进：
+
+1. 保持 `provider-smoke-suite` 作为 canonical scenario id。
+2. 在 browser smoke 中启动 playground。
+3. 点击 `Run Provider Smoke`。
+4. 读取 dogfood report JSON。
+5. 调用 `evaluatePhaseFProviderSmokeReport(report)`。
+6. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
+7. 允许 known blocked：
+   - `Compute provider dispatch` on WebGL
+   - `WebGPU PostFX provider enable` on WebGL
+   - `TSL provider selection precondition` without selection
+   - `Physics provider body preparation` without selection
+8. 对所有 unexpected `failed` 直接标记回归。
+
+## 7. 当前边界
+
+当前 provider smoke 不覆盖：
+
+- WebXR 真实设备权限弹窗流程
+- WebXR session render loop
+- WebGPU PostFX render graph node reuse
+- Compute 多 pass / command reuse
+- TSL 真实 Three.js node material graph
+
+这些能力仍属于后续真实 provider 深挖，不应阻塞当前 F6 smoke 的验收。
+
+## 8. 当前验收口径
+
+F6 当前可视为已启动，第一笔验收口径为：
+
+- playground 有 provider smoke scenario
+- workflow manifest 有 provider alpha smoke 入口
+- artifact catalog 有 provider markdown / JSON 产物
+- report 可读 provider mode
+- build 通过
+- 当前 runtime 下 provider smoke 能输出 `passed / blocked / failed` 的结构化结果

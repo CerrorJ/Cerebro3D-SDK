@@ -1174,3 +1174,108 @@
   - `pnpm --filter @cerebro3d/core run typecheck`
   - `pnpm --filter @cerebro3d/core test`
   - `pnpm --filter playground run build`
+
+## 60. 2026-05-14 F6 Provider Smoke Follow-up
+
+- 本轮先提交了 F4/F5 provider adapters：
+  - `cb3b425 feat: advance phase f provider adapters`
+- 随后启动 F6 Examples / Automation，已完成第一笔 provider smoke 消费层：
+  - `apps/playground/src/phase-e-scenarios.ts` 新增 `provider-smoke-suite`
+  - `apps/playground/src/phase-e-dogfood-workflows.ts` 新增 `provider-alpha-smoke`
+  - `apps/playground/src/phase-e-dogfood-artifacts.ts` 新增 provider alpha smoke markdown / JSON artifacts
+  - `apps/playground/src/phase-e-dogfood-actions.ts` 新增 provider smoke copy markdown / download JSON actions
+  - dogfood report runtime context 新增 `providers` 字段
+  - playground telemetry 新增 provider mode 行
+  - TSL playground sample graph 挂载 `createBasicTSLProvider()`，让 provider smoke 覆盖 TSL attachment
+- 当前推荐口径：
+  - F6 已启动
+  - 当前第一笔不是独立 CI automation，而是复用 playground registry 的可执行 provider smoke workflow/artifact
+  - provider report 现在能在 JSON / markdown / text 中读到 provider mode
+- 当前下一次开始节点建议：
+  - 继续 F6：把 provider smoke 固化成更明确的 automation guide / browser smoke guide
+  - 或补一条真实浏览器 WebXR smoke 文档，明确 secure context、权限、设备和 fallback 口径
+- 本轮已验通：
+  - `pnpm --filter playground run build`
+
+## 61. 2026-05-14 F6 Provider Smoke Guide Follow-up
+
+- 本轮继续推进 F6 文档化：
+  - 新增 `docs/zh/cerebro3d-phase-f-provider-smoke-guide.md`
+  - `docs/zh/README.md` 已加入该 guide
+  - `docs/zh/cerebro3d-phase-f-checklist.md` 已加入该 guide 引用与更新记录
+- guide 当前覆盖：
+  - `provider-smoke-suite`
+  - `provider-alpha-smoke`
+  - `run-provider-smoke-copy-markdown`
+  - `run-provider-smoke-download-json`
+  - `provider-alpha-smoke-markdown`
+  - `provider-alpha-smoke-json`
+  - report `runtimeContext.providers` 读取建议
+  - no-selection / with-selection 两种手工 smoke 路径
+  - 后续 browser automation 的 allowed blocked step 建议
+- 当前推荐口径：
+  - F6 已从 playground workflow/artifact 推进到可交接 guide
+  - 下一步如果继续 F6，可做 browser smoke automation 或把 provider smoke JSON 产物接入更正式的脚本/CI 入口
+
+## 62. 2026-05-14 F6 Provider Smoke Evaluator Follow-up
+
+- 本轮继续把 provider smoke 往可脚本化推进：
+  - 新增 `apps/playground/src/phase-f-provider-smoke.ts`
+  - 新增 `evaluatePhaseFProviderSmokeReport(report)`
+  - 收口 canonical scenario id、workflow id、allowed blocked step labels、provider keys
+  - evaluator 返回 `automationReady`、unexpected failed/blocked steps、missing provider keys、provider modes 与 summary
+  - playground Dogfood Report 区域新增 `Provider smoke automation signal`
+  - `docs/zh/cerebro3d-phase-f-provider-smoke-guide.md` 已补 evaluator 使用说明
+- 当前推荐口径：
+  - F6 已具备 playground workflow/artifact、guide、纯函数 evaluator 三层入口
+  - 下一步可把 browser smoke 做成真实自动化执行层，或先提交当前 F6 批次
+- 本轮已验通：
+  - `pnpm --filter playground run build`
+
+## 63. 2026-05-14 F6 Provider Smoke CLI Follow-up
+
+- 本轮继续把 F6 provider smoke 接到脚本化入口：
+  - 新增 `apps/playground/scripts/evaluate-phase-f-provider-smoke.mjs`
+  - `apps/playground/package.json` 新增 `smoke:provider-report`
+  - 支持从文件或 stdin 读取 dogfood report JSON
+  - 输出 evaluation JSON
+  - `automationReady=false` 时返回非 0 exit code
+- 当前 exit code 约定：
+  - `0`：provider smoke report 匹配且 automation-ready
+  - `1`：provider smoke 已运行但存在 unexpected failed/blocked 或 provider key 缺失
+  - `2`：provider smoke 未运行或输入无效
+- 本轮已验通：
+  - `pnpm --filter playground run build`
+  - 正向内联 provider smoke JSON 返回 `0`
+  - unexpected failed 内联 JSON 返回 `1`
+- 当前推荐口径：
+  - F6 已具备 playground workflow/artifact、guide、UI evaluator、纯函数 evaluator、CLI evaluator
+  - 下一步可以提交当前 F6 批次，或继续补 browser automation 执行层
+
+## 64. 2026-05-14 F6 Provider Smoke Fixture Follow-up
+
+- 本轮继续补 F6 automation 可验证性：
+  - 新增 `apps/playground/smoke/phase-f-provider-smoke-ready.report.json`
+  - 新增 `apps/playground/smoke/phase-f-provider-smoke-unexpected-failed.report.json`
+  - 新增 `apps/playground/scripts/selftest-phase-f-provider-smoke.mjs`
+  - `apps/playground/package.json` 新增 `smoke:provider-report:fixture`
+  - `apps/playground/package.json` 新增 `smoke:provider-report:selftest`
+  - `apps/playground/README.md` 已加入 Phase F provider smoke / CLI / selftest 说明
+- selftest 避免在当前沙箱中二次 spawn Node，直接 import evaluator 逻辑并读取 fixture。
+- 本轮已验通：
+  - `pnpm --filter playground run smoke:provider-report:fixture`
+  - `pnpm --filter playground run smoke:provider-report:selftest`
+
+## 65. 2026-05-14 F6 Provider Smoke Manifest Follow-up
+
+- 本轮继续收敛 provider smoke contract：
+  - 新增 `apps/playground/smoke/phase-f-provider-smoke.manifest.json`
+  - manifest 包含 scenario id、workflow id、artifact ids、provider keys、allowed blocked steps、exit codes
+  - CLI evaluator 改为从 manifest 读取判定约定
+  - CLI evaluation 输出新增 manifest 摘要
+  - TS evaluator 同步导出 `PHASE_F_PROVIDER_SMOKE_MANIFEST`
+  - README / provider smoke guide / phase F checklist 已补 manifest 说明
+- 本轮已验通：
+  - `pnpm --filter playground run smoke:provider-report:fixture`
+  - `pnpm --filter playground run smoke:provider-report:selftest`
+  - `pnpm --filter playground run build`

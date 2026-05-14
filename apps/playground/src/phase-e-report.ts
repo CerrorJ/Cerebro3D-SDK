@@ -24,6 +24,13 @@ export interface PhaseEDogfoodReportRuntimeContext {
     xr: string
     physics: string
   }
+  providers: {
+    tsl: string
+    compute: string
+    webgpuPostfx: string
+    xr: string
+    physics: string
+  }
   diagnostics: {
     recentIssueCount: number
     recentEventCount: number
@@ -123,6 +130,13 @@ const formatMarkdownDogfoodReport = (
   lines.push(`- WebGPU PostFX: ${snapshot.runtimeContext.runtimes.webgpuPostfx}`)
   lines.push(`- XR: ${snapshot.runtimeContext.runtimes.xr}`)
   lines.push(`- Physics: ${snapshot.runtimeContext.runtimes.physics}`)
+  lines.push(`- TSL Provider: ${snapshot.runtimeContext.providers.tsl}`)
+  lines.push(`- Compute Provider: ${snapshot.runtimeContext.providers.compute}`)
+  lines.push(
+    `- WebGPU PostFX Provider: ${snapshot.runtimeContext.providers.webgpuPostfx}`
+  )
+  lines.push(`- XR Provider: ${snapshot.runtimeContext.providers.xr}`)
+  lines.push(`- Physics Provider: ${snapshot.runtimeContext.providers.physics}`)
   lines.push(
     `- Diagnostics: ${snapshot.runtimeContext.diagnostics.recentIssueCount} issues / ${snapshot.runtimeContext.diagnostics.recentEventCount} events`
   )
@@ -176,6 +190,11 @@ export function serializePhaseEDogfoodReport(
     `WebGPU PostFX: ${snapshot.runtimeContext.runtimes.webgpuPostfx}`,
     `XR: ${snapshot.runtimeContext.runtimes.xr}`,
     `Physics: ${snapshot.runtimeContext.runtimes.physics}`,
+    `TSL Provider: ${snapshot.runtimeContext.providers.tsl}`,
+    `Compute Provider: ${snapshot.runtimeContext.providers.compute}`,
+    `WebGPU PostFX Provider: ${snapshot.runtimeContext.providers.webgpuPostfx}`,
+    `XR Provider: ${snapshot.runtimeContext.providers.xr}`,
+    `Physics Provider: ${snapshot.runtimeContext.providers.physics}`,
     `Diagnostics: ${snapshot.runtimeContext.diagnostics.recentIssueCount} issues / ${snapshot.runtimeContext.diagnostics.recentEventCount} events`,
     snapshot.runtimeContext.diagnostics.latestIssueTitle
       ? `Latest Issue: ${snapshot.runtimeContext.diagnostics.latestIssueTitle}`
@@ -218,6 +237,13 @@ export function createPhaseEDogfoodReportFileName(
         viewport: '-',
         selection: '-',
         runtimes: {
+          tsl: '-',
+          compute: '-',
+          webgpuPostfx: '-',
+          xr: '-',
+          physics: '-',
+        },
+        providers: {
           tsl: '-',
           compute: '-',
           webgpuPostfx: '-',

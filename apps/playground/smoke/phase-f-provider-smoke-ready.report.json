@@ -1,0 +1,64 @@
+{
+  "scenarioReport": {
+    "currentScenario": {
+      "scenarioId": "provider-smoke-suite",
+      "counts": {
+        "passed": 6,
+        "blocked": 4,
+        "failed": 0,
+        "total": 10
+      },
+      "steps": [
+        {
+          "label": "Compute provider attachment",
+          "outcome": "passed"
+        },
+        {
+          "label": "Compute provider dispatch",
+          "outcome": "blocked"
+        },
+        {
+          "label": "TSL provider selection precondition",
+          "outcome": "blocked"
+        },
+        {
+          "label": "WebGPU PostFX provider attachment",
+          "outcome": "passed"
+        },
+        {
+          "label": "WebGPU PostFX provider enable",
+          "outcome": "blocked"
+        },
+        {
+          "label": "XR provider attachment",
+          "outcome": "passed"
+        },
+        {
+          "label": "XR provider start",
+          "outcome": "passed"
+        },
+        {
+          "label": "XR provider cleanup",
+          "outcome": "passed"
+        },
+        {
+          "label": "Physics provider attachment",
+          "outcome": "passed"
+        },
+        {
+          "label": "Physics provider body preparation",
+          "outcome": "blocked"
+        }
+      ]
+    }
+  },
+  "runtimeContext": {
+    "providers": {
+      "tsl": "none",
+      "compute": "adapter / idle",
+      "webgpuPostfx": "adapter / idle",
+      "xr": "adapter / idle",
+      "physics": "adapter / idle"
+    }
+  }
+}

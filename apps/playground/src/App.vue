@@ -68,6 +68,7 @@ import {
   getPhaseEDogfoodScenarioRunningState,
   runPhaseEDogfoodScenarioSession,
 } from './phase-e-dogfood-session'
+import { evaluatePhaseFProviderSmokeReport } from './phase-f-provider-smoke'
 
 interface PhaseEDogfoodCard {
   id: string
@@ -124,6 +125,11 @@ const computeRuntimeLabel = ref('-')
 const webgpuPostfxRuntimeLabel = ref('-')
 const xrRuntimeLabel = ref('-')
 const physicsRuntimeLabel = ref('-')
+const tslProviderLabel = ref('-')
+const computeProviderLabel = ref('-')
+const webgpuPostfxProviderLabel = ref('-')
+const xrProviderLabel = ref('-')
+const physicsProviderLabel = ref('-')
 const phaseEDogfoodCards = ref<PhaseEDogfoodCard[]>([])
 const phaseERecentIssueEntries = ref<PhaseEDiagnosticEntry[]>([])
 const phaseERecentEventEntries = ref<PhaseEDiagnosticEntry[]>([])
@@ -1674,6 +1680,13 @@ const phaseEDogfoodRuntimeContext = computed(() =>
       xr: xrRuntimeLabel.value,
       physics: physicsRuntimeLabel.value,
     },
+    providers: {
+      tsl: tslProviderLabel.value,
+      compute: computeProviderLabel.value,
+      webgpuPostfx: webgpuPostfxProviderLabel.value,
+      xr: xrProviderLabel.value,
+      physics: physicsProviderLabel.value,
+    },
     diagnostics: {
       recentIssueCount: phaseERecentIssueEntries.value.length,
       recentEventCount: phaseERecentEventEntries.value.length,
@@ -1689,6 +1702,10 @@ const phaseEDogfoodReportSnapshot = computed(() =>
     phaseEScenarioHistoryRecords.value,
     phaseEDogfoodRuntimeContext.value
   )
+)
+
+const phaseFProviderSmokeEvaluation = computed(() =>
+  evaluatePhaseFProviderSmokeReport(phaseEDogfoodReportSnapshot.value)
 )
 
 const phaseEDogfoodReportPreview = computed(() =>
@@ -1838,6 +1855,15 @@ const formatPhaseESupportLabel = (
   }
 
   return reason ? `${mode}: ${reason}` : mode
+}
+
+const formatProviderModeLabel = (
+  providerAttached: boolean | null | undefined,
+  status: string | null | undefined
+): string => {
+  const mode = providerAttached ? 'adapter' : 'none'
+
+  return status ? `${mode} / ${status}` : mode
 }
 
 const buildPhaseEDogfoodCards = (engine: CerebroEngine): PhaseEDogfoodCard[] => {
@@ -2207,6 +2233,39 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   )
   xrRuntimeLabel.value = formatPhaseEDogfoodXRLabel(engine.xr.state)
   physicsRuntimeLabel.value = formatPhaseEDogfoodPhysicsLabel(engine.physics.state)
+  tslProviderLabel.value = formatProviderModeLabel(
+    engine.tsl.state.graphs.find((graph) => graph.id === PHASE_E_DOGFOOD_IDS.tslGraph)
+      ?.providerAttached,
+    engine.tsl.state.graphs.find((graph) => graph.id === PHASE_E_DOGFOOD_IDS.tslGraph)
+      ?.status
+  )
+  computeProviderLabel.value = formatProviderModeLabel(
+    engine.compute.state.tasks.find((task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask)
+      ?.providerAttached,
+    engine.compute.state.tasks.find((task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask)
+      ?.status
+  )
+  webgpuPostfxProviderLabel.value = formatProviderModeLabel(
+    engine.webgpuPostfx.state.effects.find(
+      (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
+    )?.providerAttached,
+    engine.webgpuPostfx.state.effects.find(
+      (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
+    )?.status
+  )
+  xrProviderLabel.value = formatProviderModeLabel(
+    engine.xr.state.sessions.find((session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession)
+      ?.providerAttached,
+    engine.xr.state.sessions.find((session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession)
+      ?.status
+  )
+  physicsProviderLabel.value = formatProviderModeLabel(
+    engine.physics.state.backends.find(
+      (backend) => backend.id === PHASE_E_DOGFOOD_IDS.physicsBackend
+    )?.providerAttached,
+    engine.physics.state.worlds.find((world) => world.id === PHASE_E_DOGFOOD_IDS.physicsWorld)
+      ?.status
+  )
   phaseEDogfoodCards.value = buildPhaseEDogfoodCards(engine)
   phaseERecentIssueEntries.value =
     buildPhaseERecentIssueEntries(diagnosticsSnapshot)
@@ -2832,6 +2891,19 @@ const resolveErrorMessage = (error: unknown): string => {
           <p class="phase-e-scenario-step-expectation">
             Use the suite shortcut when you want a single “run -> summarize -> export” dogfood path.
           </p>
+          <article
+            class="phase-e-scenario-summary"
+            :data-tone="phaseFProviderSmokeEvaluation.status === 'failed' ? 'failed' : phaseFProviderSmokeEvaluation.status === 'not-run' ? 'blocked' : phaseFProviderSmokeEvaluation.status"
+          >
+            <div class="phase-e-scenario-summary-title">Provider smoke automation signal</div>
+            <p class="phase-e-scenario-summary-detail">{{ phaseFProviderSmokeEvaluation.summary }}</p>
+            <p class="phase-e-scenario-step-expectation">
+              {{ phaseFProviderSmokeEvaluation.automationReady ? 'automation-ready' : 'needs provider smoke run or follow-up' }}
+              / {{ phaseFProviderSmokeEvaluation.passed }} passed
+              / {{ phaseFProviderSmokeEvaluation.blocked }} blocked
+              / {{ phaseFProviderSmokeEvaluation.failed }} failed
+            </p>
+          </article>
           <div class="phase-e-scenario-report-actions">
             <article
               v-for="action in phaseEDogfoodActionDefinitions"
@@ -2935,6 +3007,11 @@ const resolveErrorMessage = (error: unknown): string => {
         <div class="telemetry-row"><span class="telemetry-label">WebGPU PostFX</span><span>{{ webgpuPostfxRuntimeLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">XR</span><span>{{ xrRuntimeLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Physics</span><span>{{ physicsRuntimeLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">TSL Provider</span><span>{{ tslProviderLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Compute Provider</span><span>{{ computeProviderLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">PostFX Provider</span><span>{{ webgpuPostfxProviderLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">XR Provider</span><span>{{ xrProviderLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Physics Provider</span><span>{{ physicsProviderLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Time</span><span>{{ timeLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Animation</span><span>{{ animationLabel }}</span></div>
       </div>

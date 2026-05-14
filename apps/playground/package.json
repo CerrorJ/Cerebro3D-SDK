@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "smoke:provider-report": "node scripts/evaluate-phase-f-provider-smoke.mjs",
+    "smoke:provider-report:fixture": "node scripts/evaluate-phase-f-provider-smoke.mjs smoke/phase-f-provider-smoke-ready.report.json",
+    "smoke:provider-report:selftest": "node scripts/selftest-phase-f-provider-smoke.mjs"
   },
   "dependencies": {
     "vue": "^3.5.25",

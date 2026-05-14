@@ -1,0 +1,31 @@
+{
+  "id": "phase-f-provider-smoke",
+  "version": 1,
+  "scenarioId": "provider-smoke-suite",
+  "workflowId": "provider-alpha-smoke",
+  "artifactIds": [
+    "provider-alpha-smoke-markdown",
+    "provider-alpha-smoke-json"
+  ],
+  "providerKeys": [
+    "tsl",
+    "compute",
+    "webgpuPostfx",
+    "xr",
+    "physics"
+  ],
+  "allowedBlockedStepLabels": [
+    "Compute provider dispatch",
+    "TSL provider selection precondition",
+    "TSL provider activation",
+    "WebGPU PostFX provider enable",
+    "XR provider start",
+    "Physics provider body preparation",
+    "Physics provider lifecycle"
+  ],
+  "exitCodes": {
+    "automationReady": 0,
+    "matchedButNotReady": 1,
+    "notRunOrInvalid": 2
+  }
+}

@@ -1,5 +1,6 @@
 import {
   createBasicComputeProvider,
+  createBasicTSLProvider,
   createBasicWebGPUPostFXProvider,
   createBasicXRRuntimeProvider,
   createRapierPhysicsProvider,
@@ -28,6 +29,7 @@ export const PHASE_E_DOGFOOD_IDS = {
 } as const
 
 const PHASE_E_DOGFOOD_COMPUTE_PROVIDER = createBasicComputeProvider()
+const PHASE_E_DOGFOOD_TSL_PROVIDER = createBasicTSLProvider()
 const PHASE_E_DOGFOOD_POSTFX_PROVIDER = createBasicWebGPUPostFXProvider()
 const PHASE_E_DOGFOOD_XR_PROVIDER = createBasicXRRuntimeProvider()
 const PHASE_E_DOGFOOD_PHYSICS_PROVIDER = createRapierPhysicsProvider()
@@ -249,6 +251,7 @@ export async function preparePhaseEDogfoodTSLGraph(
   engine.tsl.registerGraph({
     id: PHASE_E_DOGFOOD_IDS.tslGraph,
     label: 'Playground Selection Graph',
+    provider: PHASE_E_DOGFOOD_TSL_PROVIDER,
     materialBindings: [
       {
         objectId: selection.objectId,
@@ -347,6 +350,9 @@ export function formatPhaseEDogfoodTSLLabel(state: TSLState): string {
     `${state.activeGraphCount} active`,
     `${state.activeRuntimeBindingCount} runtime`,
     firstGraph
+      ? `provider:${firstGraph.providerAttached ? 'adapter' : 'none'}`
+      : 'provider:none',
+    firstGraph
       ? `${firstGraph.id}:${firstGraph.status}/${firstGraph.boundRuntimeBindingCount}`
       : 'sample:none',
   ].join(' / ')
@@ -361,6 +367,9 @@ export function formatPhaseEDogfoodComputeLabel(state: ComputeState): string {
     `${state.registeredTaskCount} tasks`,
     `${state.runningTaskCount} running`,
     `${state.activeRuntimeBindingCount} runtime`,
+    firstTask
+      ? `provider:${firstTask.providerAttached ? 'adapter' : 'none'}`
+      : 'provider:none',
     firstTask
       ? `${firstTask.id}:${firstTask.status}/${firstTask.boundRuntimeBindingCount}`
       : 'sample:none',

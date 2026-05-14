@@ -68,6 +68,7 @@ export interface PhaseEScenarioDefinition {
 
 export type PhaseEScenarioId =
   | 'phase-e-suite'
+  | 'provider-smoke-suite'
   | 'unsupported-sweep'
   | 'selection-lifecycle-sweep'
   | 'repeatability-sweep'
@@ -710,6 +711,269 @@ export async function runPhaseERecommendedSuiteScenario(
   )
 }
 
+export async function runPhaseFProviderSmokeScenario(
+  engine: CerebroEngine
+): Promise<PhaseEScenarioRunResult> {
+  const scenario = createScenarioAccumulator(
+    'phase f provider smoke running',
+    'This smoke path exercises the provider-backed samples for Compute, TSL, WebGPU PostFX, XR, and Physics. Blocked remains acceptable when the current browser, backend, or selection cannot satisfy a provider precondition; unexpected failures need follow-up.'
+  )
+
+  const computeTask = engine.compute.state.tasks.find(
+    (task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask
+  )
+  pushScenarioStep(
+    scenario,
+    'Compute provider attachment',
+    computeTask?.providerAttached ? 'passed' : 'failed',
+    computeTask?.providerAttached
+      ? 'Compute sample task is registered with a provider adapter.'
+      : 'Compute sample task is missing its provider adapter.',
+    'The Phase F smoke path expects the compute task to expose providerAttached=true before dispatch.'
+  )
+
+  try {
+    await engine.compute.runTask(PHASE_E_DOGFOOD_IDS.computeTask)
+    pushScenarioStep(
+      scenario,
+      'Compute provider dispatch',
+      'passed',
+      'Compute sample task dispatched through the provider path.',
+      'Expected when the active backend supports compute and the provider runtime can create resources/views.'
+    )
+  } catch (error) {
+    const message = resolveScenarioErrorMessage(error)
+    pushScenarioStep(
+      scenario,
+      'Compute provider dispatch',
+      resolvePhaseEScenarioOutcome(message),
+      message,
+      'A blocked result is acceptable on non-WebGPU runtimes or when compute provider prerequisites are unavailable.'
+    )
+  }
+
+  const selection = engine.selection.current
+
+  if (!selection) {
+    pushScenarioStep(
+      scenario,
+      'TSL provider selection precondition',
+      'blocked',
+      'Select an object before running the TSL provider smoke path.',
+      'TSL provider smoke is object-bound, so missing selection is an expected blocked precondition.'
+    )
+  } else {
+    const preparedGraph = await preparePhaseEDogfoodTSLGraph(engine, selection)
+    const graph = engine.tsl.state.graphs.find(
+      (entry) => entry.id === PHASE_E_DOGFOOD_IDS.tslGraph
+    )
+
+    pushScenarioStep(
+      scenario,
+      'TSL provider attachment',
+      preparedGraph && graph?.providerAttached ? 'passed' : 'failed',
+      preparedGraph && graph?.providerAttached
+        ? 'TSL sample graph is registered with a provider adapter.'
+        : 'TSL sample graph could not be prepared with a provider adapter.',
+      'The Phase F smoke path expects the prepared TSL graph to expose providerAttached=true before activation.'
+    )
+
+    if (preparedGraph) {
+      try {
+        await engine.tsl.activateGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+        pushScenarioStep(
+          scenario,
+          'TSL provider activation',
+          'passed',
+          `Activated provider-backed TSL graph on ${selection.name ?? selection.objectId}.`,
+          'Expected when the selected object can satisfy material and runtime binding ownership.'
+        )
+      } catch (error) {
+        const message = resolveScenarioErrorMessage(error)
+        pushScenarioStep(
+          scenario,
+          'TSL provider activation',
+          resolvePhaseEScenarioOutcome(message),
+          message,
+          'A blocked result is acceptable when TSL is unsupported or the selected object cannot satisfy provider prerequisites.'
+        )
+      }
+
+      try {
+        const deactivated = await engine.tsl.deactivateGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+        pushScenarioStep(
+          scenario,
+          'TSL provider cleanup',
+          deactivated ? 'passed' : 'blocked',
+          deactivated
+            ? 'Deactivated provider-backed TSL graph cleanly.'
+            : 'Provider-backed TSL graph was already idle.',
+          'Cleanup should release provider graph runtime and manager-owned coordination.'
+        )
+      } catch (error) {
+        pushScenarioStep(
+          scenario,
+          'TSL provider cleanup',
+          'failed',
+          resolveScenarioErrorMessage(error),
+          'Unexpected: provider cleanup should not surface an unclassified failure.'
+        )
+      }
+    }
+  }
+
+  const postfxEffect = engine.webgpuPostfx.state.effects.find(
+    (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
+  )
+  pushScenarioStep(
+    scenario,
+    'WebGPU PostFX provider attachment',
+    postfxEffect?.providerAttached ? 'passed' : 'failed',
+    postfxEffect?.providerAttached
+      ? 'WebGPU PostFX sample effect is registered with a provider adapter.'
+      : 'WebGPU PostFX sample effect is missing its provider adapter.',
+    'The Phase F smoke path expects the post-FX effect to expose providerAttached=true before enable.'
+  )
+
+  try {
+    await engine.webgpuPostfx.enableEffect(PHASE_E_DOGFOOD_IDS.webgpuEffect)
+    pushScenarioStep(
+      scenario,
+      'WebGPU PostFX provider enable',
+      'passed',
+      'Enabled provider-backed WebGPU PostFX effect.',
+      'Expected when WebGPU PostFX support and post-processing coordination are available.'
+    )
+    await engine.webgpuPostfx.disableEffect(PHASE_E_DOGFOOD_IDS.webgpuEffect)
+    pushScenarioStep(
+      scenario,
+      'WebGPU PostFX provider cleanup',
+      'passed',
+      'Disabled provider-backed WebGPU PostFX effect cleanly.',
+      'Cleanup should release provider pipeline runtime and post-processing bindings.'
+    )
+  } catch (error) {
+    const message = resolveScenarioErrorMessage(error)
+    pushScenarioStep(
+      scenario,
+      'WebGPU PostFX provider enable',
+      resolvePhaseEScenarioOutcome(message),
+      message,
+      'A blocked result is acceptable when WebGPU PostFX support is unavailable on the current runtime.'
+    )
+  }
+
+  const xrSession = engine.xr.state.sessions.find(
+    (sessionEntry) => sessionEntry.id === PHASE_E_DOGFOOD_IDS.xrSession
+  )
+  pushScenarioStep(
+    scenario,
+    'XR provider attachment',
+    xrSession?.providerAttached ? 'passed' : 'failed',
+    xrSession?.providerAttached
+      ? 'XR sample session is registered with a runtime provider adapter.'
+      : 'XR sample session is missing its runtime provider adapter.',
+    'The Phase F smoke path expects the XR session to expose providerAttached=true before start.'
+  )
+
+  try {
+    await engine.xr.startSession(PHASE_E_DOGFOOD_IDS.xrSession)
+    pushScenarioStep(
+      scenario,
+      'XR provider start',
+      'passed',
+      'Started provider-backed XR sample session.',
+      'Expected when WebXR API availability and XR support both satisfy the sample session.'
+    )
+    await engine.xr.stopSession(PHASE_E_DOGFOOD_IDS.xrSession)
+    pushScenarioStep(
+      scenario,
+      'XR provider cleanup',
+      'passed',
+      'Stopped provider-backed XR sample session cleanly.',
+      'Cleanup should release provider runtime bindings and end the provider session.'
+    )
+  } catch (error) {
+    const message = resolveScenarioErrorMessage(error)
+    pushScenarioStep(
+      scenario,
+      'XR provider start',
+      resolvePhaseEScenarioOutcome(message),
+      message,
+      'A blocked result is acceptable when WebXR is unavailable, unsupported, or denied by browser/runtime preconditions.'
+    )
+  }
+
+  const physicsBackend = engine.physics.state.backends.find(
+    (backend) => backend.id === PHASE_E_DOGFOOD_IDS.physicsBackend
+  )
+  pushScenarioStep(
+    scenario,
+    'Physics provider attachment',
+    physicsBackend?.providerAttached ? 'passed' : 'failed',
+    physicsBackend?.providerAttached
+      ? 'Physics sample backend is registered with a provider adapter.'
+      : 'Physics sample backend is missing its provider adapter.',
+    'The Phase F smoke path expects the physics backend to expose providerAttached=true before world start.'
+  )
+
+  const preparedBody = preparePhaseEDogfoodPhysicsBody(engine, selection)
+
+  if (!preparedBody.ok) {
+    pushScenarioStep(
+      scenario,
+      'Physics provider body preparation',
+      'blocked',
+      preparedBody.reason ?? 'Unable to prepare the provider-backed physics body.',
+      'Physics provider smoke is object-bound, so missing selection or active world state can block preparation.'
+    )
+  } else {
+    try {
+      await engine.physics.startWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)
+      pushScenarioStep(
+        scenario,
+        'Physics provider start',
+        'passed',
+        'Started provider-backed physics world.',
+        'Expected when the selected object can be coordinated into the Rapier-backed world.'
+      )
+
+      await engine.physics.stepWorld(PHASE_E_DOGFOOD_IDS.physicsWorld, 1 / 60)
+      pushScenarioStep(
+        scenario,
+        'Physics provider step',
+        'passed',
+        'Stepped provider-backed physics world once.',
+        'Expected after provider world/body creation; this verifies the simulation write-back path.'
+      )
+
+      await engine.physics.stopWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)
+      pushScenarioStep(
+        scenario,
+        'Physics provider cleanup',
+        'passed',
+        'Stopped provider-backed physics world cleanly.',
+        'Cleanup should release provider body/world runtime and manager-owned coordination.'
+      )
+    } catch (error) {
+      const message = resolveScenarioErrorMessage(error)
+      pushScenarioStep(
+        scenario,
+        'Physics provider lifecycle',
+        resolvePhaseEScenarioOutcome(message),
+        message,
+        'A blocked result is acceptable when physics support or selection preconditions cannot satisfy the provider-backed world.'
+      )
+    }
+  }
+
+  return buildScenarioResult(
+    scenario,
+    'phase f provider smoke',
+    'Completed the Phase F provider smoke path'
+  )
+}
+
 const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
   {
     id: 'phase-e-suite',
@@ -722,6 +986,18 @@ const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
     runningExpectation:
       'This suite runs the recommended Phase E dogfood order: unsupported path probing, selection lifecycle validation, and repeatability verification. Expected blocked results remain acceptable when runtime preconditions are missing; unexpected failures indicate contract regressions that deserve follow-up.',
     run: runPhaseERecommendedSuiteScenario,
+  },
+  {
+    id: 'provider-smoke-suite',
+    title: 'Phase F Provider Smoke',
+    buttonLabel: 'Run Provider Smoke',
+    description:
+      'Exercise the provider-backed sample paths for Compute, TSL, WebGPU PostFX, XR, and Physics.',
+    recommended: true,
+    runningLabel: 'phase f provider smoke running',
+    runningExpectation:
+      'This smoke path exercises provider-backed samples across Phase F. Expected blocked results remain acceptable when backend, browser API, or selection preconditions are missing; unexpected failures indicate provider adapter regressions.',
+    run: runPhaseFProviderSmokeScenario,
   },
   {
     id: 'unsupported-sweep',
