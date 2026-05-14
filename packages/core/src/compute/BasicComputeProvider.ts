@@ -1,6 +1,7 @@
 import type {
   ComputeProvider,
   ComputeProviderDispatchContext,
+  ComputeProviderDispatchResult,
   ComputeProviderResourceContext,
   ComputeProviderRuntimeViewContext,
   ComputeTaskResourceBindingSnapshot,
@@ -8,7 +9,9 @@ import type {
 } from './types'
 
 export interface BasicComputeProviderOptions {
-  dispatch?(context: ComputeProviderDispatchContext): void | Promise<void>
+  dispatch?(
+    context: ComputeProviderDispatchContext
+  ): void | ComputeProviderDispatchResult | Promise<void | ComputeProviderDispatchResult>
 }
 
 interface BasicComputeProviderTaskRuntime {
@@ -57,12 +60,26 @@ export function createBasicComputeProvider(
       deleteTaskRuntimeIfEmpty(tasks, context, runtime)
     },
 
-    async dispatchTask(context: ComputeProviderDispatchContext): Promise<void> {
-      await options.dispatch?.({
+    async dispatchTask(
+      context: ComputeProviderDispatchContext
+    ): Promise<ComputeProviderDispatchResult> {
+      const result = await options.dispatch?.({
         ...context,
         resourceBindings: context.resourceBindings.map(cloneResource),
         runtimeBindings: context.runtimeBindings.map(cloneRuntimeBinding),
       })
+
+      return (
+        result ?? {
+          status: 'completed',
+          label: context.dispatch?.label ?? 'basic-compute-dispatch',
+          metrics: {
+            resourceCount: context.resourceBindings.length,
+            runtimeBindingCount: context.runtimeBindings.length,
+            workgroupCount: context.dispatch?.workgroups ?? null,
+          },
+        }
+      )
     },
   }
 }

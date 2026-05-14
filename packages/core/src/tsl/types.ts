@@ -78,8 +78,25 @@ export interface TSLProviderApplyContext extends TSLProviderMaterialOverrideCont
 
 export interface TSLProviderDisposeContext extends TSLProviderGraphContext {}
 
+export interface TSLProviderActivationMetrics {
+  materialBindingCount?: number | null
+  runtimeBindingCount?: number | null
+  materialOverrideCount?: number | null
+  appliedObjectCount?: number | null
+  durationMs?: number | null
+}
+
+export interface TSLProviderActivationResult {
+  status?: 'compiled' | 'applied' | 'skipped' | null
+  label?: string | null
+  metrics?: TSLProviderActivationMetrics | null
+  messages?: string[] | null
+}
+
 export interface TSLProvider {
-  compileGraph?(context: TSLProviderGraphContext): void | Promise<void>
+  compileGraph?(
+    context: TSLProviderGraphContext
+  ): void | TSLProviderActivationResult | Promise<void | TSLProviderActivationResult>
   createMaterialOverride?(
     context: TSLProviderMaterialOverrideContext
   ): void | Promise<void>
@@ -115,6 +132,24 @@ export interface TSLGraphSnapshot {
   boundObjects: TSLMaterialBindingSnapshot[]
   boundRuntimeBindingCount: number
   boundRuntimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  lastActivationResult: TSLProviderActivationResultSnapshot | null
+}
+
+export interface TSLProviderActivationMetricsSnapshot {
+  materialBindingCount: number | null
+  runtimeBindingCount: number | null
+  materialOverrideCount: number | null
+  appliedObjectCount: number | null
+  durationMs: number | null
+}
+
+export interface TSLProviderActivationResultSnapshot {
+  status: 'compiled' | 'applied' | 'skipped'
+  label: string | null
+  metrics: TSLProviderActivationMetricsSnapshot
+  messages: string[]
+  activation: number
+  backend: TSLGraphBackend
 }
 
 export interface TSLState {

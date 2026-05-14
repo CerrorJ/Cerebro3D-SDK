@@ -7,8 +7,10 @@ export const PHASE_F_PROVIDER_SMOKE_WORKFLOW_ID = 'provider-alpha-smoke'
 
 export const PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS = [
   'Compute provider dispatch',
+  'Compute provider dispatch result',
   'TSL provider selection precondition',
   'TSL provider activation',
+  'TSL provider activation result',
   'WebGPU PostFX provider enable',
   'XR provider start',
   'Physics provider body preparation',

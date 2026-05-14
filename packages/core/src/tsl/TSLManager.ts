@@ -15,6 +15,9 @@ import type {
   TSLMaterialBindingDefinition,
   TSLMaterialBindingSnapshot,
   TSLProvider,
+  TSLProviderActivationMetrics,
+  TSLProviderActivationResult,
+  TSLProviderActivationResultSnapshot,
   TSLProviderGraphContext,
   TSLGraphSnapshot,
   TSLGraphStatus,
@@ -64,6 +67,13 @@ interface InternalTSLGraphEntry {
   lastErrorMessage: string | null
   boundObjects: InternalTSLBoundObjectEntry[]
   boundRuntimeBindings: TSLGraphRuntimeBindingSnapshot[]
+  lastActivationResult: TSLProviderActivationResultSnapshot | null
+}
+
+interface TSLProviderActivationProgress {
+  result: TSLProviderActivationResult | null
+  materialOverrideCount: number
+  appliedObjectCount: number
 }
 
 const NOOP_OBJECT_RESOLVER: TSLObjectResolver = {
@@ -144,6 +154,7 @@ export class TSLManager implements LifecycleParticipant {
       lastErrorMessage: null,
       boundObjects: [],
       boundRuntimeBindings: [],
+      lastActivationResult: null,
     }
 
     this.graphs.set(id, entry)
@@ -262,6 +273,7 @@ export class TSLManager implements LifecycleParticipant {
     entry.lastActivatedAt = startedAt
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
+    entry.lastActivationResult = null
 
     try {
       resolvedMaterialBindings = this.resolveMaterialBindings(entry)
@@ -289,7 +301,7 @@ export class TSLManager implements LifecycleParticipant {
           this.toRuntimeBindingContext(entry.backend, activation, resolvedRuntimeBindings)
         )
       }
-      await this.compileProviderGraph(
+      const providerActivation = await this.compileProviderGraph(
         entry,
         activation,
         resolvedMaterialBindings,
@@ -308,13 +320,22 @@ export class TSLManager implements LifecycleParticipant {
         entry,
         activation,
         resolvedMaterialBindings,
-        resolvedRuntimeBindings
+        resolvedRuntimeBindings,
+        providerActivation
       )
 
       const completedAt = Date.now()
       entry.status = 'active'
       entry.activationCount = activation
       entry.lastDurationMs = completedAt - startedAt
+      entry.lastActivationResult = this.toProviderActivationResultSnapshot(
+        entry,
+        activation,
+        providerActivation,
+        entry.lastDurationMs,
+        resolvedMaterialBindings.length,
+        resolvedRuntimeBindings.length
+      )
 
       this.diagnosticsManager.recordEvent({
         level: 'info',
@@ -353,6 +374,7 @@ export class TSLManager implements LifecycleParticipant {
       entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
       entry.boundObjects = []
       entry.boundRuntimeBindings = []
+      entry.lastActivationResult = null
 
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
@@ -483,6 +505,7 @@ export class TSLManager implements LifecycleParticipant {
       boundObjects: graph.boundObjects.map((boundObject) => this.toBoundObjectSnapshot(boundObject)),
       boundRuntimeBindingCount: graph.boundRuntimeBindings.length,
       boundRuntimeBindings: graph.boundRuntimeBindings,
+      lastActivationResult: graph.lastActivationResult,
     }
   }
 
@@ -502,9 +525,9 @@ export class TSLManager implements LifecycleParticipant {
     activation: number,
     materialBindings: InternalTSLBoundObjectEntry[],
     runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
-  ): Promise<void> {
+  ): Promise<TSLProviderActivationProgress | null> {
     if (!entry.provider) {
-      return
+      return null
     }
 
     const context = this.toProviderGraphContext(
@@ -514,7 +537,12 @@ export class TSLManager implements LifecycleParticipant {
       runtimeBindings
     )
 
-    await entry.provider.compileGraph?.(context)
+    const result = await entry.provider.compileGraph?.(context)
+    const progress: TSLProviderActivationProgress = {
+      result: result ?? null,
+      materialOverrideCount: 0,
+      appliedObjectCount: 0,
+    }
 
     for (let index = 0; index < context.materialBindings.length; index += 1) {
       await entry.provider.createMaterialOverride?.({
@@ -522,14 +550,18 @@ export class TSLManager implements LifecycleParticipant {
         materialBinding: context.materialBindings[index]!,
         materialBindingIndex: index,
       })
+      progress.materialOverrideCount += 1
     }
+
+    return progress
   }
 
   private async applyProviderGraphToObjects(
     entry: InternalTSLGraphEntry,
     activation: number,
     materialBindings: InternalTSLBoundObjectEntry[],
-    runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[],
+    progress: TSLProviderActivationProgress | null
   ): Promise<void> {
     if (!entry.provider?.applyGraphToObject) {
       return
@@ -548,7 +580,242 @@ export class TSLManager implements LifecycleParticipant {
         materialBinding: context.materialBindings[index]!,
         materialBindingIndex: index,
       })
+      if (progress) {
+        progress.appliedObjectCount += 1
+      }
     }
+  }
+
+  private toProviderActivationResultSnapshot(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    progress: TSLProviderActivationProgress | null,
+    durationMs: number,
+    materialBindingCount: number,
+    runtimeBindingCount: number
+  ): TSLProviderActivationResultSnapshot | null {
+    if (!entry.provider || !progress) {
+      return null
+    }
+
+    const result =
+      progress.result ??
+      ({
+        status: progress.appliedObjectCount > 0 ? 'applied' : 'compiled',
+        label: entry.label ?? entry.id,
+        metrics: null,
+      } satisfies TSLProviderActivationResult)
+
+    const snapshot = this.toRawProviderActivationResultSnapshot(entry, activation, result)
+
+    return {
+      ...snapshot,
+      status:
+        snapshot.status === 'compiled' && progress.appliedObjectCount > 0
+          ? 'applied'
+          : snapshot.status,
+      metrics: {
+        materialBindingCount:
+          snapshot.metrics.materialBindingCount ?? materialBindingCount,
+        runtimeBindingCount:
+          snapshot.metrics.runtimeBindingCount ?? runtimeBindingCount,
+        materialOverrideCount:
+          snapshot.metrics.materialOverrideCount ?? progress.materialOverrideCount,
+        appliedObjectCount:
+          snapshot.metrics.appliedObjectCount ?? progress.appliedObjectCount,
+        durationMs: snapshot.metrics.durationMs ?? durationMs,
+      },
+    }
+  }
+
+  private toRawProviderActivationResultSnapshot(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    result: TSLProviderActivationResult
+  ): TSLProviderActivationResultSnapshot {
+    if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+      this.throwStructuredError({
+        code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+        level: 'error',
+        message: `TSL provider activation result for graph "${entry.id}" requires an object when provided.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'activateGraph',
+        context: {
+          graphId: entry.id,
+          backend: entry.backend,
+          activation,
+        },
+      })
+    }
+
+    const status = result.status ?? 'compiled'
+
+    if (!['compiled', 'applied', 'skipped'].includes(status)) {
+      this.throwStructuredError({
+        code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+        level: 'error',
+        message: `TSL provider activation result for graph "${entry.id}" contains an invalid status.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'activateGraph',
+        context: {
+          graphId: entry.id,
+          backend: entry.backend,
+          activation,
+          status,
+        },
+      })
+    }
+
+    return {
+      status,
+      label: result.label?.trim() || null,
+      metrics: this.toProviderActivationMetricsSnapshot(entry, activation, result.metrics),
+      messages: this.toProviderActivationMessages(entry, activation, result.messages),
+      activation,
+      backend: entry.backend,
+    }
+  }
+
+  private toProviderActivationMetricsSnapshot(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    metrics: TSLProviderActivationMetrics | null | undefined
+  ): TSLProviderActivationResultSnapshot['metrics'] {
+    if (metrics === undefined || metrics === null) {
+      return {
+        materialBindingCount: null,
+        runtimeBindingCount: null,
+        materialOverrideCount: null,
+        appliedObjectCount: null,
+        durationMs: null,
+      }
+    }
+
+    if (typeof metrics !== 'object' || Array.isArray(metrics)) {
+      this.throwStructuredError({
+        code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+        level: 'error',
+        message: `TSL provider activation result for graph "${entry.id}" requires metrics to be an object when provided.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'activateGraph',
+        context: {
+          graphId: entry.id,
+          backend: entry.backend,
+          activation,
+        },
+      })
+    }
+
+    return {
+      materialBindingCount: this.toProviderActivationMetricValue(
+        entry,
+        activation,
+        metrics,
+        'materialBindingCount',
+        false
+      ),
+      runtimeBindingCount: this.toProviderActivationMetricValue(
+        entry,
+        activation,
+        metrics,
+        'runtimeBindingCount',
+        false
+      ),
+      materialOverrideCount: this.toProviderActivationMetricValue(
+        entry,
+        activation,
+        metrics,
+        'materialOverrideCount',
+        false
+      ),
+      appliedObjectCount: this.toProviderActivationMetricValue(
+        entry,
+        activation,
+        metrics,
+        'appliedObjectCount',
+        false
+      ),
+      durationMs: this.toProviderActivationMetricValue(
+        entry,
+        activation,
+        metrics,
+        'durationMs',
+        true
+      ),
+    }
+  }
+
+  private toProviderActivationMetricValue(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    metrics: TSLProviderActivationMetrics,
+    field: keyof TSLProviderActivationMetrics,
+    allowFloat: boolean
+  ): number | null {
+    const value = metrics[field]
+
+    if (value === undefined || value === null) {
+      return null
+    }
+
+    if (
+      typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      (!allowFloat && !Number.isInteger(value))
+    ) {
+      this.throwStructuredError({
+        code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+        level: 'error',
+        message: `TSL provider activation result for graph "${entry.id}" contains an invalid metric "${field}".`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'activateGraph',
+        context: {
+          graphId: entry.id,
+          backend: entry.backend,
+          activation,
+          field,
+          value,
+        },
+      })
+    }
+
+    return value
+  }
+
+  private toProviderActivationMessages(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    messages: string[] | null | undefined
+  ): string[] {
+    if (messages === undefined || messages === null) {
+      return []
+    }
+
+    if (
+      !Array.isArray(messages) ||
+      messages.some((message) => typeof message !== 'string')
+    ) {
+      this.throwStructuredError({
+        code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+        level: 'error',
+        message: `TSL provider activation result for graph "${entry.id}" requires messages to be a string array when provided.`,
+        module: 'TSLManager',
+        phase: 'runtime',
+        action: 'activateGraph',
+        context: {
+          graphId: entry.id,
+          backend: entry.backend,
+          activation,
+        },
+      })
+    }
+
+    return messages.map((message) => message.trim()).filter((message) => message.length > 0)
   }
 
   private async disposeProviderGraph(

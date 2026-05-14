@@ -128,6 +128,7 @@ describe('ComputeManager', () => {
           ],
           boundRuntimeBindingCount: 0,
           boundRuntimeBindings: [],
+          lastDispatchResult: null,
         },
       ],
     })
@@ -561,6 +562,131 @@ describe('ComputeManager', () => {
       id: 'simulate-particles',
       providerAttached: true,
       status: 'completed',
+      lastDispatchResult: {
+        status: 'completed',
+        label: 'basic-compute-dispatch',
+        metrics: {
+          resourceCount: 1,
+          runtimeBindingCount: 1,
+          bindGroupCount: null,
+          workgroupCount: null,
+          submittedCommandBufferCount: null,
+          durationMs: null,
+        },
+        messages: [],
+        attempt: 1,
+        backend: 'webgpu',
+      },
+    })
+  })
+
+  it('records compute provider dispatch results on task snapshots', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const provider = {
+      dispatchTask: vi.fn(async () => ({
+        status: 'completed' as const,
+        label: '  Particle Dispatch  ',
+        metrics: {
+          resourceCount: 1,
+          runtimeBindingCount: 1,
+          bindGroupCount: 2,
+          workgroupCount: [4, 2, 1] as [number, number, number],
+          submittedCommandBufferCount: 1,
+          durationMs: 0.75,
+        },
+        messages: [' dispatched ', ''],
+      })),
+    }
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider,
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+          alias: 'particles',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'particle-window',
+          kind: 'buffer-range',
+          resourceAlias: 'particles',
+          byteOffset: 0,
+          byteLength: 1024,
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
+
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      status: 'completed',
+      lastDispatchResult: {
+        status: 'completed',
+        label: 'Particle Dispatch',
+        metrics: {
+          resourceCount: 1,
+          runtimeBindingCount: 1,
+          bindGroupCount: 2,
+          workgroupCount: [4, 2, 1],
+          submittedCommandBufferCount: 1,
+          durationMs: 0.75,
+        },
+        messages: ['dispatched'],
+        attempt: 1,
+        backend: 'webgpu',
+      },
+    })
+  })
+
+  it('rejects invalid compute provider dispatch results', async () => {
+    const { manager } = createComputeManager('webgpu')
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider: {
+        dispatchTask: vi.fn(async () => ({
+          metrics: {
+            resourceCount: -1,
+          },
+        })),
+      },
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+        },
+      ],
+      run: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.runTask('simulate-particles')).rejects.toMatchObject({
+      payload: {
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        message:
+          'Compute provider dispatch result for task "simulate-particles" contains an invalid metric "resourceCount".',
+        context: expect.objectContaining({
+          taskId: 'simulate-particles',
+          backend: 'webgpu',
+          attempt: 1,
+          field: 'resourceCount',
+        }),
+      },
     })
   })
 
@@ -984,6 +1110,19 @@ describe('ComputeManager', () => {
       })
     )
     expect(run).toHaveBeenCalledOnce()
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      status: 'completed',
+      lastDispatchResult: expect.objectContaining({
+        status: 'deferred',
+        label: 'webgpu-compute-dispatch',
+        metrics: expect.objectContaining({
+          bindGroupCount: 1,
+          workgroupCount: [1, 1, 1],
+          submittedCommandBufferCount: 0,
+        }),
+      }),
+    })
   })
 
   it('falls back to texture handles for WebGPU bind groups when createView is unavailable', async () => {
@@ -1163,6 +1302,19 @@ describe('ComputeManager', () => {
       })
     )
     expect(run).toHaveBeenCalledOnce()
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      status: 'completed',
+      lastDispatchResult: expect.objectContaining({
+        status: 'completed',
+        label: 'Particle Integrate',
+        metrics: expect.objectContaining({
+          bindGroupCount: 1,
+          workgroupCount: [4, 2, 1],
+          submittedCommandBufferCount: 1,
+        }),
+      }),
+    })
   })
 
   it('can await submitted WebGPU queue work before continuing the compute task', async () => {
@@ -1905,6 +2057,7 @@ describe('ComputeManager', () => {
           ],
           boundRuntimeBindingCount: 0,
           boundRuntimeBindings: [],
+          lastDispatchResult: null,
         },
       ],
     })

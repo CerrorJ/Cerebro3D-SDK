@@ -352,6 +352,9 @@ export function formatPhaseEDogfoodTSLLabel(state: TSLState): string {
     firstGraph
       ? `provider:${firstGraph.providerAttached ? 'adapter' : 'none'}`
       : 'provider:none',
+    firstGraph?.lastActivationResult
+      ? `activation:${firstGraph.lastActivationResult.status}`
+      : 'activation:none',
     firstGraph
       ? `${firstGraph.id}:${firstGraph.status}/${firstGraph.boundRuntimeBindingCount}`
       : 'sample:none',
@@ -370,6 +373,9 @@ export function formatPhaseEDogfoodComputeLabel(state: ComputeState): string {
     firstTask
       ? `provider:${firstTask.providerAttached ? 'adapter' : 'none'}`
       : 'provider:none',
+    firstTask?.lastDispatchResult
+      ? `dispatch:${firstTask.lastDispatchResult.status}`
+      : 'dispatch:none',
     firstTask
       ? `${firstTask.id}:${firstTask.status}/${firstTask.boundRuntimeBindingCount}`
       : 'sample:none',

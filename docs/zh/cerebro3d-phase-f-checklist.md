@@ -1383,3 +1383,69 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前意义：
   - F1 Physics provider 从运行状态继续推进到 profiling/timing observability；
   - F6 自动化可以观测 provider 执行层指标，同时不暴露 Rapier profiler/runtime 对象。
+
+## 63. 2026-05-14 F2 Compute Provider Dispatch Result Update
+
+- `ComputeProvider.dispatchTask()` 现在可以返回 `ComputeProviderDispatchResult`。
+- dispatch result 当前包含：
+  - `status`: `completed` / `deferred` / `skipped`
+  - `label`
+  - `messages`
+  - `metrics.resourceCount`
+  - `metrics.runtimeBindingCount`
+  - `metrics.bindGroupCount`
+  - `metrics.workgroupCount`
+  - `metrics.submittedCommandBufferCount`
+  - `metrics.durationMs`
+- `ComputeTaskSnapshot` 新增 `lastDispatchResult`：
+  - 由 manager 归一化 provider 回传结果
+  - metric 必须是 finite non-negative number；计数类 metric 必须是整数
+  - `workgroupCount` 必须是 3 个正整数
+  - messages 会 trim 并过滤空字符串
+- `BasicComputeProvider` 默认回传 completed dispatch result。
+- `WebGPUComputeProvider` 默认回传：
+  - auto dispatch 时为 `completed`
+  - 只准备 runtime、未 auto dispatch 时为 `deferred`
+  - bind group / workgroup / submitted command buffer 等稳定 facade 指标
+- playground provider smoke 新增 step：
+  - `Compute provider dispatch result`
+- dogfood compute runtime label 新增 `dispatch:<status>` 信号。
+- `phase-f-provider-smoke.manifest.json` 与 TS evaluator 已将 `Compute provider dispatch result` 加入 allowed blocked step。
+- 新增测试覆盖：
+  - Basic provider 默认 dispatch result
+  - provider dispatch result normalization
+  - invalid dispatch result metric rejection
+  - WebGPU auto-dispatch result metrics
+- 当前意义：
+  - F2 Compute provider 从“能 dispatch”推进到“dispatch 后有可观测结果”；
+  - F6 自动化可以验证 compute provider 执行层结果，同时不暴露 GPU command encoder / pipeline / bind group runtime object。
+
+## 64. 2026-05-14 F3 TSL Provider Activation Result Update
+
+- `TSLProvider.compileGraph()` 现在可以返回 `TSLProviderActivationResult`。
+- activation result 当前包含：
+  - `status`: `compiled` / `applied` / `skipped`
+  - `label`
+  - `messages`
+  - `metrics.materialBindingCount`
+  - `metrics.runtimeBindingCount`
+  - `metrics.materialOverrideCount`
+  - `metrics.appliedObjectCount`
+  - `metrics.durationMs`
+- `TSLGraphSnapshot` 新增 `lastActivationResult`：
+  - 由 manager 归一化 provider 回传结果
+  - metric 必须是 finite non-negative number；计数类 metric 必须是整数
+  - messages 会 trim 并过滤空字符串
+  - manager 会在成功 activation 后补齐 material override / applied object / duration 等稳定 facade 指标
+- `BasicTSLProvider` 默认回传 compiled activation result。
+- playground provider smoke 新增 step：
+  - `TSL provider activation result`
+- dogfood TSL runtime label 新增 `activation:<status>` 信号。
+- `phase-f-provider-smoke.manifest.json` 与 TS evaluator 已将 `TSL provider activation result` 加入 allowed blocked step。
+- 新增测试覆盖：
+  - Basic provider 默认 activation result
+  - provider activation result normalization
+  - invalid activation result metric rejection
+- 当前意义：
+  - F3 TSL provider 从 lifecycle scaffold 推进到 activation result observability；
+  - F6 自动化可以验证 TSL provider 执行层结果，同时不暴露 Three.js material / node graph runtime object。

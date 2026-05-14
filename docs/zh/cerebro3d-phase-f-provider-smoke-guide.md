@@ -54,8 +54,8 @@ pnpm --filter playground run build
 
 | 能力线 | Provider 信号 | Lifecycle 信号 |
 | --- | --- | --- |
-| Compute | task `providerAttached` | provider dispatch |
-| TSL | graph `providerAttached` | provider activation / cleanup |
+| Compute | task `providerAttached`, `lastDispatchResult` | provider dispatch |
+| TSL | graph `providerAttached`, `lastActivationResult` | provider activation / cleanup |
 | WebGPU PostFX | effect `providerAttached` | provider enable / cleanup |
 | XR | session `providerAttached` | provider start / cleanup |
 | Physics | backend `providerAttached` | provider world start / step / cleanup |
@@ -239,8 +239,10 @@ pnpm --filter playground run smoke:provider-browser -- --debugging-url http://12
 6. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
 7. 允许 known blocked：
    - `Compute provider dispatch` on WebGL
+   - `Compute provider dispatch result` when an older adapter dispatches successfully without returning observability metadata
    - `WebGPU PostFX provider enable` on WebGL
    - `TSL provider selection precondition` without selection
+   - `TSL provider activation result` when an older adapter activates successfully without returning observability metadata
    - `Physics provider body preparation` without selection
    - `Physics provider contacts` when the smoke scene has no contact pair
    - `Physics provider body state` when physics body preparation is skipped

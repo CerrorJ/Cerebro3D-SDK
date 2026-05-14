@@ -1,6 +1,7 @@
 import type {
   ComputeProvider,
   ComputeProviderDispatchContext,
+  ComputeProviderDispatchResult,
   ComputeProviderResourceContext,
   ComputeProviderRuntimeViewContext,
   ComputeTaskDispatchSnapshot,
@@ -198,7 +199,7 @@ export interface WebGPUComputeProviderOptions {
   dispatch?(
     context: ComputeProviderDispatchContext,
     runtime: WebGPUComputeProviderDispatchRuntimeContext
-  ): void | Promise<void>
+  ): void | ComputeProviderDispatchResult | Promise<void | ComputeProviderDispatchResult>
 }
 
 interface WebGPUComputeTaskRuntime {
@@ -272,7 +273,9 @@ export function createWebGPUComputeProvider(
       deleteTaskRuntimeIfEmpty(tasks, context, runtime)
     },
 
-    async dispatchTask(context: ComputeProviderDispatchContext): Promise<void> {
+    async dispatchTask(
+      context: ComputeProviderDispatchContext
+    ): Promise<ComputeProviderDispatchResult> {
       const runtime = getTaskRuntime(tasks, context)
 
       if (!runtime) {
@@ -287,7 +290,7 @@ export function createWebGPUComputeProvider(
         await executeDispatchCommands(context, dispatchRuntime, options)
       }
 
-      await options.dispatch?.(
+      const customResult = await options.dispatch?.(
         {
           ...context,
           dispatch: context.dispatch
@@ -300,6 +303,24 @@ export function createWebGPUComputeProvider(
           runtimeBindings: context.runtimeBindings.map(cloneRuntimeBinding),
         },
         dispatchRuntime
+      )
+
+      return (
+        customResult ?? {
+          status: options.autoDispatch === true ? 'completed' : 'deferred',
+          label: context.dispatch?.label ?? 'webgpu-compute-dispatch',
+          metrics: {
+            resourceCount: dispatchRuntime.resources.length,
+            runtimeBindingCount: dispatchRuntime.runtimeViews.length,
+            bindGroupCount: dispatchRuntime.bindGroups.length,
+            workgroupCount: context.dispatch?.workgroups ?? null,
+            submittedCommandBufferCount: dispatchRuntime.commandBuffer ? 1 : 0,
+          },
+          messages:
+            options.autoDispatch === true
+              ? ['WebGPU compute dispatch commands were encoded.']
+              : ['WebGPU compute dispatch runtime was prepared without auto dispatch.'],
+        }
       )
     },
   }

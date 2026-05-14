@@ -122,6 +122,7 @@ describe('TSLManager', () => {
           boundObjects: [],
           boundRuntimeBindingCount: 0,
           boundRuntimeBindings: [],
+          lastActivationResult: null,
         },
       ],
     })
@@ -328,6 +329,20 @@ describe('TSLManager', () => {
       id: 'toon-surface',
       providerAttached: true,
       status: 'active',
+      lastActivationResult: {
+        status: 'applied',
+        label: 'Toon Surface',
+        metrics: {
+          materialBindingCount: 1,
+          runtimeBindingCount: 1,
+          materialOverrideCount: 1,
+          appliedObjectCount: 1,
+          durationMs: expect.any(Number),
+        },
+        messages: [],
+        activation: 1,
+        backend: 'webgpu',
+      },
     })
 
     await expect(manager.deactivateGraph('toon-surface')).resolves.toBe(true)
@@ -422,6 +437,25 @@ describe('TSLManager', () => {
         },
       ],
     })
+    expect(manager.state.graphs[0]).toMatchObject({
+      id: 'basic-toon',
+      providerAttached: true,
+      status: 'active',
+      lastActivationResult: {
+        status: 'applied',
+        label: 'Basic Toon',
+        metrics: {
+          materialBindingCount: 1,
+          runtimeBindingCount: 0,
+          materialOverrideCount: 1,
+          appliedObjectCount: 1,
+          durationMs: expect.any(Number),
+        },
+        messages: [],
+        activation: 1,
+        backend: 'webgpu',
+      },
+    })
 
     await expect(manager.deactivateGraph('basic-toon')).resolves.toBe(true)
 
@@ -432,6 +466,105 @@ describe('TSLManager', () => {
     })
 
     objectManager.disposeObject(mesh)
+  })
+
+  it('records tsl provider activation results on graph snapshots', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const sceneManager = new SceneManager()
+    const objectManager = new ObjectManager(sceneManager)
+    const materialManager = new MaterialManager(objectManager)
+    const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    mesh.name = 'hero'
+    objectManager.add(mesh)
+    const provider = {
+      compileGraph: vi.fn(async () => ({
+        status: 'compiled' as const,
+        label: '  Toon Compile  ',
+        metrics: {
+          materialBindingCount: 1,
+          runtimeBindingCount: 0,
+          durationMs: 0.5,
+        },
+        messages: [' compiled ', ''],
+      })),
+      createMaterialOverride: vi.fn(async () => undefined),
+      applyGraphToObject: vi.fn(async () => undefined),
+      disposeGraph: vi.fn(async () => undefined),
+    }
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager, {
+      objectResolver: objectManager,
+      materialManager,
+    })
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      provider,
+      materialBindings: [
+        {
+          objectName: 'hero',
+          color: '#ffaa00',
+        },
+      ],
+      activate: vi.fn(async () => undefined),
+      deactivate: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).resolves.toBeUndefined()
+
+    expect(manager.state.graphs[0]).toMatchObject({
+      id: 'toon-surface',
+      status: 'active',
+      lastActivationResult: {
+        status: 'applied',
+        label: 'Toon Compile',
+        metrics: {
+          materialBindingCount: 1,
+          runtimeBindingCount: 0,
+          materialOverrideCount: 1,
+          appliedObjectCount: 1,
+          durationMs: 0.5,
+        },
+        messages: ['compiled'],
+        activation: 1,
+        backend: 'webgpu',
+      },
+    })
+
+    objectManager.disposeObject(mesh)
+  })
+
+  it('rejects invalid tsl provider activation results', async () => {
+    const diagnosticsManager = createDiagnosticsManager()
+    const capabilityManager = createCapabilityStub('webgpu')
+    const provider = {
+      compileGraph: vi.fn(async () => ({
+        metrics: {
+          materialBindingCount: -1,
+        },
+      })),
+    }
+    const manager = new TSLManager(capabilityManager as never, diagnosticsManager)
+
+    manager.registerGraph({
+      id: 'toon-surface',
+      provider,
+      activate: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.activateGraph('toon-surface')).rejects.toMatchObject({
+      payload: {
+        code: TSL_ERROR_CODES.GRAPH_ACTIVATION_FAILED,
+        message:
+          'TSL provider activation result for graph "toon-surface" contains an invalid metric "materialBindingCount".',
+        context: expect.objectContaining({
+          graphId: 'toon-surface',
+          backend: 'webgpu',
+          activation: 1,
+          field: 'materialBindingCount',
+        }),
+      },
+    })
   })
 
   it('disposes tsl provider graphs and rolls back material bindings when provider apply fails', async () => {
@@ -713,6 +846,7 @@ describe('TSLManager', () => {
           boundObjects: [],
           boundRuntimeBindingCount: 0,
           boundRuntimeBindings: [],
+          lastActivationResult: null,
         },
       ],
     })

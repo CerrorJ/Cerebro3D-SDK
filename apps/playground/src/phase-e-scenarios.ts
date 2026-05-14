@@ -734,12 +734,24 @@ export async function runPhaseFProviderSmokeScenario(
 
   try {
     await engine.compute.runTask(PHASE_E_DOGFOOD_IDS.computeTask)
+    const dispatchedTask = engine.compute.state.tasks.find(
+      (task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask
+    )
     pushScenarioStep(
       scenario,
       'Compute provider dispatch',
       'passed',
       'Compute sample task dispatched through the provider path.',
       'Expected when the active backend supports compute and the provider runtime can create resources/views.'
+    )
+    pushScenarioStep(
+      scenario,
+      'Compute provider dispatch result',
+      dispatchedTask?.lastDispatchResult ? 'passed' : 'blocked',
+      dispatchedTask?.lastDispatchResult
+        ? `Provider reported ${dispatchedTask.lastDispatchResult.status} dispatch result for attempt ${dispatchedTask.lastDispatchResult.attempt}.`
+        : 'Compute provider dispatch completed without a provider dispatch result snapshot.',
+      'Expected from Phase F compute providers; blocked remains acceptable for older provider adapters that dispatch successfully without returning observability metadata.'
     )
   } catch (error) {
     const message = resolveScenarioErrorMessage(error)
@@ -781,12 +793,24 @@ export async function runPhaseFProviderSmokeScenario(
     if (preparedGraph) {
       try {
         await engine.tsl.activateGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+        const activatedGraph = engine.tsl.state.graphs.find(
+          (entry) => entry.id === PHASE_E_DOGFOOD_IDS.tslGraph
+        )
         pushScenarioStep(
           scenario,
           'TSL provider activation',
           'passed',
           `Activated provider-backed TSL graph on ${selection.name ?? selection.objectId}.`,
           'Expected when the selected object can satisfy material and runtime binding ownership.'
+        )
+        pushScenarioStep(
+          scenario,
+          'TSL provider activation result',
+          activatedGraph?.lastActivationResult ? 'passed' : 'blocked',
+          activatedGraph?.lastActivationResult
+            ? `Provider reported ${activatedGraph.lastActivationResult.status} activation result for activation ${activatedGraph.lastActivationResult.activation}.`
+            : 'TSL provider activation completed without a provider activation result snapshot.',
+          'Expected from Phase F TSL providers; blocked remains acceptable for older provider adapters that activate successfully without returning observability metadata.'
         )
       } catch (error) {
         const message = resolveScenarioErrorMessage(error)

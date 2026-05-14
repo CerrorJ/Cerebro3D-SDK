@@ -7,6 +7,9 @@ import type { CapabilityManager } from '../capabilities/CapabilityManager'
 import type {
   ComputeProvider,
   ComputeProviderDispatchContext,
+  ComputeProviderDispatchMetrics,
+  ComputeProviderDispatchResult,
+  ComputeProviderDispatchResultSnapshot,
   ComputeProviderResourceContext,
   ComputeProviderRuntimeViewContext,
   ComputeResourceAccess,
@@ -61,6 +64,7 @@ interface InternalComputeTaskEntry {
   lastDurationMs: number | null
   lastErrorMessage: string | null
   boundRuntimeBindings: ComputeTaskRuntimeBindingSnapshot[]
+  lastDispatchResult: ComputeProviderDispatchResultSnapshot | null
 }
 
 interface InternalActiveResourceClaim {
@@ -210,6 +214,7 @@ export class ComputeManager implements LifecycleParticipant {
       lastDurationMs: null,
       lastErrorMessage: null,
       boundRuntimeBindings: [],
+      lastDispatchResult: null,
     }
 
     this.tasks.set(id, entry)
@@ -359,6 +364,7 @@ export class ComputeManager implements LifecycleParticipant {
     entry.lastCompletedAt = null
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
+    entry.lastDispatchResult = null
     entry.boundRuntimeBindings = resolvedRuntimeBindings.map((binding) => binding.snapshot)
 
     this.diagnosticsManager.recordEvent({
@@ -554,6 +560,7 @@ export class ComputeManager implements LifecycleParticipant {
           : task.runtimeBindings.map((binding) =>
               this.toTaskRuntimeBindingSnapshot(binding)
             ),
+      lastDispatchResult: task.lastDispatchResult,
     }
   }
 
@@ -1338,7 +1345,7 @@ export class ComputeManager implements LifecycleParticipant {
     resources: ResolvedComputeTaskBinding[],
     runtimeViews: ResolvedComputeTaskRuntimeBinding[]
   ): Promise<void> {
-    await task.provider?.dispatchTask?.(
+    const result = await task.provider?.dispatchTask?.(
       this.toProviderDispatchContext(
         backend,
         attempt,
@@ -1348,6 +1355,15 @@ export class ComputeManager implements LifecycleParticipant {
         runtimeViews.map((binding) => binding.snapshot)
       )
     )
+
+    if (result !== undefined) {
+      task.lastDispatchResult = this.toProviderDispatchResultSnapshot(
+        backend,
+        attempt,
+        task,
+        result
+      )
+    }
   }
 
   private async destroyProviderRuntime(
@@ -1605,6 +1621,246 @@ export class ComputeManager implements LifecycleParticipant {
       resourceBindings,
       runtimeBindings,
     }
+  }
+
+  private toProviderDispatchResultSnapshot(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    task: InternalComputeTaskEntry,
+    result: ComputeProviderDispatchResult
+  ): ComputeProviderDispatchResultSnapshot {
+    if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        level: 'error',
+        message: `Compute provider dispatch result for task "${task.id}" requires an object when provided.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend,
+          attempt,
+        },
+      })
+    }
+
+    const status = result.status ?? 'completed'
+
+    if (!['completed', 'deferred', 'skipped'].includes(status)) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        level: 'error',
+        message: `Compute provider dispatch result for task "${task.id}" contains an invalid status.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend,
+          attempt,
+          status,
+        },
+      })
+    }
+
+    return {
+      status,
+      label: result.label?.trim() || null,
+      metrics: this.toProviderDispatchMetricsSnapshot(backend, attempt, task, result.metrics),
+      messages: this.toProviderDispatchMessages(backend, attempt, task, result.messages),
+      attempt,
+      backend,
+    }
+  }
+
+  private toProviderDispatchMetricsSnapshot(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    task: InternalComputeTaskEntry,
+    metrics: ComputeProviderDispatchMetrics | null | undefined
+  ): ComputeProviderDispatchResultSnapshot['metrics'] {
+    if (metrics === undefined || metrics === null) {
+      return {
+        resourceCount: null,
+        runtimeBindingCount: null,
+        bindGroupCount: null,
+        workgroupCount: null,
+        submittedCommandBufferCount: null,
+        durationMs: null,
+      }
+    }
+
+    if (typeof metrics !== 'object' || Array.isArray(metrics)) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        level: 'error',
+        message: `Compute provider dispatch result for task "${task.id}" requires metrics to be an object when provided.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend,
+          attempt,
+        },
+      })
+    }
+
+    return {
+      resourceCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'resourceCount',
+        false
+      ),
+      runtimeBindingCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'runtimeBindingCount',
+        false
+      ),
+      bindGroupCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'bindGroupCount',
+        false
+      ),
+      workgroupCount: this.toProviderDispatchWorkgroupCount(
+        backend,
+        attempt,
+        task,
+        metrics.workgroupCount
+      ),
+      submittedCommandBufferCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'submittedCommandBufferCount',
+        false
+      ),
+      durationMs: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'durationMs',
+        true
+      ),
+    }
+  }
+
+  private toProviderDispatchMetricValue(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    task: InternalComputeTaskEntry,
+    metrics: ComputeProviderDispatchMetrics,
+    field: keyof ComputeProviderDispatchMetrics,
+    allowFloat: boolean
+  ): number | null {
+    const value = metrics[field]
+
+    if (value === undefined || value === null) {
+      return null
+    }
+
+    if (
+      typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      (!allowFloat && !Number.isInteger(value))
+    ) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        level: 'error',
+        message: `Compute provider dispatch result for task "${task.id}" contains an invalid metric "${field}".`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend,
+          attempt,
+          field,
+          value,
+        },
+      })
+    }
+
+    return value
+  }
+
+  private toProviderDispatchWorkgroupCount(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    task: InternalComputeTaskEntry,
+    workgroups: ComputeProviderDispatchMetrics['workgroupCount']
+  ): [number, number, number] | null {
+    if (workgroups === undefined || workgroups === null) {
+      return null
+    }
+
+    if (
+      !Array.isArray(workgroups) ||
+      workgroups.length !== 3 ||
+      workgroups.some((value) => !this.isPositiveInteger(value))
+    ) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        level: 'error',
+        message: `Compute provider dispatch result for task "${task.id}" contains an invalid workgroupCount metric.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend,
+          attempt,
+          workgroups,
+        },
+      })
+    }
+
+    return [workgroups[0], workgroups[1], workgroups[2]]
+  }
+
+  private toProviderDispatchMessages(
+    backend: ComputeTaskBackend,
+    attempt: number,
+    task: InternalComputeTaskEntry,
+    messages: string[] | null | undefined
+  ): string[] {
+    if (messages === undefined || messages === null) {
+      return []
+    }
+
+    if (
+      !Array.isArray(messages) ||
+      messages.some((message) => typeof message !== 'string')
+    ) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_FAILED,
+        level: 'error',
+        message: `Compute provider dispatch result for task "${task.id}" requires messages to be a string array when provided.`,
+        module: 'ComputeManager',
+        phase: 'runtime',
+        action: 'runTask',
+        context: {
+          taskId: task.id,
+          backend,
+          attempt,
+        },
+      })
+    }
+
+    return messages.map((message) => message.trim()).filter((message) => message.length > 0)
   }
 
   private toRuntimeBindingContext(

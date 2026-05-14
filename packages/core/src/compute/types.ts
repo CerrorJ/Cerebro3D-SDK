@@ -78,12 +78,30 @@ export interface ComputeProviderDispatchContext {
   runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
 }
 
+export interface ComputeProviderDispatchMetrics {
+  resourceCount?: number | null
+  runtimeBindingCount?: number | null
+  bindGroupCount?: number | null
+  workgroupCount?: ComputeWorkgroupCount | null
+  submittedCommandBufferCount?: number | null
+  durationMs?: number | null
+}
+
+export interface ComputeProviderDispatchResult {
+  status?: 'completed' | 'deferred' | 'skipped' | null
+  label?: string | null
+  metrics?: ComputeProviderDispatchMetrics | null
+  messages?: string[] | null
+}
+
 export interface ComputeProvider {
   createResource?(context: ComputeProviderResourceContext): void | Promise<void>
   destroyResource?(context: ComputeProviderResourceContext): void | Promise<void>
   createRuntimeView?(context: ComputeProviderRuntimeViewContext): void | Promise<void>
   disposeRuntimeView?(context: ComputeProviderRuntimeViewContext): void | Promise<void>
-  dispatchTask?(context: ComputeProviderDispatchContext): void | Promise<void>
+  dispatchTask?(
+    context: ComputeProviderDispatchContext
+  ): void | ComputeProviderDispatchResult | Promise<void | ComputeProviderDispatchResult>
 }
 
 export interface ComputeResourceDefinition {
@@ -208,6 +226,25 @@ export interface ComputeTaskSnapshot {
   boundResources: ComputeTaskResourceBindingSnapshot[]
   boundRuntimeBindingCount: number
   boundRuntimeBindings: ComputeTaskRuntimeBindingSnapshot[]
+  lastDispatchResult: ComputeProviderDispatchResultSnapshot | null
+}
+
+export interface ComputeProviderDispatchMetricsSnapshot {
+  resourceCount: number | null
+  runtimeBindingCount: number | null
+  bindGroupCount: number | null
+  workgroupCount: ComputeWorkgroupCount | null
+  submittedCommandBufferCount: number | null
+  durationMs: number | null
+}
+
+export interface ComputeProviderDispatchResultSnapshot {
+  status: 'completed' | 'deferred' | 'skipped'
+  label: string | null
+  metrics: ComputeProviderDispatchMetricsSnapshot
+  messages: string[]
+  attempt: number
+  backend: ComputeTaskBackend
 }
 
 export interface ComputeState {

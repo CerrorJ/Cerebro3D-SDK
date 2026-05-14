@@ -3,6 +3,7 @@ import type {
   TSLMaterialBindingSnapshot,
   TSLObjectTransformSnapshot,
   TSLProvider,
+  TSLProviderActivationResult,
   TSLProviderApplyContext,
   TSLProviderDisposeContext,
   TSLProviderGraphContext,
@@ -10,7 +11,9 @@ import type {
 } from './types'
 
 export interface BasicTSLProviderOptions {
-  compileGraph?(context: TSLProviderGraphContext): void | Promise<void>
+  compileGraph?(
+    context: TSLProviderGraphContext
+  ): void | TSLProviderActivationResult | Promise<void | TSLProviderActivationResult>
   createMaterialOverride?(
     context: TSLProviderMaterialOverrideContext
   ): void | Promise<void>
@@ -53,7 +56,9 @@ export function createBasicTSLProvider(
   const graphs = new Map<string, BasicTSLProviderGraphRuntime>()
 
   return {
-    async compileGraph(context: TSLProviderGraphContext): Promise<void> {
+    async compileGraph(
+      context: TSLProviderGraphContext
+    ): Promise<TSLProviderActivationResult> {
       graphs.set(toGraphRuntimeKey(context), {
         graphId: context.graphId,
         graphLabel: context.graphLabel,
@@ -63,7 +68,18 @@ export function createBasicTSLProvider(
         materialOverrideCount: 0,
         appliedObjectIds: [],
       })
-      await options.compileGraph?.(cloneGraphContext(context))
+      const result = await options.compileGraph?.(cloneGraphContext(context))
+
+      return (
+        result ?? {
+          status: 'compiled',
+          label: context.graphLabel ?? context.graphId,
+          metrics: {
+            materialBindingCount: context.materialBindings.length,
+            runtimeBindingCount: context.runtimeBindings.length,
+          },
+        }
+      )
     },
 
     async createMaterialOverride(

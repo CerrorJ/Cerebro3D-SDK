@@ -16,8 +16,10 @@
   ],
   "allowedBlockedStepLabels": [
     "Compute provider dispatch",
+    "Compute provider dispatch result",
     "TSL provider selection precondition",
     "TSL provider activation",
+    "TSL provider activation result",
     "WebGPU PostFX provider enable",
     "XR provider start",
     "Physics provider body preparation",

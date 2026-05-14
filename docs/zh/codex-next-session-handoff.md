@@ -1279,3 +1279,45 @@
   - `pnpm --filter playground run smoke:provider-report:fixture`
   - `pnpm --filter playground run smoke:provider-report:selftest`
   - `pnpm --filter playground run build`
+
+## 66. 2026-05-14 F2 Compute Provider Dispatch Result Follow-up
+
+- 本轮继续推进 F2 compute provider observability：
+  - `ComputeProvider.dispatchTask()` 可返回 `ComputeProviderDispatchResult`
+  - `ComputeTaskSnapshot` 新增 `lastDispatchResult`
+  - manager 会归一化 status / label / metrics / messages，并拒绝非法 metric、workgroupCount、messages
+  - `BasicComputeProvider` 默认回传 completed dispatch result
+  - `WebGPUComputeProvider` 默认回传 completed/deferred dispatch result 与 bind group / workgroup / submitted command buffer 指标
+  - public index 已导出 dispatch result / metrics 类型
+- playground / F6 smoke 已接入：
+  - dogfood compute label 新增 `dispatch:<status>`
+  - provider smoke 新增 `Compute provider dispatch result`
+  - smoke manifest / TS evaluator 允许旧 adapter 在缺少 dispatch result 时 blocked
+  - provider smoke guide 与 Phase F checklist 已同步
+- 当前推荐口径：
+  - F2 已从 provider dispatch path 推进到 dispatch result observability
+  - F6 自动化现在能验证 compute provider 执行层结果，但仍保持 facade-only，不暴露 GPU runtime object
+- 本轮已验通：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run smoke:provider-report:selftest`
+  - `pnpm --filter playground run build`
+
+## 67. 2026-05-14 F3 TSL Provider Activation Result Follow-up
+
+- 本轮继续推进 F3 TSL provider observability：
+  - `TSLProvider.compileGraph()` 可返回 `TSLProviderActivationResult`
+  - `TSLGraphSnapshot` 新增 `lastActivationResult`
+  - manager 会归一化 status / label / metrics / messages，并拒绝非法 metric 或 messages
+  - manager 会在 activation 成功后补齐 material binding、runtime binding、material override、applied object、duration 等稳定 facade 指标
+  - `BasicTSLProvider` 默认回传 compiled activation result
+  - public index 已导出 activation result / metrics 类型
+- playground / F6 smoke 已接入：
+  - dogfood TSL label 新增 `activation:<status>`
+  - provider smoke 新增 `TSL provider activation result`
+  - smoke manifest / TS evaluator 允许旧 adapter 在缺少 activation result 时 blocked
+  - provider smoke guide 与 Phase F checklist 已同步
+- 当前推荐口径：
+  - F3 已从 provider lifecycle scaffold 推进到 activation result observability
+  - F6 自动化现在能验证 TSL provider 执行层结果，但仍保持 facade-only，不暴露 Three.js material / node graph runtime object
