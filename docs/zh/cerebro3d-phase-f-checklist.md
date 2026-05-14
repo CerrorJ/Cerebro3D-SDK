@@ -1188,3 +1188,28 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前意义：
   - F6 provider smoke 的约定不再只散落在文档和脚本常量里；
   - 后续 browser automation / CI-adjacent job 可以读取 manifest 作为 contract source。
+
+## 55. 2026-05-14 F6 Browser Automation Execution Update
+
+- playground 页面新增受控 browser automation bridge：
+  - `window.__CEREBRO3D_PLAYGROUND_AUTOMATION__.getSnapshot()`
+  - `window.__CEREBRO3D_PLAYGROUND_AUTOMATION__.runProviderSmoke()`
+- bridge 只返回：
+  - engine ready 状态
+  - status message
+  - dogfood report snapshot
+  - provider smoke evaluation
+- 不暴露底层 GPU/WebXR/physics runtime 实例。
+- 新增 `apps/playground/scripts/run-phase-f-provider-browser-smoke.mjs`。
+- `apps/playground/package.json` 新增：
+  - `smoke:provider-browser`
+- browser runner 当前通过 Chrome DevTools Protocol：
+  - 启动或连接 Chrome/Edge
+  - 打开 playground URL
+  - 等待 automation bridge ready
+  - 执行 `provider-smoke-suite`
+  - 复用 provider smoke evaluator 输出 report/evaluation JSON
+- `apps/playground/README.md` 与 provider smoke guide 已补浏览器执行层命令。
+- 当前意义：
+  - F6 从“导出后离线判定”继续推进到“真实页面执行 + 同一 evaluator 判定”；
+  - 后续 CI-adjacent job 可以先以 dev server + CDP runner 形态接入。

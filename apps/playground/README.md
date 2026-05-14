@@ -77,6 +77,15 @@ pnpm --filter playground run smoke:provider-report:fixture
 pnpm --filter playground run smoke:provider-report:selftest
 ```
 
+如果本机已经启动 playground dev server，也可以直接用浏览器执行层跑真实页面：
+
+```bash
+pnpm --filter playground run dev
+pnpm --filter playground run smoke:provider-browser -- --url http://127.0.0.1:5173
+```
+
+`smoke:provider-browser` 会通过 Chrome DevTools Protocol 启动或连接 Chrome/Edge，等待 playground automation bridge ready，运行 provider smoke，然后复用同一套 evaluator 输出 report/evaluation JSON。
+
 退出码约定：
 
 - `0`：provider smoke report 可作为自动化通过信号

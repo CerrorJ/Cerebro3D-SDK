@@ -61,6 +61,7 @@ import {
   createPhaseEDogfoodReportFileName,
   serializePhaseEDogfoodReport,
   type PhaseEDogfoodReportFormat,
+  type PhaseEDogfoodReportSnapshot,
 } from './phase-e-report'
 import {
   buildCurrentPhaseEDogfoodReport,
@@ -68,7 +69,10 @@ import {
   getPhaseEDogfoodScenarioRunningState,
   runPhaseEDogfoodScenarioSession,
 } from './phase-e-dogfood-session'
-import { evaluatePhaseFProviderSmokeReport } from './phase-f-provider-smoke'
+import {
+  evaluatePhaseFProviderSmokeReport,
+  type PhaseFProviderSmokeEvaluation,
+} from './phase-f-provider-smoke'
 
 interface PhaseEDogfoodCard {
   id: string
@@ -94,6 +98,31 @@ interface PhaseEScenarioHistoryEntry {
   detail: string
   countsLabel: string
   timestampLabel: string
+}
+
+interface PlaygroundAutomationSnapshot {
+  bridgeVersion: 1
+  engineReady: boolean
+  statusMessage: string
+  report: PhaseEDogfoodReportSnapshot
+  providerSmokeEvaluation: PhaseFProviderSmokeEvaluation
+}
+
+interface PlaygroundAutomationProviderSmokeResult
+  extends PlaygroundAutomationSnapshot {
+  ok: boolean
+}
+
+interface PlaygroundAutomationBridge {
+  version: 1
+  getSnapshot: () => PlaygroundAutomationSnapshot
+  runProviderSmoke: () => Promise<PlaygroundAutomationProviderSmokeResult>
+}
+
+declare global {
+  interface Window {
+    __CEREBRO3D_PLAYGROUND_AUTOMATION__?: PlaygroundAutomationBridge
+  }
 }
 
 const engineRef = shallowRef<CerebroEngine | null>(null)
@@ -294,11 +323,13 @@ const sampleEnvironmentUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
 
 onMounted(() => {
   window.addEventListener('resize', handleWindowResize)
+  publishPlaygroundAutomationBridge()
   void bootstrapEngine()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleWindowResize)
+  delete window.__CEREBRO3D_PLAYGROUND_AUTOMATION__
   cleanupSubscriptions()
 
   if (engineRef.value) {
@@ -1711,6 +1742,37 @@ const phaseFProviderSmokeEvaluation = computed(() =>
 const phaseEDogfoodReportPreview = computed(() =>
   serializePhaseEDogfoodReport(phaseEDogfoodReportSnapshot.value, 'json').content
 )
+
+const createPlaygroundAutomationSnapshot = (): PlaygroundAutomationSnapshot => ({
+  bridgeVersion: 1,
+  engineReady: engineRef.value !== null,
+  statusMessage: statusMessage.value,
+  report: phaseEDogfoodReportSnapshot.value,
+  providerSmokeEvaluation: phaseFProviderSmokeEvaluation.value,
+})
+
+const publishPlaygroundAutomationBridge = () => {
+  window.__CEREBRO3D_PLAYGROUND_AUTOMATION__ = {
+    version: 1,
+    getSnapshot: createPlaygroundAutomationSnapshot,
+    runProviderSmoke: async () => {
+      if (!engineRef.value) {
+        return {
+          ok: false,
+          ...createPlaygroundAutomationSnapshot(),
+        }
+      }
+
+      await runPhaseEScenario('provider-smoke-suite')
+      await nextTick()
+
+      return {
+        ok: true,
+        ...createPlaygroundAutomationSnapshot(),
+      }
+    },
+  }
+}
 
 const copyPhaseEDogfoodReport = async (format: PhaseEDogfoodReportFormat) => {
   if (!navigator.clipboard) {

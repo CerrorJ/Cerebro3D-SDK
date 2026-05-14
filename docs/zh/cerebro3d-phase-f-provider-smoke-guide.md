@@ -197,14 +197,38 @@ pnpm --filter playground run smoke:provider-report:selftest
 
 ## 6. 自动化建议
 
-当前 F6 第一笔仍是 playground 内 workflow，不是独立 CI job。
+当前 F6 已经有两层自动化入口：
 
-后续自动化可以按以下顺序推进：
+- 离线 report evaluator：读取已导出的 dogfood report JSON。
+- 浏览器执行层：打开 playground，运行 provider smoke，再把 report 交给同一套 evaluator。
+
+离线 evaluator：
+
+```bash
+pnpm --filter playground run smoke:provider-report -- path/to/provider-smoke-report.json
+pnpm --filter playground run smoke:provider-report:fixture
+pnpm --filter playground run smoke:provider-report:selftest
+```
+
+浏览器执行层要求 playground dev server 已经启动：
+
+```bash
+pnpm --filter playground run dev
+pnpm --filter playground run smoke:provider-browser -- --url http://127.0.0.1:5173
+```
+
+也可以连接已经开启 remote debugging 的 Chrome/Edge：
+
+```bash
+pnpm --filter playground run smoke:provider-browser -- --debugging-url http://127.0.0.1:9222
+```
+
+浏览器执行层按以下顺序运行：
 
 1. 保持 `provider-smoke-suite` 作为 canonical scenario id。
-2. 在 browser smoke 中启动 playground。
-3. 点击 `Run Provider Smoke`。
-4. 读取 dogfood report JSON。
+2. 通过 playground automation bridge 等待 engine ready。
+3. 执行 `provider-smoke-suite`。
+4. 读取 dogfood report JSON 与 provider smoke evaluation。
 5. 调用 `evaluatePhaseFProviderSmokeReport(report)`。
 6. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
 7. 允许 known blocked：
@@ -213,6 +237,8 @@ pnpm --filter playground run smoke:provider-report:selftest
    - `TSL provider selection precondition` without selection
    - `Physics provider body preparation` without selection
 8. 对所有 unexpected `failed` 直接标记回归。
+
+playground 暴露的 browser bridge 只返回 report/evaluation/status 这类业务层数据，不暴露底层 GPU/WebXR/physics runtime 实例。
 
 ## 7. 当前边界
 
