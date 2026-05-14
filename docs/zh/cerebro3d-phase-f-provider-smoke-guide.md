@@ -217,6 +217,12 @@ pnpm --filter playground run dev
 pnpm --filter playground run smoke:provider-browser -- --url http://127.0.0.1:5173
 ```
 
+也可以使用一键入口，由 runner 临时启动 playground dev server：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --output smoke/latest-provider-browser-smoke.report.json
+```
+
 也可以连接已经开启 remote debugging 的 Chrome/Edge：
 
 ```bash

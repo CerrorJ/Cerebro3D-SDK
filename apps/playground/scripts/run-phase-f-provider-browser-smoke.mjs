@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { evaluateProviderSmokeReport } from './evaluate-phase-f-provider-smoke.mjs'
 
+const scriptDir = dirname(fileURLToPath(import.meta.url))
+const playgroundRoot = resolve(scriptDir, '..')
 const DEFAULT_PLAYGROUND_URL = 'http://127.0.0.1:5173'
 const DEFAULT_DEBUG_PORT = 9222
 const DEFAULT_TIMEOUT_MS = 120_000
@@ -22,8 +24,15 @@ async function main() {
   }
 
   let cleanup = async () => {}
+  let serverCleanup = async () => {}
 
   try {
+    if (options.serve) {
+      const server = await launchPlaygroundServer(options)
+
+      serverCleanup = server.cleanup
+    }
+
     const session = options.debuggingUrl
       ? { debuggingUrl: options.debuggingUrl, cleanup }
       : await launchBrowser(options)
@@ -44,6 +53,10 @@ async function main() {
         report: result.report,
       }
 
+      if (options.output) {
+        await writeJsonArtifact(options.output, output)
+      }
+
       console.log(JSON.stringify(output, null, 2))
 
       if (!evaluation.automationReady) {
@@ -56,6 +69,41 @@ async function main() {
     if (!options.keepBrowser) {
       await cleanup()
     }
+
+    if (options.serve) {
+      await serverCleanup()
+    }
+  }
+}
+
+async function launchPlaygroundServer(options) {
+  const viteBin = resolve(playgroundRoot, 'node_modules/vite/bin/vite.js')
+
+  if (!fileExists(viteBin)) {
+    throw new Error(`Unable to locate Vite CLI at ${viteBin}.`)
+  }
+
+  const serverUrl = new URL(options.url)
+  const host = serverUrl.hostname || '127.0.0.1'
+  const port = serverUrl.port || (serverUrl.protocol === 'https:' ? '443' : '80')
+  const child = spawn(
+    process.execPath,
+    [viteBin, '--host', host, '--port', port, '--strictPort'],
+    {
+      cwd: playgroundRoot,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    }
+  )
+  const state = createChildProcessState(child)
+
+  await waitForHttp(options.url, options.timeoutMs, () => state)
+
+  return {
+    cleanup: async () => {
+      child.kill()
+      await wait(500)
+    },
   }
 }
 
@@ -91,18 +139,9 @@ async function launchBrowser(options) {
     stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
   })
-  let stderr = ''
+  const state = createChildProcessState(child)
 
-  child.stderr?.setEncoding('utf8')
-  child.stderr?.on('data', (chunk) => {
-    stderr += chunk
-  })
-
-  await waitForCdp(debuggingUrl, options.timeoutMs, () => ({
-    exited: child.exitCode !== null,
-    exitCode: child.exitCode,
-    stderr,
-  }))
+  await waitForCdp(debuggingUrl, options.timeoutMs, () => state)
 
   return {
     debuggingUrl,
@@ -200,12 +239,7 @@ async function waitForCdp(debuggingUrl, timeoutMs, getBrowserState) {
     const browserState = getBrowserState?.()
 
     if (browserState?.exited) {
-      const detail = browserState.stderr?.trim()
-      const suffix = detail ? `\n${detail}` : ''
-
-      throw new Error(
-        `Browser exited before CDP became ready with code ${browserState.exitCode}.${suffix}`
-      )
+      throw new Error(formatExitedProcessError('Browser', browserState))
     }
 
     try {
@@ -222,6 +256,32 @@ async function waitForCdp(debuggingUrl, timeoutMs, getBrowserState) {
   }
 
   throw new Error(`Timed out waiting for CDP endpoint at ${debuggingUrl}.`)
+}
+
+async function waitForHttp(url, timeoutMs, getServerState) {
+  const startedAt = Date.now()
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const serverState = getServerState?.()
+
+    if (serverState?.exited) {
+      throw new Error(formatExitedProcessError('Playground server', serverState))
+    }
+
+    try {
+      const response = await fetch(url)
+
+      if (response.ok) {
+        return
+      }
+    } catch {
+      // The dev server may still be starting.
+    }
+
+    await wait(100)
+  }
+
+  throw new Error(`Timed out waiting for playground server at ${url}.`)
 }
 
 class CdpClient {
@@ -339,6 +399,8 @@ function parseArgs(args) {
     timeoutMs: DEFAULT_TIMEOUT_MS,
     keepBrowser: false,
     headed: false,
+    serve: false,
+    output: null,
   }
 
   for (let index = 0; index < args.length; index += 1) {
@@ -360,6 +422,10 @@ function parseArgs(args) {
       options.keepBrowser = true
     } else if (arg === '--headed') {
       options.headed = true
+    } else if (arg === '--serve') {
+      options.serve = true
+    } else if (arg === '--output') {
+      options.output = resolve(readArgValue(args, (index += 1), arg))
     } else if (arg === '--help' || arg === '-h') {
       printHelp()
       process.exit(0)
@@ -417,6 +483,37 @@ function fileExists(path) {
   return existsSync(path)
 }
 
+async function writeJsonArtifact(outputPath, payload) {
+  await mkdir(dirname(outputPath), { recursive: true })
+  await writeFile(outputPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+}
+
+function createChildProcessState(child) {
+  const state = {
+    exited: false,
+    exitCode: null,
+    stderr: '',
+  }
+
+  child.stderr?.setEncoding('utf8')
+  child.stderr?.on('data', (chunk) => {
+    state.stderr += chunk
+  })
+  child.on('exit', (code) => {
+    state.exited = true
+    state.exitCode = code
+  })
+
+  return state
+}
+
+function formatExitedProcessError(label, state) {
+  const detail = state.stderr?.trim()
+  const suffix = detail ? `\n${detail}` : ''
+
+  return `${label} exited before it became ready with code ${state.exitCode}.${suffix}`
+}
+
 function formatRuntimeException(exceptionDetails) {
   const description = exceptionDetails.exception?.description
   const text = exceptionDetails.text
@@ -442,6 +539,8 @@ Options:
   --timeout-ms <ms>        Browser and scenario timeout. Default: ${DEFAULT_TIMEOUT_MS}
   --keep-browser           Leave launched browser open after the run.
   --headed                 Launch a visible browser window instead of headless mode.
+  --serve                  Start the playground dev server for this run.
+  --output <path>          Write the full smoke output JSON to a file.
 `)
 }
 

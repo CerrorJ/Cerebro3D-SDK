@@ -18,9 +18,9 @@ export const ALLOWED_BLOCKED_STEP_LABELS = new Set(
 export const PROVIDER_KEYS = manifest.providerKeys.map(String)
 
 async function main() {
-  const inputPath = process.argv[2]
+  const inputPath = process.argv.slice(2).find((arg) => arg !== '--')
   const input = inputPath ? await readFile(inputPath, 'utf8') : await readStdin()
-  const report = JSON.parse(input)
+  const report = unwrapProviderSmokeReport(JSON.parse(input))
   const evaluation = evaluateProviderSmokeReport(report)
 
   console.log(JSON.stringify(evaluation, null, 2))
@@ -30,6 +30,12 @@ async function main() {
       ? Number(manifest.exitCodes?.matchedButNotReady ?? 1)
       : Number(manifest.exitCodes?.notRunOrInvalid ?? 2)
   }
+}
+
+export function unwrapProviderSmokeReport(payload) {
+  return payload?.report?.scenarioReport && payload?.report?.runtimeContext
+    ? payload.report
+    : payload
 }
 
 export function evaluateProviderSmokeReport(report) {

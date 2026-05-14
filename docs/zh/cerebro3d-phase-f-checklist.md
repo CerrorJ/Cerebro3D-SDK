@@ -1213,3 +1213,19 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前意义：
   - F6 从“导出后离线判定”继续推进到“真实页面执行 + 同一 evaluator 判定”；
   - 后续 CI-adjacent job 可以先以 dev server + CDP runner 形态接入。
+
+## 56. 2026-05-14 F6 Browser Smoke Serve Mode Update
+
+- `apps/playground/scripts/run-phase-f-provider-browser-smoke.mjs` 新增 `--serve` 模式：
+  - 临时启动 playground Vite dev server
+  - 等待 playground URL ready
+  - 执行 CDP browser smoke
+  - 结束后清理 dev server
+- `apps/playground/package.json` 新增：
+  - `smoke:provider-browser:serve`
+- browser runner 同时支持 `--output <path>`，可把完整 smoke output 写入 JSON 文件。
+- CLI evaluator 现在同时接受裸 dogfood report 与 browser smoke output envelope。
+- README 与 provider smoke guide 已补一键命令。
+- 当前意义：
+  - F6 browser smoke 从“需要外部先启动 dev server”推进到单命令执行；
+  - 后续 CI-adjacent job 可以直接复用 `smoke:provider-browser:serve`。
