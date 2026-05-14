@@ -13,12 +13,19 @@ import type {
   PhysicsProviderStepResult,
   PhysicsProviderStepContext,
   PhysicsProviderWorldContext,
+  PhysicsProviderStepMetrics,
   PhysicsBackendSnapshot,
   PhysicsBodyDefinition,
+  PhysicsBodyActivationDefinition,
+  PhysicsBodyActivationSnapshot,
+  PhysicsBodyProviderStateSnapshot,
+  PhysicsDebugLineSnapshot,
+  PhysicsStepMetricsSnapshot,
   PhysicsBodyFilterDefinition,
   PhysicsBodyFilterSnapshot,
   PhysicsBodyMaterialDefinition,
   PhysicsBodyMaterialSnapshot,
+  PhysicsContactEventSnapshot,
   PhysicsBodyRuntimeBindingContext,
   PhysicsBodyRuntimeBindingSnapshot,
   PhysicsBodyShapeDefinition,
@@ -73,6 +80,9 @@ interface InternalPhysicsWorldEntry {
   lastErrorMessage: string | null
   boundBackends: PhysicsWorldBackendBindingSnapshot[]
   boundRuntimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+  recentContacts: PhysicsContactEventSnapshot[]
+  recentDebugLines: PhysicsDebugLineSnapshot[]
+  recentStepMetrics: PhysicsStepMetricsSnapshot | null
 }
 
 interface InternalPhysicsBodyEntry {
@@ -85,9 +95,11 @@ interface InternalPhysicsBodyEntry {
   shape: PhysicsBodyShapeDefinition | null
   material: PhysicsBodyMaterialDefinition | null
   filter: PhysicsBodyFilterDefinition | null
+  activation: PhysicsBodyActivationDefinition | null
   coordinate: PhysicsBodyDefinition['coordinate']
   decoordinate: PhysicsBodyDefinition['decoordinate']
   boundRuntimeBinding: PhysicsBodyRuntimeBindingSnapshot | null
+  providerState: PhysicsBodyProviderStateSnapshot | null
 }
 
 interface InternalActiveBackendClaim {
@@ -235,6 +247,9 @@ export class PhysicsManager implements LifecycleParticipant {
       lastErrorMessage: null,
       boundBackends: [],
       boundRuntimeBindings: [],
+      recentContacts: [],
+      recentDebugLines: [],
+      recentStepMetrics: null,
     }
 
     this.worlds.set(id, entry)
@@ -330,9 +345,11 @@ export class PhysicsManager implements LifecycleParticipant {
       shape: definition.shape ?? null,
       material: definition.material ?? null,
       filter: definition.filter ?? null,
+      activation: definition.activation ?? null,
       coordinate: definition.coordinate,
       decoordinate: definition.decoordinate,
       boundRuntimeBinding: null,
+      providerState: null,
     }
 
     this.bodies.set(id, body)
@@ -485,6 +502,9 @@ export class PhysicsManager implements LifecycleParticipant {
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
     entry.boundBackends = []
+    entry.recentContacts = []
+    entry.recentDebugLines = []
+    entry.recentStepMetrics = null
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -593,6 +613,9 @@ export class PhysicsManager implements LifecycleParticipant {
       entry.lastDurationMs = completedAt - startedAt
       entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
       entry.boundBackends = []
+      entry.recentContacts = []
+      entry.recentDebugLines = []
+      entry.recentStepMetrics = null
       this.clearWorldRuntimeBindings(entry)
 
       const normalizedError = normalizeToCerebroErrorPayload(error, {
@@ -653,6 +676,9 @@ export class PhysicsManager implements LifecycleParticipant {
     entry.status = 'idle'
     entry.lastStoppedAt = Date.now()
     entry.boundBackends = []
+    entry.recentContacts = []
+    entry.recentDebugLines = []
+    entry.recentStepMetrics = null
     this.clearWorldRuntimeBindings(entry)
 
     this.diagnosticsManager.recordEvent({
@@ -922,6 +948,9 @@ export class PhysicsManager implements LifecycleParticipant {
           : world.backendBindings.map((binding) => this.toBackendBindingSnapshot(binding)),
       boundRuntimeBindingCount: world.boundRuntimeBindings.length,
       boundRuntimeBindings: world.boundRuntimeBindings,
+      recentContacts: world.recentContacts,
+      recentDebugLines: world.recentDebugLines,
+      recentStepMetrics: world.recentStepMetrics,
     }
   }
 
@@ -929,6 +958,8 @@ export class PhysicsManager implements LifecycleParticipant {
     body: InternalPhysicsBodyEntry,
     activeWorldId: string | null
   ): PhysicsBodySnapshot {
+    const activation = this.toBodyActivationSnapshot(body.activation)
+
     return {
       id: body.id,
       worldId: body.worldId,
@@ -939,6 +970,8 @@ export class PhysicsManager implements LifecycleParticipant {
       shape: this.toBodyShapeSnapshot(body.shape),
       material: this.toBodyMaterialSnapshot(body.material),
       filter: this.toBodyFilterSnapshot(body.filter),
+      ...(activation ? { activation } : {}),
+      ...(body.providerState ? { providerState: body.providerState } : {}),
       active: activeWorldId === body.worldId,
       runtimeBindingActive: body.boundRuntimeBinding !== null,
       resolvedObjectName: body.boundRuntimeBinding?.resolvedObjectName ?? null,
@@ -1251,6 +1284,7 @@ export class PhysicsManager implements LifecycleParticipant {
       }
 
       resolvedObjects.add(object)
+      const activation = this.toBodyActivationSnapshot(body.activation)
 
       return {
         body,
@@ -1264,6 +1298,7 @@ export class PhysicsManager implements LifecycleParticipant {
           shape: this.toBodyShapeSnapshot(body.shape),
           material: this.toBodyMaterialSnapshot(body.material),
           filter: this.toBodyFilterSnapshot(body.filter),
+          ...(activation ? { activation } : {}),
           transform,
         },
       }
@@ -1296,6 +1331,7 @@ export class PhysicsManager implements LifecycleParticipant {
           shape: body.shape,
           material: body.material,
           filter: body.filter,
+          activation: body.activation,
           startCount,
           stepCount,
           activeBackend,
@@ -1333,6 +1369,14 @@ export class PhysicsManager implements LifecycleParticipant {
       action
     )
     this.assertValidBodyFilterMetadata(
+      body,
+      worldId,
+      activeBackend,
+      startCount,
+      stepCount,
+      action
+    )
+    this.assertValidBodyActivationMetadata(
       body,
       worldId,
       activeBackend,
@@ -1579,6 +1623,77 @@ export class PhysicsManager implements LifecycleParticipant {
     }
   }
 
+  private assertValidBodyActivationMetadata(
+    body: InternalPhysicsBodyEntry,
+    worldId: string,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    stepCount: number,
+    action: 'startWorld' | 'stepWorld' | 'stopWorld'
+  ): void {
+    const activation = body.activation
+
+    if (!activation) {
+      return
+    }
+
+    const fail = (message: string): never => {
+      this.throwStructuredError({
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        level: 'error',
+        message,
+        module: 'PhysicsManager',
+        phase: 'runtime',
+        action,
+        context: {
+          worldId,
+          bodyId: body.id,
+          objectId: body.objectId,
+          objectName: body.objectName,
+          bodyType: body.bodyType,
+          mass: body.mass,
+          shape: body.shape,
+          material: body.material,
+          filter: body.filter,
+          activation,
+          startCount,
+          stepCount,
+          activeBackend,
+        },
+      })
+    }
+
+    if (typeof activation !== 'object' || Array.isArray(activation)) {
+      fail(
+        `Physics body "${body.id}" in world "${worldId}" requires activation metadata to be an object when provided.`
+      )
+    }
+
+    this.assertValidBodyActivationFlag(body, worldId, activation, 'canSleep', fail)
+    this.assertValidBodyActivationFlag(body, worldId, activation, 'startAsleep', fail)
+    this.assertValidBodyActivationFlag(body, worldId, activation, 'ccdEnabled', fail)
+  }
+
+  private assertValidBodyActivationFlag(
+    body: InternalPhysicsBodyEntry,
+    worldId: string,
+    activation: PhysicsBodyActivationDefinition,
+    field: keyof PhysicsBodyActivationDefinition,
+    fail: (message: string) => never
+  ): void {
+    const value = activation[field]
+
+    if (value === undefined || value === null) {
+      return
+    }
+
+    if (typeof value !== 'boolean') {
+      fail(
+        `Physics body "${body.id}" in world "${worldId}" requires ${field} to be a boolean when provided.`
+      )
+    }
+  }
+
   private assertValidBodyRuntimeTransform(
     body: InternalPhysicsBodyEntry,
     worldId: string,
@@ -1674,6 +1789,7 @@ export class PhysicsManager implements LifecycleParticipant {
     for (const body of this.bodies.values()) {
       if (body.worldId === world.id) {
         body.boundRuntimeBinding = null
+        body.providerState = null
       }
     }
   }
@@ -2006,26 +2122,69 @@ export class PhysicsManager implements LifecycleParticipant {
     backend: PhysicsWorldBackendBindingSnapshot,
     result: PhysicsProviderStepResult
   ): void {
+    this.applyProviderBodyTransformUpdates(
+      world,
+      activeBackend,
+      stepCount,
+      deltaSeconds,
+      backend,
+      result
+    )
+    this.applyProviderBodyStates(
+      world,
+      activeBackend,
+      stepCount,
+      deltaSeconds,
+      backend,
+      result
+    )
+    this.applyProviderContactEvents(
+      world,
+      activeBackend,
+      stepCount,
+      deltaSeconds,
+      backend,
+      result
+    )
+    this.applyProviderDebugLines(
+      world,
+      activeBackend,
+      stepCount,
+      deltaSeconds,
+      backend,
+      result
+    )
+    this.applyProviderStepMetrics(
+      world,
+      activeBackend,
+      stepCount,
+      deltaSeconds,
+      backend,
+      result
+    )
+  }
+
+  private applyProviderBodyTransformUpdates(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    result: PhysicsProviderStepResult
+  ): void {
     if (!result.bodyTransforms) {
       return
     }
 
     if (!Array.isArray(result.bodyTransforms)) {
-      this.throwStructuredError({
-        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
-        level: 'error',
-        message: `Physics provider step result for backend "${backend.backendId}" requires bodyTransforms to be an array when provided.`,
-        module: 'PhysicsManager',
-        phase: 'runtime',
-        action: 'stepWorld',
-        context: {
-          worldId: world.id,
-          backendId: backend.backendId,
-          stepCount,
-          deltaSeconds,
-          activeBackend,
-        },
-      })
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" requires bodyTransforms to be an array when provided.`
+      )
     }
 
     const updatedBodyIds = new Set<string>()
@@ -2115,6 +2274,558 @@ export class PhysicsManager implements LifecycleParticipant {
       )
       this.applyBodyTransformToRuntimeObject(object, transform)
     }
+  }
+
+  private applyProviderBodyStates(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    result: PhysicsProviderStepResult
+  ): void {
+    if (!result.bodyStates) {
+      return
+    }
+
+    if (!Array.isArray(result.bodyStates)) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" requires bodyStates to be an array when provided.`
+      )
+    }
+
+    const updatedBodyIds = new Set<string>()
+
+    for (const update of result.bodyStates) {
+      const bodyId = update.bodyId?.trim()
+      const body = bodyId ? this.bodies.get(bodyId) : null
+      const runtimeBinding = world.boundRuntimeBindings.find(
+        (binding) => binding.bodyId === bodyId
+      )
+
+      if (!body || body.worldId !== world.id || !runtimeBinding) {
+        this.throwInvalidProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          `Physics provider step result for backend "${backend.backendId}" references an unknown body state target.`
+        )
+      }
+
+      if (updatedBodyIds.has(bodyId)) {
+        this.throwInvalidProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          `Physics provider step result for backend "${backend.backendId}" contains a duplicated body state update for "${bodyId}".`
+        )
+      }
+
+      updatedBodyIds.add(bodyId)
+      body.providerState = {
+        sleeping: this.toProviderBodyStateBoolean(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          update.sleeping,
+          'sleeping'
+        ),
+        moving: this.toProviderBodyStateBoolean(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          update.moving,
+          'moving'
+        ),
+        ccdEnabled: this.toProviderBodyStateBoolean(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          update.ccdEnabled,
+          'ccdEnabled'
+        ),
+        linearVelocity: this.toProviderBodyStateVector(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          update.linearVelocity,
+          'linearVelocity'
+        ),
+        angularVelocity: this.toProviderBodyStateVector(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          update.angularVelocity,
+          'angularVelocity'
+        ),
+        backendId: backend.backendId,
+        stepCount,
+      }
+    }
+  }
+
+  private toProviderBodyStateBoolean(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    value: boolean | null | undefined,
+    field: string
+  ): boolean | null {
+    if (value === undefined || value === null) {
+      return null
+    }
+
+    if (typeof value !== 'boolean') {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" contains an invalid body state ${field} value.`
+      )
+    }
+
+    return value
+  }
+
+  private toProviderBodyStateVector(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    value: [number, number, number] | null | undefined,
+    field: string
+  ): [number, number, number] | null {
+    if (value === undefined || value === null) {
+      return null
+    }
+
+    if (
+      !Array.isArray(value) ||
+      value.length !== 3 ||
+      value.some((component) => !Number.isFinite(component))
+    ) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" contains an invalid body state ${field} vector.`
+      )
+    }
+
+    return [value[0], value[1], value[2]]
+  }
+
+  private applyProviderContactEvents(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    result: PhysicsProviderStepResult
+  ): void {
+    if (!result.contacts) {
+      world.recentContacts = []
+      return
+    }
+
+    if (!Array.isArray(result.contacts)) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" requires contacts to be an array when provided.`
+      )
+    }
+
+    const contactKeys = new Set<string>()
+    const recentContacts: PhysicsContactEventSnapshot[] = []
+
+    for (const contact of result.contacts) {
+      const bodyAId = contact.bodyAId?.trim()
+      const bodyBId = contact.bodyBId?.trim()
+      const phase = contact.phase ?? 'persisted'
+
+      if (bodyAId === bodyBId) {
+        this.throwInvalidProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          `Physics provider step result for backend "${backend.backendId}" contains a contact event with duplicated body ids.`
+        )
+      }
+
+      if (!['started', 'persisted', 'ended'].includes(phase)) {
+        this.throwInvalidProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          `Physics provider step result for backend "${backend.backendId}" contains an invalid contact phase.`
+        )
+      }
+
+      const bodyA = bodyAId ? this.bodies.get(bodyAId) : null
+      const bodyB = bodyBId ? this.bodies.get(bodyBId) : null
+      const bindingA = world.boundRuntimeBindings.find(
+        (binding) => binding.bodyId === bodyAId
+      )
+      const bindingB = world.boundRuntimeBindings.find(
+        (binding) => binding.bodyId === bodyBId
+      )
+
+      if (
+        !bodyA ||
+        !bodyB ||
+        !bindingA ||
+        !bindingB ||
+        bodyA.worldId !== world.id ||
+        bodyB.worldId !== world.id
+      ) {
+        this.throwInvalidProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          `Physics provider step result for backend "${backend.backendId}" references an unknown contact body.`
+        )
+      }
+
+      const sortedBodyIds = [bodyAId, bodyBId].sort()
+      const contactKey = `${sortedBodyIds[0]}:${sortedBodyIds[1]}:${phase}`
+
+      if (contactKeys.has(contactKey)) {
+        this.throwInvalidProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          `Physics provider step result for backend "${backend.backendId}" contains a duplicated contact event.`
+        )
+      }
+
+      contactKeys.add(contactKey)
+      recentContacts.push({
+        bodyAId,
+        bodyBId,
+        objectAId: bindingA.objectId,
+        objectBId: bindingB.objectId,
+        objectAName: bindingA.resolvedObjectName,
+        objectBName: bindingB.resolvedObjectName,
+        phase,
+        backendId: backend.backendId,
+        stepCount,
+      })
+    }
+
+    world.recentContacts = recentContacts
+  }
+
+  private applyProviderDebugLines(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    result: PhysicsProviderStepResult
+  ): void {
+    if (!result.debugLines) {
+      world.recentDebugLines = []
+      return
+    }
+
+    if (!Array.isArray(result.debugLines)) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" requires debugLines to be an array when provided.`
+      )
+    }
+
+    world.recentDebugLines = result.debugLines.map((line) => {
+      const from = this.toProviderDebugPoint(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        line.from,
+        'from'
+      )
+      const to = this.toProviderDebugPoint(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        line.to,
+        'to'
+      )
+      const color = this.toProviderDebugColor(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        line.color
+      )
+
+      return {
+        from,
+        to,
+        color,
+        backendId: backend.backendId,
+        stepCount,
+      }
+    })
+  }
+
+  private toProviderDebugPoint(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    point: [number, number, number],
+    field: 'from' | 'to'
+  ): [number, number, number] {
+    if (
+      !Array.isArray(point) ||
+      point.length !== 3 ||
+      point.some((value) => !Number.isFinite(value))
+    ) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" contains an invalid debug line ${field} point.`
+      )
+    }
+
+    return [point[0], point[1], point[2]]
+  }
+
+  private toProviderDebugColor(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    color: [number, number, number, number] | null | undefined
+  ): [number, number, number, number] | null {
+    if (color === undefined || color === null) {
+      return null
+    }
+
+    if (
+      !Array.isArray(color) ||
+      color.length !== 4 ||
+      color.some((value) => !Number.isFinite(value) || value < 0 || value > 1)
+    ) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" contains an invalid debug line color.`
+      )
+    }
+
+    return [color[0], color[1], color[2], color[3]]
+  }
+
+  private applyProviderStepMetrics(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    result: PhysicsProviderStepResult
+  ): void {
+    if (result.stepMetrics === undefined || result.stepMetrics === null) {
+      world.recentStepMetrics = null
+      return
+    }
+
+    if (typeof result.stepMetrics !== 'object' || Array.isArray(result.stepMetrics)) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" requires stepMetrics to be an object when provided.`
+      )
+    }
+
+    world.recentStepMetrics = {
+      totalMs: this.toProviderStepMetricValue(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        result.stepMetrics,
+        'totalMs'
+      ),
+      collisionDetectionMs: this.toProviderStepMetricValue(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        result.stepMetrics,
+        'collisionDetectionMs'
+      ),
+      broadPhaseMs: this.toProviderStepMetricValue(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        result.stepMetrics,
+        'broadPhaseMs'
+      ),
+      narrowPhaseMs: this.toProviderStepMetricValue(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        result.stepMetrics,
+        'narrowPhaseMs'
+      ),
+      solverMs: this.toProviderStepMetricValue(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        result.stepMetrics,
+        'solverMs'
+      ),
+      ccdMs: this.toProviderStepMetricValue(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        result.stepMetrics,
+        'ccdMs'
+      ),
+      islandConstructionMs: this.toProviderStepMetricValue(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        result.stepMetrics,
+        'islandConstructionMs'
+      ),
+      userChangesMs: this.toProviderStepMetricValue(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        result.stepMetrics,
+        'userChangesMs'
+      ),
+      backendId: backend.backendId,
+      stepCount,
+    }
+  }
+
+  private toProviderStepMetricValue(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    metrics: PhysicsProviderStepMetrics,
+    field: keyof PhysicsProviderStepMetrics
+  ): number | null {
+    const value = metrics[field]
+
+    if (value === undefined || value === null) {
+      return null
+    }
+
+    if (!Number.isFinite(value) || value < 0) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" contains an invalid step metric ${field}.`
+      )
+    }
+
+    return value
+  }
+
+  private throwInvalidProviderStepResult(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    message: string
+  ): never {
+    this.throwStructuredError({
+      code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+      level: 'error',
+      message,
+      module: 'PhysicsManager',
+      phase: 'runtime',
+      action: 'stepWorld',
+      context: {
+        worldId: world.id,
+        backendId: backend.backendId,
+        stepCount,
+        deltaSeconds,
+        activeBackend,
+      },
+    })
   }
 
   private async coordinateResolvedRuntimeBindings(
@@ -2275,6 +2986,8 @@ export class PhysicsManager implements LifecycleParticipant {
     stepCount: number,
     binding: PhysicsBodyRuntimeBindingSnapshot
   ): PhysicsBodyRuntimeBindingContext {
+    const activation = binding.activation ?? null
+
     return {
       activeBackend,
       worldId,
@@ -2289,6 +3002,7 @@ export class PhysicsManager implements LifecycleParticipant {
       shape: binding.shape,
       material: binding.material,
       filter: binding.filter,
+      ...(activation ? { activation } : {}),
       transform: binding.transform,
     }
   }
@@ -2422,6 +3136,20 @@ export class PhysicsManager implements LifecycleParticipant {
       collisionFilters: toBodyFilterGroupSnapshot(filter.collisionFilters),
       solverMemberships: toBodyFilterGroupSnapshot(filter.solverMemberships),
       solverFilters: toBodyFilterGroupSnapshot(filter.solverFilters),
+    }
+  }
+
+  private toBodyActivationSnapshot(
+    activation: PhysicsBodyActivationDefinition | null
+  ): PhysicsBodyActivationSnapshot | null {
+    if (!activation) {
+      return null
+    }
+
+    return {
+      canSleep: activation.canSleep ?? null,
+      startAsleep: activation.startAsleep ?? null,
+      ccdEnabled: activation.ccdEnabled ?? null,
     }
   }
 

@@ -1229,3 +1229,157 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前意义：
   - F6 browser smoke 从“需要外部先启动 dev server”推进到单命令执行；
   - 后续 CI-adjacent job 可以直接复用 `smoke:provider-browser:serve`。
+
+## 57. 2026-05-14 F1 Physics Provider Contact Report Update
+
+- `PhysicsProviderStepResult` 新增 `contacts`。
+- contact event 当前包含：
+  - `bodyAId`
+  - `bodyBId`
+  - `phase`: `started / persisted / ended`
+- `PhysicsWorldSnapshot` 新增 `recentContacts`：
+  - 由 manager 校验 provider contact event
+  - 只暴露 body/object/backend/step 等稳定业务语义
+  - 不暴露 Rapier world/collider/contact manifold 等底层对象
+- `RapierPhysicsProvider` 现在会基于 Rapier contact pairs 输出 contact event：
+  - 新 contact pair 标记为 `started`
+  - 仍存在的 pair 标记为 `persisted`
+  - 消失的 pair 标记为 `ended`
+- 新增/更新 physics manager 测试覆盖：
+  - provider contact event report
+  - invalid contact body rejection
+  - Rapier provider contact pair smoke
+- 当前意义：
+  - F1 Physics provider 从 transform write-back 继续推进到 contact event report；
+  - 后续 playground / browser smoke 可以把真实物理接触事件作为 provider 运行信号消费。
+
+## 58. 2026-05-14 F6 Provider Smoke Contact Signal Update
+
+- playground provider smoke 现在会在 physics provider step 后读取 `PhysicsWorldSnapshot.recentContacts`。
+- 新增 smoke step：
+  - `Physics provider contacts`
+- 当前 provider smoke 的 contact step 语义：
+  - 有 contact event 时为 `passed`
+  - 当前 smoke scene 没有 contact pair 时为 expected `blocked`
+- `phase-f-provider-smoke.manifest.json` 与 TS evaluator 已将 `Physics provider contacts` 加入 allowed blocked step。
+- 当前意义：
+  - F1 新增的 contact report 已被 F6 smoke 消费；
+  - 自动化可以看到 contact report 的可用性，同时不强制当前单选 body 场景必须产生接触事件。
+
+## 59. 2026-05-14 F1 Physics Provider Activation Metadata Update
+
+- `PhysicsBodyDefinition` 新增可选 `activation` metadata：
+  - `canSleep`
+  - `startAsleep`
+  - `ccdEnabled`
+- manager 现在会校验 activation 字段：
+  - 字段必须为 boolean 或 null/undefined
+  - 非法字段会以 `BODY_BINDING_FAILED` 阻断 world start
+- activation metadata 会透传到：
+  - `PhysicsBodySnapshot`
+  - `PhysicsBodyRuntimeBindingSnapshot`
+  - `PhysicsBodyRuntimeBindingContext`
+  - provider body context
+- `RapierPhysicsProvider` 现在会在创建 rigid body 时消费 activation：
+  - `setCanSleep`
+  - `setSleeping`
+  - `setCcdEnabled`
+  - 创建后按需调用 `sleep / wakeUp / enableCcd`
+- 新增测试覆盖：
+  - activation metadata snapshot/runtime binding
+  - invalid activation metadata rejection
+  - Rapier `startAsleep` 行为 smoke
+- 当前意义：
+  - F1 Physics provider 从 contact event report 继续推进到 body activation/sleep/CCD 语义；
+  - 业务 facade 仍只暴露稳定 metadata，不泄露 Rapier rigid body/collider/world 对象。
+
+## 60. 2026-05-14 F1 Physics Provider Debug Lines Update
+
+- `PhysicsProviderStepResult` 新增可选 `debugLines`。
+- debug line 当前包含：
+  - `from`
+  - `to`
+  - `color`
+- `PhysicsWorldSnapshot` 新增 `recentDebugLines`：
+  - 由 manager 校验 provider debug line
+  - 只暴露 line/color/backend/step 等稳定业务语义
+  - 不暴露 Rapier debug buffer、world、collider 或 WASM runtime 对象
+- `RapierPhysicsProvider` 现在会消费 `world.debugRender()`：
+  - 将 flat vertices/colors buffer 转为 `PhysicsProviderDebugLine[]`
+  - 对 Rapier color 做 0..1 facade 归一化
+- playground provider smoke 新增 step：
+  - `Physics provider debug lines`
+- `phase-f-provider-smoke.manifest.json` 与 TS evaluator 已将 `Physics provider debug lines` 加入 allowed blocked step。
+- 新增测试覆盖：
+  - provider debug line report
+  - invalid debug line rejection
+  - Rapier provider debug line smoke
+- 当前意义：
+  - F1 Physics provider 已从 transform/contact/activation 继续推进到 debug draw observability；
+  - F6 自动化可以观测 physics provider debug render 信号，同时保持 facade-only 边界。
+
+## 61. 2026-05-14 F1 Physics Provider Body State Update
+
+- `PhysicsProviderStepResult` 新增可选 `bodyStates`。
+- body state 当前包含：
+  - `sleeping`
+  - `moving`
+  - `ccdEnabled`
+  - `linearVelocity`
+  - `angularVelocity`
+- `PhysicsBodySnapshot` 新增可选 `providerState`：
+  - 由 manager 校验 provider body state
+  - 只暴露 boolean / vector / backend / step 等稳定业务语义
+  - 不暴露 Rapier rigid body 或 runtime object
+- `RapierPhysicsProvider` 现在会基于 rigid body getter 输出 body state：
+  - `isSleeping()`
+  - `isMoving()`
+  - `isCcdEnabled()`
+  - `linvel()`
+  - `angvel()`
+- playground provider smoke 新增 step：
+  - `Physics provider body state`
+- `phase-f-provider-smoke.manifest.json` 与 TS evaluator 已将 `Physics provider body state` 加入 allowed blocked step。
+- 新增测试覆盖：
+  - provider body state report
+  - invalid body state rejection
+  - Rapier provider body state smoke
+- 当前意义：
+  - F1 Physics provider 不只可以配置 activation/sleep/CCD，也能从 provider 回读稳定 body runtime state；
+  - F6 自动化可以观测 sleeping / CCD 等 provider 执行层状态，但仍保持 facade-only 边界。
+
+## 62. 2026-05-14 F1 Physics Provider Step Metrics Update
+
+- `PhysicsProviderStepResult` 新增可选 `stepMetrics`。
+- step metrics 当前包含：
+  - `totalMs`
+  - `collisionDetectionMs`
+  - `broadPhaseMs`
+  - `narrowPhaseMs`
+  - `solverMs`
+  - `ccdMs`
+  - `islandConstructionMs`
+  - `userChangesMs`
+- `PhysicsWorldSnapshot` 新增 `recentStepMetrics`：
+  - 由 manager 校验 provider step metrics
+  - metric 必须是 finite non-negative number 或 null/undefined
+  - 只暴露 timing/backend/step 等稳定业务语义
+- `RapierPhysicsProvider` 现在启用 `world.profilerEnabled` 并回传 Rapier timing：
+  - `timingStep`
+  - `timingCollisionDetection`
+  - `timingBroadPhase`
+  - `timingNarrowPhase`
+  - `timingSolver`
+  - `timingCcd`
+  - `timingIslandConstruction`
+  - `timingUserChanges`
+- playground provider smoke 新增 step：
+  - `Physics provider step metrics`
+- `phase-f-provider-smoke.manifest.json` 与 TS evaluator 已将 `Physics provider step metrics` 加入 allowed blocked step。
+- 新增测试覆盖：
+  - provider step metrics report
+  - invalid step metrics rejection
+  - Rapier provider step metrics smoke
+- 当前意义：
+  - F1 Physics provider 从运行状态继续推进到 profiling/timing observability；
+  - F6 自动化可以观测 provider 执行层指标，同时不暴露 Rapier profiler/runtime 对象。

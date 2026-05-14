@@ -66,8 +66,46 @@ export interface PhysicsProviderBodyTransformUpdate {
   transform: PhysicsBodyTransformSnapshot
 }
 
+export type PhysicsProviderContactPhase = 'started' | 'persisted' | 'ended'
+
+export interface PhysicsProviderContactEvent {
+  bodyAId: string
+  bodyBId: string
+  phase?: PhysicsProviderContactPhase
+}
+
+export interface PhysicsProviderDebugLine {
+  from: [number, number, number]
+  to: [number, number, number]
+  color?: [number, number, number, number] | null
+}
+
+export interface PhysicsProviderBodyState {
+  bodyId: string
+  sleeping?: boolean | null
+  moving?: boolean | null
+  ccdEnabled?: boolean | null
+  linearVelocity?: [number, number, number] | null
+  angularVelocity?: [number, number, number] | null
+}
+
+export interface PhysicsProviderStepMetrics {
+  totalMs?: number | null
+  collisionDetectionMs?: number | null
+  broadPhaseMs?: number | null
+  narrowPhaseMs?: number | null
+  solverMs?: number | null
+  ccdMs?: number | null
+  islandConstructionMs?: number | null
+  userChangesMs?: number | null
+}
+
 export interface PhysicsProviderStepResult {
   bodyTransforms?: PhysicsProviderBodyTransformUpdate[]
+  bodyStates?: PhysicsProviderBodyState[]
+  contacts?: PhysicsProviderContactEvent[]
+  debugLines?: PhysicsProviderDebugLine[]
+  stepMetrics?: PhysicsProviderStepMetrics | null
 }
 
 export interface PhysicsProvider {
@@ -126,6 +164,8 @@ export interface PhysicsBodySnapshot {
   shape: PhysicsBodyShapeSnapshot | null
   material: PhysicsBodyMaterialSnapshot | null
   filter: PhysicsBodyFilterSnapshot | null
+  activation?: PhysicsBodyActivationSnapshot | null
+  providerState?: PhysicsBodyProviderStateSnapshot | null
   active: boolean
   runtimeBindingActive: boolean
   resolvedObjectName: string | null
@@ -175,6 +215,18 @@ export interface PhysicsBodyFilterSnapshot {
   solverFilters: number[] | null
 }
 
+export interface PhysicsBodyActivationDefinition {
+  canSleep?: boolean | null
+  startAsleep?: boolean | null
+  ccdEnabled?: boolean | null
+}
+
+export interface PhysicsBodyActivationSnapshot {
+  canSleep: boolean | null
+  startAsleep: boolean | null
+  ccdEnabled: boolean | null
+}
+
 export interface PhysicsBodyTransformSnapshot {
   position: [number, number, number]
   rotation: [number, number, number]
@@ -191,7 +243,51 @@ export interface PhysicsBodyRuntimeBindingSnapshot {
   shape: PhysicsBodyShapeSnapshot | null
   material: PhysicsBodyMaterialSnapshot | null
   filter: PhysicsBodyFilterSnapshot | null
+  activation?: PhysicsBodyActivationSnapshot | null
   transform: PhysicsBodyTransformSnapshot
+}
+
+export interface PhysicsContactEventSnapshot {
+  bodyAId: string
+  bodyBId: string
+  objectAId: string
+  objectBId: string
+  objectAName: string | null
+  objectBName: string | null
+  phase: PhysicsProviderContactPhase
+  backendId: string
+  stepCount: number
+}
+
+export interface PhysicsDebugLineSnapshot {
+  from: [number, number, number]
+  to: [number, number, number]
+  color: [number, number, number, number] | null
+  backendId: string
+  stepCount: number
+}
+
+export interface PhysicsBodyProviderStateSnapshot {
+  sleeping: boolean | null
+  moving: boolean | null
+  ccdEnabled: boolean | null
+  linearVelocity: [number, number, number] | null
+  angularVelocity: [number, number, number] | null
+  backendId: string
+  stepCount: number
+}
+
+export interface PhysicsStepMetricsSnapshot {
+  totalMs: number | null
+  collisionDetectionMs: number | null
+  broadPhaseMs: number | null
+  narrowPhaseMs: number | null
+  solverMs: number | null
+  ccdMs: number | null
+  islandConstructionMs: number | null
+  userChangesMs: number | null
+  backendId: string
+  stepCount: number
 }
 
 export interface PhysicsBodyRuntimeBindingContext {
@@ -208,6 +304,7 @@ export interface PhysicsBodyRuntimeBindingContext {
   shape: PhysicsBodyShapeSnapshot | null
   material: PhysicsBodyMaterialSnapshot | null
   filter: PhysicsBodyFilterSnapshot | null
+  activation?: PhysicsBodyActivationSnapshot | null
   transform: PhysicsBodyTransformSnapshot
 }
 
@@ -265,6 +362,7 @@ export interface PhysicsBodyDefinition {
   shape?: PhysicsBodyShapeDefinition | null
   material?: PhysicsBodyMaterialDefinition | null
   filter?: PhysicsBodyFilterDefinition | null
+  activation?: PhysicsBodyActivationDefinition | null
   coordinate?(context: PhysicsBodyRuntimeBindingContext): void | Promise<void>
   decoordinate?(context: PhysicsBodyRuntimeBindingContext): void | Promise<void>
 }
@@ -288,6 +386,9 @@ export interface PhysicsWorldSnapshot {
   boundBackends: PhysicsWorldBackendBindingSnapshot[]
   boundRuntimeBindingCount: number
   boundRuntimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
+  recentContacts: PhysicsContactEventSnapshot[]
+  recentDebugLines: PhysicsDebugLineSnapshot[]
+  recentStepMetrics: PhysicsStepMetricsSnapshot | null
 }
 
 export interface PhysicsState {

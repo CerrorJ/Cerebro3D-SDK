@@ -160,6 +160,11 @@ function cloneBodyRuntimeBinding(
           solverFilters: cloneBodyFilterGroups(binding.filter.solverFilters),
         }
       : null,
+    activation: binding.activation
+      ? {
+          ...binding.activation,
+        }
+      : null,
     transform: cloneBodyTransform(binding.transform),
   }
 }

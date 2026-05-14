@@ -242,6 +242,10 @@ pnpm --filter playground run smoke:provider-browser -- --debugging-url http://12
    - `WebGPU PostFX provider enable` on WebGL
    - `TSL provider selection precondition` without selection
    - `Physics provider body preparation` without selection
+   - `Physics provider contacts` when the smoke scene has no contact pair
+   - `Physics provider body state` when physics body preparation is skipped
+   - `Physics provider step metrics` when provider profiling metrics are unavailable
+   - `Physics provider debug lines` when the smoke scene cannot create a provider debug renderable body
 8. 对所有 unexpected `failed` 直接标记回归。
 
 playground 暴露的 browser bridge 只返回 report/evaluation/status 这类业务层数据，不暴露底层 GPU/WebXR/physics runtime 实例。

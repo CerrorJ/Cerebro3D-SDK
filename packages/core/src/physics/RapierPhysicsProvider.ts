@@ -5,7 +5,12 @@ import type {
   PhysicsBodyTransformSnapshot,
   PhysicsProvider,
   PhysicsProviderBodyContext,
+  PhysicsProviderBodyState,
+  PhysicsProviderContactEvent,
+  PhysicsProviderDebugLine,
+  PhysicsProviderStepMetrics,
   PhysicsProviderBodyTransformUpdate,
+  PhysicsProviderStepResult,
   PhysicsProviderStepContext,
   PhysicsProviderWorldContext,
   PhysicsWorldSimulationSnapshot,
@@ -24,6 +29,8 @@ interface RapierPhysicsBodyRuntime {
 interface RapierPhysicsWorldRuntime {
   world: RAPIER.World
   bodies: Map<string, RapierPhysicsBodyRuntime>
+  colliderBodyIds: Map<number, string>
+  activeContactPairs: Set<string>
   simulation: PhysicsWorldSimulationSnapshot
 }
 
@@ -57,10 +64,13 @@ export function createRapierPhysicsProvider(
     async createWorld(context: PhysicsProviderWorldContext): Promise<void> {
       await ensureRapierReady()
       const world = new RAPIER.World(toRapierVector(context.simulation.gravity))
+      world.profilerEnabled = true
       configureRapierWorld(world, context.simulation)
       worlds.set(context.worldId, {
         world,
         bodies: new Map(),
+        colliderBodyIds: new Map(),
+        activeContactPairs: new Set(),
         simulation: context.simulation,
       })
     },
@@ -80,6 +90,7 @@ export function createRapierPhysicsProvider(
       const runtime = getWorld(context)
       const bodyDesc = createRapierRigidBodyDesc(context.body)
       const rigidBody = runtime.world.createRigidBody(bodyDesc)
+      applyRapierBodyActivation(rigidBody, context.body)
       const colliderDesc = createRapierColliderDesc(
         context.body.shape ?? defaultShape,
         context.body.transform
@@ -98,6 +109,7 @@ export function createRapierPhysicsProvider(
         collider,
         binding: cloneBodyRuntimeBinding(context.body),
       })
+      runtime.colliderBodyIds.set(collider.handle, context.body.bodyId)
     },
 
     syncBodyFromObject(context: PhysicsProviderBodyContext): void {
@@ -112,7 +124,7 @@ export function createRapierPhysicsProvider(
       applyTransformToRapierBody(body.rigidBody, context.body)
     },
 
-    step(context: PhysicsProviderStepContext): { bodyTransforms: PhysicsProviderBodyTransformUpdate[] } {
+    step(context: PhysicsProviderStepContext): PhysicsProviderStepResult {
       const runtime = getWorld(context)
       runtime.simulation = context.simulation
       runtime.world.gravity = toRapierVector(context.simulation.gravity)
@@ -124,6 +136,10 @@ export function createRapierPhysicsProvider(
       }
 
       const bodyTransforms: PhysicsProviderBodyTransformUpdate[] = []
+      const bodyStates: PhysicsProviderBodyState[] = []
+      const contacts = collectRapierContactEvents(runtime)
+      const debugLines = collectRapierDebugLines(runtime)
+      const stepMetrics = collectRapierStepMetrics(runtime)
 
       for (const binding of context.runtimeBindings) {
         const body = runtime.bodies.get(binding.bodyId)
@@ -132,6 +148,7 @@ export function createRapierPhysicsProvider(
           continue
         }
 
+        bodyStates.push(toProviderBodyState(binding.bodyId, body.rigidBody))
         bodyTransforms.push({
           bodyId: binding.bodyId,
           transform: toBodyTransformSnapshot(body.rigidBody, binding.transform),
@@ -140,6 +157,10 @@ export function createRapierPhysicsProvider(
 
       return {
         bodyTransforms,
+        bodyStates,
+        contacts,
+        debugLines,
+        stepMetrics,
       }
     },
 
@@ -153,6 +174,8 @@ export function createRapierPhysicsProvider(
 
       runtime.world.removeRigidBody(body.rigidBody)
       runtime.bodies.delete(context.body.bodyId)
+      runtime.colliderBodyIds.delete(body.collider.handle)
+      pruneContactPairsForBody(runtime.activeContactPairs, context.body.bodyId)
     },
   }
 }
@@ -191,7 +214,38 @@ function createRapierRigidBodyDesc(
     desc.setAdditionalMass(binding.mass)
   }
 
+  if (typeof binding.activation?.canSleep === 'boolean') {
+    desc.setCanSleep(binding.activation.canSleep)
+  }
+
+  if (typeof binding.activation?.startAsleep === 'boolean') {
+    desc.setSleeping(binding.activation.startAsleep)
+  }
+
+  if (typeof binding.activation?.ccdEnabled === 'boolean') {
+    desc.setCcdEnabled(binding.activation.ccdEnabled)
+  }
+
   return desc
+}
+
+function applyRapierBodyActivation(
+  rigidBody: RAPIER.RigidBody,
+  binding: PhysicsBodyRuntimeBindingSnapshot
+): void {
+  if (!binding.activation) {
+    return
+  }
+
+  if (typeof binding.activation.ccdEnabled === 'boolean') {
+    rigidBody.enableCcd(binding.activation.ccdEnabled)
+  }
+
+  if (binding.activation.startAsleep === true) {
+    rigidBody.sleep()
+  } else if (binding.activation.startAsleep === false) {
+    rigidBody.wakeUp()
+  }
 }
 
 function createRapierColliderDesc(
@@ -257,6 +311,169 @@ function applyRapierColliderFilter(
     colliderDesc.setSolverGroups(
       toRapierInteractionGroups(filter.solverMemberships, filter.solverFilters)
     )
+  }
+}
+
+function collectRapierContactEvents(
+  runtime: RapierPhysicsWorldRuntime
+): PhysicsProviderContactEvent[] {
+  const currentPairs = new Set<string>()
+  const contacts: PhysicsProviderContactEvent[] = []
+
+  for (const body of runtime.bodies.values()) {
+    runtime.world.contactPairsWith(body.collider, (collider) => {
+      const bodyAId = runtime.colliderBodyIds.get(body.collider.handle)
+      const bodyBId = runtime.colliderBodyIds.get(collider.handle)
+
+      if (!bodyAId || !bodyBId || bodyAId === bodyBId) {
+        return
+      }
+
+      const pairKey = toContactPairKey(bodyAId, bodyBId)
+
+      if (currentPairs.has(pairKey)) {
+        return
+      }
+
+      currentPairs.add(pairKey)
+      contacts.push({
+        bodyAId,
+        bodyBId,
+        phase: runtime.activeContactPairs.has(pairKey) ? 'persisted' : 'started',
+      })
+    })
+  }
+
+  for (const pairKey of runtime.activeContactPairs) {
+    if (currentPairs.has(pairKey)) {
+      continue
+    }
+
+    const bodyIds = pairKey.split('|')
+    const bodyAId = bodyIds[0]
+    const bodyBId = bodyIds[1]
+
+    if (!bodyAId || !bodyBId) {
+      continue
+    }
+
+    contacts.push({
+      bodyAId,
+      bodyBId,
+      phase: 'ended',
+    })
+  }
+
+  runtime.activeContactPairs = currentPairs
+
+  return contacts
+}
+
+function toProviderBodyState(
+  bodyId: string,
+  rigidBody: RAPIER.RigidBody
+): PhysicsProviderBodyState {
+  const linearVelocity = rigidBody.linvel()
+  const angularVelocity = rigidBody.angvel()
+
+  return {
+    bodyId,
+    sleeping: rigidBody.isSleeping(),
+    moving: rigidBody.isMoving(),
+    ccdEnabled: rigidBody.isCcdEnabled(),
+    linearVelocity: [linearVelocity.x, linearVelocity.y, linearVelocity.z],
+    angularVelocity: [angularVelocity.x, angularVelocity.y, angularVelocity.z],
+  }
+}
+
+function collectRapierDebugLines(
+  runtime: RapierPhysicsWorldRuntime
+): PhysicsProviderDebugLine[] {
+  const buffers = runtime.world.debugRender()
+  const lines: PhysicsProviderDebugLine[] = []
+
+  for (let vertexIndex = 0; vertexIndex + 5 < buffers.vertices.length; vertexIndex += 6) {
+    const colorIndex = Math.floor(vertexIndex / 3) * 4
+    const color =
+      colorIndex + 7 < buffers.colors.length
+        ? ([
+            normalizeRapierDebugColor(readRapierDebugBufferValue(buffers.colors, colorIndex)),
+            normalizeRapierDebugColor(readRapierDebugBufferValue(buffers.colors, colorIndex + 1)),
+            normalizeRapierDebugColor(readRapierDebugBufferValue(buffers.colors, colorIndex + 2)),
+            normalizeRapierDebugColor(readRapierDebugBufferValue(buffers.colors, colorIndex + 3)),
+          ] satisfies [number, number, number, number])
+        : null
+
+    lines.push({
+      from: [
+        readRapierDebugBufferValue(buffers.vertices, vertexIndex),
+        readRapierDebugBufferValue(buffers.vertices, vertexIndex + 1),
+        readRapierDebugBufferValue(buffers.vertices, vertexIndex + 2),
+      ],
+      to: [
+        readRapierDebugBufferValue(buffers.vertices, vertexIndex + 3),
+        readRapierDebugBufferValue(buffers.vertices, vertexIndex + 4),
+        readRapierDebugBufferValue(buffers.vertices, vertexIndex + 5),
+      ],
+      color,
+    })
+  }
+
+  return lines
+}
+
+function collectRapierStepMetrics(
+  runtime: RapierPhysicsWorldRuntime
+): PhysicsProviderStepMetrics {
+  return {
+    totalMs: normalizeRapierTiming(runtime.world.timingStep()),
+    collisionDetectionMs: normalizeRapierTiming(
+      runtime.world.timingCollisionDetection()
+    ),
+    broadPhaseMs: normalizeRapierTiming(runtime.world.timingBroadPhase()),
+    narrowPhaseMs: normalizeRapierTiming(runtime.world.timingNarrowPhase()),
+    solverMs: normalizeRapierTiming(runtime.world.timingSolver()),
+    ccdMs: normalizeRapierTiming(runtime.world.timingCcd()),
+    islandConstructionMs: normalizeRapierTiming(
+      runtime.world.timingIslandConstruction()
+    ),
+    userChangesMs: normalizeRapierTiming(runtime.world.timingUserChanges()),
+  }
+}
+
+function normalizeRapierTiming(value: number): number | null {
+  if (!Number.isFinite(value) || value < 0) {
+    return null
+  }
+
+  return value
+}
+
+function readRapierDebugBufferValue(buffer: Float32Array, index: number): number {
+  return buffer[index] ?? 0
+}
+
+function normalizeRapierDebugColor(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0
+  }
+
+  if (value > 1) {
+    return Math.min(Math.max(value / 255, 0), 1)
+  }
+
+  return Math.min(Math.max(value, 0), 1)
+}
+
+function toContactPairKey(bodyAId: string, bodyBId: string): string {
+  return [bodyAId, bodyBId].sort().join('|')
+}
+
+function pruneContactPairsForBody(contactPairs: Set<string>, bodyId: string): void {
+  for (const pairKey of contactPairs) {
+    if (pairKey.split('|').includes(bodyId)) {
+      contactPairs.delete(pairKey)
+    }
   }
 }
 
@@ -385,6 +602,11 @@ function cloneBodyRuntimeBinding(
           collisionFilters: cloneBodyFilterGroups(binding.filter.collisionFilters),
           solverMemberships: cloneBodyFilterGroups(binding.filter.solverMemberships),
           solverFilters: cloneBodyFilterGroups(binding.filter.solverFilters),
+        }
+      : null,
+    activation: binding.activation
+      ? {
+          ...binding.activation,
         }
       : null,
     transform: {

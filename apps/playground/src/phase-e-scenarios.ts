@@ -939,12 +939,54 @@ export async function runPhaseFProviderSmokeScenario(
       )
 
       await engine.physics.stepWorld(PHASE_E_DOGFOOD_IDS.physicsWorld, 1 / 60)
+      const physicsWorld = engine.physics.state.worlds.find(
+        (world) => world.id === PHASE_E_DOGFOOD_IDS.physicsWorld
+      )
+      const physicsBodyStates = engine.physics.state.bodies.filter(
+        (body) => body.worldId === PHASE_E_DOGFOOD_IDS.physicsWorld && body.providerState
+      )
       pushScenarioStep(
         scenario,
         'Physics provider step',
         'passed',
         'Stepped provider-backed physics world once.',
         'Expected after provider world/body creation; this verifies the simulation write-back path.'
+      )
+      pushScenarioStep(
+        scenario,
+        'Physics provider contacts',
+        physicsWorld && physicsWorld.recentContacts.length > 0 ? 'passed' : 'blocked',
+        physicsWorld && physicsWorld.recentContacts.length > 0
+          ? `Reported ${physicsWorld.recentContacts.length} provider contact event(s).`
+          : 'No provider contact events were reported for the current selected body.',
+        'A blocked result is acceptable when the current smoke scene contains only one selected physics body or no contact pair.'
+      )
+      pushScenarioStep(
+        scenario,
+        'Physics provider body state',
+        physicsBodyStates.length > 0 ? 'passed' : 'blocked',
+        physicsBodyStates.length > 0
+          ? `Reported ${physicsBodyStates.length} provider body state snapshot(s).`
+          : 'No provider body state snapshots were reported for the current selected body.',
+        'A blocked result is acceptable when physics body preparation is skipped or no provider-backed body is active.'
+      )
+      pushScenarioStep(
+        scenario,
+        'Physics provider step metrics',
+        physicsWorld?.recentStepMetrics ? 'passed' : 'blocked',
+        physicsWorld?.recentStepMetrics
+          ? `Reported provider step metrics for backend ${physicsWorld.recentStepMetrics.backendId}.`
+          : 'No provider step metrics were reported for the current physics step.',
+        'A blocked result is acceptable when physics body preparation is skipped or the provider does not expose profiling metrics.'
+      )
+      pushScenarioStep(
+        scenario,
+        'Physics provider debug lines',
+        physicsWorld && physicsWorld.recentDebugLines.length > 0 ? 'passed' : 'blocked',
+        physicsWorld && physicsWorld.recentDebugLines.length > 0
+          ? `Reported ${physicsWorld.recentDebugLines.length} provider debug line(s).`
+          : 'No provider debug lines were reported for the current selected body.',
+        'A blocked result is acceptable when the current smoke scene cannot create a provider debug renderable body.'
       )
 
       await engine.physics.stopWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)

@@ -439,6 +439,10 @@ export function formatPhaseEDogfoodPhysicsLabel(state: PhysicsState): string {
     `${state.registeredWorldCount} worlds`,
     `${state.registeredBodyCount} bodies`,
     `${state.activeRuntimeBindingCount} runtime`,
+    firstWorld ? `${firstWorld.recentContacts.length} contacts` : '0 contacts',
+    firstWorld ? `${firstWorld.recentDebugLines.length} debug lines` : '0 debug lines',
+    firstWorld?.recentStepMetrics ? 'step metrics' : '0 metrics',
+    `${state.bodies.filter((body) => body.providerState).length} body states`,
     firstBackend
       ? `provider:${firstBackend.providerAttached ? 'adapter' : 'none'}`
       : 'provider:none',

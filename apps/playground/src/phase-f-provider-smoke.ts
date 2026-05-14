@@ -12,6 +12,10 @@ export const PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS = [
   'WebGPU PostFX provider enable',
   'XR provider start',
   'Physics provider body preparation',
+  'Physics provider contacts',
+  'Physics provider body state',
+  'Physics provider step metrics',
+  'Physics provider debug lines',
   'Physics provider lifecycle',
 ] as const
 
