@@ -31,6 +31,9 @@ import type {
   WebGPUPostFXPipelineProviderDescriptorSnapshot,
   WebGPUPostFXPipelineSnapshot,
   WebGPUPostFXProvider,
+  WebGPUPostFXProviderApplyMetrics,
+  WebGPUPostFXProviderApplyResult,
+  WebGPUPostFXProviderApplyResultSnapshot,
   WebGPUPostFXProviderEffectContext,
   WebGPUPostFXProviderPipelineContext,
   WebGPUPostFXState,
@@ -66,6 +69,7 @@ interface InternalWebGPUPostFXEffectEntry {
   lastErrorMessage: string | null
   boundPipelines: WebGPUPostFXEffectPipelineBindingSnapshot[]
   boundPostProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[]
+  lastApplyResult: WebGPUPostFXProviderApplyResultSnapshot | null
 }
 
 interface InternalActivePipelineClaim {
@@ -209,6 +213,7 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       lastErrorMessage: null,
       boundPipelines: [],
       boundPostProcessingBindings: [],
+      lastApplyResult: null,
     }
 
     this.effects.set(id, entry)
@@ -380,6 +385,7 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
     entry.lastDurationMs = null
     entry.lastErrorMessage = null
     entry.boundPipelines = []
+    entry.lastApplyResult = null
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -427,7 +433,7 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
         postProcessingBindings: postProcessingBindingSnapshots,
       })
 
-      await entry.provider?.applyEffect?.(
+      const providerApplyResult = await entry.provider?.applyEffect?.(
         this.toProviderEffectContext(
           entry,
           enableCount,
@@ -442,6 +448,17 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       entry.lastDurationMs = completedAt - startedAt
       entry.boundPipelines = pipelineBindingSnapshots
       entry.boundPostProcessingBindings = postProcessingBindingSnapshots
+      entry.lastApplyResult =
+        providerApplyResult !== undefined
+          ? this.toProviderApplyResultSnapshot(
+              entry,
+              enableCount,
+              providerApplyResult,
+              entry.lastDurationMs,
+              pipelineBindingSnapshots.length,
+              postProcessingBindingSnapshots.length
+            )
+          : null
 
       this.diagnosticsManager.recordEvent({
         level: 'info',
@@ -482,6 +499,7 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
       entry.boundPipelines = []
       entry.boundPostProcessingBindings = []
+      entry.lastApplyResult = null
 
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
@@ -626,6 +644,7 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
           : effect.postProcessingBindings.map((binding) =>
               this.toEffectPostProcessingBindingSnapshot(binding)
             ),
+      lastApplyResult: effect.lastApplyResult,
     }
   }
 
@@ -1499,6 +1518,230 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
       ),
       pipeline,
     }
+  }
+
+  private toProviderApplyResultSnapshot(
+    effect: InternalWebGPUPostFXEffectEntry,
+    enableCount: number,
+    result: WebGPUPostFXProviderApplyResult,
+    durationMs: number,
+    pipelineCount: number,
+    postProcessingBindingCount: number
+  ): WebGPUPostFXProviderApplyResultSnapshot {
+    if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX provider apply result for effect "${effect.id}" requires an object when provided.`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId: effect.id,
+          backend: effect.backend,
+          enableCount,
+        },
+      })
+    }
+
+    const status = result.status ?? 'applied'
+
+    if (!['applied', 'deferred', 'skipped'].includes(status)) {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX provider apply result for effect "${effect.id}" contains an invalid status.`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId: effect.id,
+          backend: effect.backend,
+          enableCount,
+          status,
+        },
+      })
+    }
+
+    const metrics = this.toProviderApplyMetricsSnapshot(
+      effect,
+      enableCount,
+      result.metrics
+    )
+
+    return {
+      status,
+      label: result.label?.trim() || null,
+      metrics: {
+        pipelineCount: metrics.pipelineCount ?? pipelineCount,
+        postProcessingBindingCount:
+          metrics.postProcessingBindingCount ?? postProcessingBindingCount,
+        computePipelineCount: metrics.computePipelineCount,
+        renderPipelineCount: metrics.renderPipelineCount,
+        submittedCommandBufferCount: metrics.submittedCommandBufferCount,
+        gpuErrorCount: metrics.gpuErrorCount,
+        durationMs: metrics.durationMs ?? durationMs,
+      },
+      messages: this.toProviderApplyMessages(effect, enableCount, result.messages),
+      enableCount,
+      backend: effect.backend,
+    }
+  }
+
+  private toProviderApplyMetricsSnapshot(
+    effect: InternalWebGPUPostFXEffectEntry,
+    enableCount: number,
+    metrics: WebGPUPostFXProviderApplyMetrics | null | undefined
+  ): WebGPUPostFXProviderApplyResultSnapshot['metrics'] {
+    if (metrics === undefined || metrics === null) {
+      return {
+        pipelineCount: null,
+        postProcessingBindingCount: null,
+        computePipelineCount: null,
+        renderPipelineCount: null,
+        submittedCommandBufferCount: null,
+        gpuErrorCount: null,
+        durationMs: null,
+      }
+    }
+
+    if (typeof metrics !== 'object' || Array.isArray(metrics)) {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX provider apply result for effect "${effect.id}" requires metrics to be an object when provided.`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId: effect.id,
+          backend: effect.backend,
+          enableCount,
+        },
+      })
+    }
+
+    return {
+      pipelineCount: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'pipelineCount',
+        false
+      ),
+      postProcessingBindingCount: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'postProcessingBindingCount',
+        false
+      ),
+      computePipelineCount: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'computePipelineCount',
+        false
+      ),
+      renderPipelineCount: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'renderPipelineCount',
+        false
+      ),
+      submittedCommandBufferCount: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'submittedCommandBufferCount',
+        false
+      ),
+      gpuErrorCount: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'gpuErrorCount',
+        false
+      ),
+      durationMs: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'durationMs',
+        true
+      ),
+    }
+  }
+
+  private toProviderApplyMetricValue(
+    effect: InternalWebGPUPostFXEffectEntry,
+    enableCount: number,
+    metrics: WebGPUPostFXProviderApplyMetrics,
+    field: keyof WebGPUPostFXProviderApplyMetrics,
+    allowFloat: boolean
+  ): number | null {
+    const value = metrics[field]
+
+    if (value === undefined || value === null) {
+      return null
+    }
+
+    if (
+      typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      (!allowFloat && !Number.isInteger(value))
+    ) {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX provider apply result for effect "${effect.id}" contains an invalid metric "${field}".`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId: effect.id,
+          backend: effect.backend,
+          enableCount,
+          field,
+          value,
+        },
+      })
+    }
+
+    return value
+  }
+
+  private toProviderApplyMessages(
+    effect: InternalWebGPUPostFXEffectEntry,
+    enableCount: number,
+    messages: string[] | null | undefined
+  ): string[] {
+    if (messages === undefined || messages === null) {
+      return []
+    }
+
+    if (
+      !Array.isArray(messages) ||
+      messages.some((message) => typeof message !== 'string')
+    ) {
+      this.throwStructuredError({
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
+        level: 'error',
+        message: `WebGPU post-FX provider apply result for effect "${effect.id}" requires messages to be a string array when provided.`,
+        module: 'WebGPUPostFXManager',
+        phase: 'runtime',
+        action: 'enableEffect',
+        context: {
+          effectId: effect.id,
+          backend: effect.backend,
+          enableCount,
+        },
+      })
+    }
+
+    return messages.map((message) => message.trim()).filter((message) => message.length > 0)
   }
 
   private assertValidPostProcessingBindingValue(

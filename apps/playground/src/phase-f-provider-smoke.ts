@@ -12,6 +12,7 @@ export const PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS = [
   'TSL provider activation',
   'TSL provider activation result',
   'WebGPU PostFX provider enable',
+  'WebGPU PostFX provider apply result',
   'XR provider start',
   'Physics provider body preparation',
   'Physics provider contacts',

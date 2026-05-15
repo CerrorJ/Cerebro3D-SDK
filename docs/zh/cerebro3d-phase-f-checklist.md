@@ -1449,3 +1449,38 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前意义：
   - F3 TSL provider 从 lifecycle scaffold 推进到 activation result observability；
   - F6 自动化可以验证 TSL provider 执行层结果，同时不暴露 Three.js material / node graph runtime object。
+
+## 65. 2026-05-15 F4 WebGPU PostFX Provider Apply Result Update
+
+- `WebGPUPostFXProvider.applyEffect()` 现在可以返回 `WebGPUPostFXProviderApplyResult`。
+- apply result 当前包含：
+  - `status`: `applied` / `deferred` / `skipped`
+  - `label`
+  - `messages`
+  - `metrics.pipelineCount`
+  - `metrics.postProcessingBindingCount`
+  - `metrics.computePipelineCount`
+  - `metrics.renderPipelineCount`
+  - `metrics.submittedCommandBufferCount`
+  - `metrics.gpuErrorCount`
+  - `metrics.durationMs`
+- `WebGPUPostFXEffectSnapshot` 新增 `lastApplyResult`：
+  - 由 manager 归一化 provider 回传结果
+  - metric 必须是 finite non-negative number；计数类 metric 必须是整数
+  - manager 会在 enable 成功后补齐 pipeline / post-processing / duration 等稳定 facade 指标
+- `createBasicWebGPUPostFXProvider()` 默认回传 applied apply result。
+- `createWebGPUPostFXProvider()` 默认回传：
+  - auto command path 时为 `applied`
+  - 只准备 runtime、未 auto command submission 时为 `deferred`
+  - compute/render pipeline count、submitted command buffer count、GPU error count 等稳定 facade 指标
+- playground provider smoke 新增 step：
+  - `WebGPU PostFX provider apply result`
+- dogfood WebGPU PostFX runtime label 新增 `apply:<status>` 信号。
+- `phase-f-provider-smoke.manifest.json` 与 TS evaluator 已将 `WebGPU PostFX provider apply result` 加入 allowed blocked step。
+- 新增测试覆盖：
+  - Basic provider 默认 apply result
+  - provider apply result normalization
+  - invalid apply result metric rejection
+- 当前意义：
+  - F4 WebGPU PostFX provider 从 command/error-scope path 推进到 apply result observability；
+  - F6 自动化可以验证 PostFX provider 执行层结果，同时不暴露 GPU command encoder / render pass / pipeline runtime object。

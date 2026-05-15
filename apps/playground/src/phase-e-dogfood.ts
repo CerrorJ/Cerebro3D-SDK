@@ -400,6 +400,9 @@ export function formatPhaseEDogfoodPostFXLabel(
     firstEffect
       ? `provider:${firstEffect.providerAttached ? 'adapter' : 'none'}`
       : 'provider:none',
+    firstEffect?.lastApplyResult
+      ? `apply:${firstEffect.lastApplyResult.status}`
+      : 'apply:none',
     firstEffect
       ? `${firstEffect.id}:${firstEffect.status}/${firstEffect.boundPostProcessingCount}`
       : 'sample:none',

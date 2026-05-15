@@ -2,6 +2,7 @@ import type {
   WebGPUPostFXEffectPipelineBindingSnapshot,
   WebGPUPostFXEffectPostProcessingBindingSnapshot,
   WebGPUPostFXProvider,
+  WebGPUPostFXProviderApplyResult,
   WebGPUPostFXProviderEffectContext,
   WebGPUPostFXProviderPipelineContext,
 } from './types'
@@ -9,7 +10,9 @@ import type {
 export interface BasicWebGPUPostFXProviderOptions {
   createPipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>
   acquirePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>
-  applyEffect?(context: WebGPUPostFXProviderEffectContext): void | Promise<void>
+  applyEffect?(
+    context: WebGPUPostFXProviderEffectContext
+  ): void | WebGPUPostFXProviderApplyResult | Promise<void | WebGPUPostFXProviderApplyResult>
   releasePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>
   disposePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>
 }
@@ -62,13 +65,26 @@ export function createBasicWebGPUPostFXProvider(
       await options.acquirePipeline?.(clonePipelineContext(context))
     },
 
-    async applyEffect(context: WebGPUPostFXProviderEffectContext): Promise<void> {
+    async applyEffect(
+      context: WebGPUPostFXProviderEffectContext
+    ): Promise<WebGPUPostFXProviderApplyResult> {
       const runtime = getOrCreateEffectRuntime(effects, context)
       runtime.applied = true
       runtime.postProcessingBindings = context.postProcessingBindings.map(
         clonePostProcessingBinding
       )
-      await options.applyEffect?.(cloneEffectContext(context))
+      const result = await options.applyEffect?.(cloneEffectContext(context))
+
+      return (
+        result ?? {
+          status: 'applied',
+          label: context.effectLabel ?? context.effectId,
+          metrics: {
+            pipelineCount: context.pipelineBindings.length,
+            postProcessingBindingCount: context.postProcessingBindings.length,
+          },
+        }
+      )
     },
 
     async releasePipeline(context: WebGPUPostFXProviderPipelineContext): Promise<void> {

@@ -1321,3 +1321,22 @@
 - 当前推荐口径：
   - F3 已从 provider lifecycle scaffold 推进到 activation result observability
   - F6 自动化现在能验证 TSL provider 执行层结果，但仍保持 facade-only，不暴露 Three.js material / node graph runtime object
+
+## 68. 2026-05-15 F4 WebGPU PostFX Provider Apply Result Follow-up
+
+- 本轮继续推进 F4 WebGPU PostFX provider observability：
+  - `WebGPUPostFXProvider.applyEffect()` 可返回 `WebGPUPostFXProviderApplyResult`
+  - `WebGPUPostFXEffectSnapshot` 新增 `lastApplyResult`
+  - manager 会归一化 status / label / metrics / messages，并拒绝非法 metric 或 messages
+  - manager 会在 enable 成功后补齐 pipeline、post-processing、duration 等稳定 facade 指标
+  - `createBasicWebGPUPostFXProvider()` 默认回传 applied apply result
+  - `createWebGPUPostFXProvider()` 默认回传 applied/deferred apply result，并包含 compute/render pipeline、submitted command buffer、GPU error 等稳定指标
+  - public index 已导出 apply result / metrics 类型
+- playground / F6 smoke 已接入：
+  - dogfood WebGPU PostFX label 新增 `apply:<status>`
+  - provider smoke 新增 `WebGPU PostFX provider apply result`
+  - smoke manifest / TS evaluator 允许旧 adapter 在缺少 apply result 时 blocked
+  - provider smoke guide 与 Phase F checklist 已同步
+- 当前推荐口径：
+  - F4 已从 WebGPU command/error-scope provider path 推进到 apply result observability
+  - F6 自动化现在能验证 PostFX provider 执行层结果，但仍保持 facade-only，不暴露 GPU command encoder / render pass / pipeline runtime object

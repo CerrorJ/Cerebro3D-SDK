@@ -1,6 +1,7 @@
 import type {
   WebGPUPostFXEffectPipelineBindingSnapshot,
   WebGPUPostFXProvider as WebGPUPostFXProviderContract,
+  WebGPUPostFXProviderApplyResult,
   WebGPUPostFXProviderEffectContext,
   WebGPUPostFXProviderPipelineContext,
 } from './types'
@@ -174,7 +175,7 @@ export interface WebGPUPostFXProviderOptions {
   applyEffect?(
     context: WebGPUPostFXProviderEffectContext,
     runtime: WebGPUPostFXProviderEffectRuntime
-  ): void | Promise<void>
+  ): void | WebGPUPostFXProviderApplyResult | Promise<void | WebGPUPostFXProviderApplyResult>
   releasePipeline?(
     context: WebGPUPostFXProviderPipelineContext,
     runtime: WebGPUPostFXProviderPipelineRuntime
@@ -208,12 +209,43 @@ export function createWebGPUPostFXProvider(
       await options.acquirePipeline?.(clonePipelineContext(context), runtime)
     },
 
-    async applyEffect(context: WebGPUPostFXProviderEffectContext): Promise<void> {
+    async applyEffect(
+      context: WebGPUPostFXProviderEffectContext
+    ): Promise<WebGPUPostFXProviderApplyResult> {
       const runtime = getEffectRuntime(effects, context)
       await executeEffectCommands(context, runtime, options)
-      await options.applyEffect?.(cloneEffectContext(context), {
-        pipelines: [...runtime.pipelines.values()],
+      const pipelines = [...runtime.pipelines.values()]
+      const result = await options.applyEffect?.(cloneEffectContext(context), {
+        pipelines,
       })
+
+      return (
+        result ?? {
+          status:
+            options.autoDispatch === true || options.autoRender === true
+              ? 'applied'
+              : 'deferred',
+          label: context.effectLabel ?? context.effectId,
+          metrics: {
+            pipelineCount: pipelines.length,
+            postProcessingBindingCount: context.postProcessingBindings.length,
+            computePipelineCount: pipelines.filter(
+              (pipeline) => pipeline.computePipeline !== null
+            ).length,
+            renderPipelineCount: pipelines.filter(
+              (pipeline) => pipeline.renderPipeline !== null
+            ).length,
+            submittedCommandBufferCount: pipelines.filter(
+              (pipeline) => pipeline.commandBuffer !== null
+            ).length,
+            gpuErrorCount: pipelines.filter((pipeline) => pipeline.gpuError !== null).length,
+          },
+          messages:
+            options.autoDispatch === true || options.autoRender === true
+              ? ['WebGPU post-FX provider commands were submitted.']
+              : ['WebGPU post-FX provider runtime was prepared without auto command submission.'],
+        }
+      )
     },
 
     async releasePipeline(context: WebGPUPostFXProviderPipelineContext): Promise<void> {

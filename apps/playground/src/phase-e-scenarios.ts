@@ -861,12 +861,24 @@ export async function runPhaseFProviderSmokeScenario(
 
   try {
     await engine.webgpuPostfx.enableEffect(PHASE_E_DOGFOOD_IDS.webgpuEffect)
+    const enabledPostfxEffect = engine.webgpuPostfx.state.effects.find(
+      (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
+    )
     pushScenarioStep(
       scenario,
       'WebGPU PostFX provider enable',
       'passed',
       'Enabled provider-backed WebGPU PostFX effect.',
       'Expected when WebGPU PostFX support and post-processing coordination are available.'
+    )
+    pushScenarioStep(
+      scenario,
+      'WebGPU PostFX provider apply result',
+      enabledPostfxEffect?.lastApplyResult ? 'passed' : 'blocked',
+      enabledPostfxEffect?.lastApplyResult
+        ? `Provider reported ${enabledPostfxEffect.lastApplyResult.status} apply result for enable ${enabledPostfxEffect.lastApplyResult.enableCount}.`
+        : 'WebGPU PostFX provider enable completed without a provider apply result snapshot.',
+      'Expected from Phase F WebGPU PostFX providers; blocked remains acceptable for older provider adapters that enable successfully without returning observability metadata.'
     )
     await engine.webgpuPostfx.disableEffect(PHASE_E_DOGFOOD_IDS.webgpuEffect)
     pushScenarioStep(

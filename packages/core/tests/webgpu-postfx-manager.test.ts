@@ -197,6 +197,7 @@ describe('WebGPUPostFXManager', () => {
           lastDisabledAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          lastApplyResult: null,
           providerAttached: false,
           boundPipelineCount: 0,
           boundPipelines: [
@@ -525,6 +526,22 @@ describe('WebGPUPostFXManager', () => {
       id: 'webgpu-bloom',
       status: 'enabled',
       providerAttached: true,
+      lastApplyResult: {
+        status: 'applied',
+        label: 'WebGPU Bloom',
+        metrics: {
+          pipelineCount: 1,
+          postProcessingBindingCount: 1,
+          computePipelineCount: null,
+          renderPipelineCount: null,
+          submittedCommandBufferCount: null,
+          gpuErrorCount: null,
+          durationMs: expect.any(Number),
+        },
+        messages: [],
+        enableCount: 1,
+        backend: 'webgpu',
+      },
       boundPipelines: [
         expect.objectContaining({
           providerDescriptor: {
@@ -561,6 +578,105 @@ describe('WebGPUPostFXManager', () => {
     expect(provider.getSnapshot()).toEqual({
       activeEffectCount: 0,
       effects: [],
+    })
+  })
+
+  it('records webgpu post-fx provider apply results on effect snapshots', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    const provider = createBasicWebGPUPostFXProvider({
+      applyEffect: vi.fn(async () => ({
+        status: 'applied' as const,
+        label: '  Bloom Apply  ',
+        metrics: {
+          pipelineCount: 1,
+          postProcessingBindingCount: 0,
+          renderPipelineCount: 1,
+          submittedCommandBufferCount: 1,
+          durationMs: 0.5,
+        },
+        messages: [' applied ', ''],
+      })),
+    })
+
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      provider,
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+        },
+      ],
+      enable: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).resolves.toBeUndefined()
+
+    expect(manager.state.effects[0]).toMatchObject({
+      id: 'webgpu-bloom',
+      status: 'enabled',
+      lastApplyResult: {
+        status: 'applied',
+        label: 'Bloom Apply',
+        metrics: {
+          pipelineCount: 1,
+          postProcessingBindingCount: 0,
+          computePipelineCount: null,
+          renderPipelineCount: 1,
+          submittedCommandBufferCount: 1,
+          gpuErrorCount: null,
+          durationMs: 0.5,
+        },
+        messages: ['applied'],
+        enableCount: 1,
+        backend: 'webgpu',
+      },
+    })
+  })
+
+  it('rejects invalid webgpu post-fx provider apply results', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      provider: createBasicWebGPUPostFXProvider({
+        applyEffect: vi.fn(async () => ({
+          metrics: {
+            pipelineCount: -1,
+          },
+        })),
+      }),
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+        },
+      ],
+      enable: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).rejects.toMatchObject({
+      payload: {
+        code: WEBGPU_POSTFX_ERROR_CODES.EFFECT_ENABLE_FAILED,
+        message:
+          'WebGPU post-FX provider apply result for effect "webgpu-bloom" contains an invalid metric "pipelineCount".',
+        context: expect.objectContaining({
+          effectId: 'webgpu-bloom',
+          backend: 'webgpu',
+          enableCount: 1,
+          field: 'pipelineCount',
+        }),
+      },
     })
   })
 

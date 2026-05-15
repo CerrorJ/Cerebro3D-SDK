@@ -56,7 +56,7 @@ pnpm --filter playground run build
 | --- | --- | --- |
 | Compute | task `providerAttached`, `lastDispatchResult` | provider dispatch |
 | TSL | graph `providerAttached`, `lastActivationResult` | provider activation / cleanup |
-| WebGPU PostFX | effect `providerAttached` | provider enable / cleanup |
+| WebGPU PostFX | effect `providerAttached`, `lastApplyResult` | provider enable / cleanup |
 | XR | session `providerAttached` | provider start / cleanup |
 | Physics | backend `providerAttached` | provider world start / step / cleanup |
 
@@ -243,6 +243,7 @@ pnpm --filter playground run smoke:provider-browser -- --debugging-url http://12
    - `WebGPU PostFX provider enable` on WebGL
    - `TSL provider selection precondition` without selection
    - `TSL provider activation result` when an older adapter activates successfully without returning observability metadata
+   - `WebGPU PostFX provider apply result` when an older adapter enables successfully without returning observability metadata
    - `Physics provider body preparation` without selection
    - `Physics provider contacts` when the smoke scene has no contact pair
    - `Physics provider body state` when physics body preparation is skipped

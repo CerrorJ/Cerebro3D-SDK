@@ -129,6 +129,23 @@ export interface WebGPUPostFXProviderEffectContext {
   postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[]
 }
 
+export interface WebGPUPostFXProviderApplyMetrics {
+  pipelineCount?: number | null
+  postProcessingBindingCount?: number | null
+  computePipelineCount?: number | null
+  renderPipelineCount?: number | null
+  submittedCommandBufferCount?: number | null
+  gpuErrorCount?: number | null
+  durationMs?: number | null
+}
+
+export interface WebGPUPostFXProviderApplyResult {
+  status?: 'applied' | 'deferred' | 'skipped' | null
+  label?: string | null
+  metrics?: WebGPUPostFXProviderApplyMetrics | null
+  messages?: string[] | null
+}
+
 export interface WebGPUPostFXProvider {
   createPipeline?(
     context: WebGPUPostFXProviderPipelineContext
@@ -136,7 +153,9 @@ export interface WebGPUPostFXProvider {
   acquirePipeline?(
     context: WebGPUPostFXProviderPipelineContext
   ): void | Promise<void>
-  applyEffect?(context: WebGPUPostFXProviderEffectContext): void | Promise<void>
+  applyEffect?(
+    context: WebGPUPostFXProviderEffectContext
+  ): void | WebGPUPostFXProviderApplyResult | Promise<void | WebGPUPostFXProviderApplyResult>
   releasePipeline?(
     context: WebGPUPostFXProviderPipelineContext
   ): void | Promise<void>
@@ -198,6 +217,26 @@ export interface WebGPUPostFXEffectSnapshot {
   boundPipelines: WebGPUPostFXEffectPipelineBindingSnapshot[]
   boundPostProcessingCount: number
   boundPostProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[]
+  lastApplyResult: WebGPUPostFXProviderApplyResultSnapshot | null
+}
+
+export interface WebGPUPostFXProviderApplyMetricsSnapshot {
+  pipelineCount: number | null
+  postProcessingBindingCount: number | null
+  computePipelineCount: number | null
+  renderPipelineCount: number | null
+  submittedCommandBufferCount: number | null
+  gpuErrorCount: number | null
+  durationMs: number | null
+}
+
+export interface WebGPUPostFXProviderApplyResultSnapshot {
+  status: 'applied' | 'deferred' | 'skipped'
+  label: string | null
+  metrics: WebGPUPostFXProviderApplyMetricsSnapshot
+  messages: string[]
+  enableCount: number
+  backend: WebGPUPostFXBackend
 }
 
 export interface WebGPUPostFXState {
