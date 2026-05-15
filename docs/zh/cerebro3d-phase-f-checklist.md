@@ -1484,3 +1484,38 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前意义：
   - F4 WebGPU PostFX provider 从 command/error-scope path 推进到 apply result observability；
   - F6 自动化可以验证 PostFX provider 执行层结果，同时不暴露 GPU command encoder / render pass / pipeline runtime object。
+
+## 66. 2026-05-15 F5 XR Runtime Provider Start Result Update
+
+- `XRRuntimeProvider.requestSession()` 现在可以返回 `XRProviderStartResult`。
+- start result 当前包含：
+  - `status`: `started` / `deferred` / `skipped`
+  - `label`
+  - `messages`
+  - `metrics.capabilityBindingCount`
+  - `metrics.runtimeBindingCount`
+  - `metrics.resolvedRuntimeBindingCount`
+  - `metrics.requiredCapabilityCount`
+  - `metrics.optionalCapabilityCount`
+  - `metrics.durationMs`
+- `XRSessionSnapshot` 新增 `lastStartResult`：
+  - 由 manager 归一化 provider 回传结果
+  - metric 必须是 finite non-negative number；计数类 metric 必须是整数
+  - manager 会在 start 成功后补齐 capability / runtime binding / resolved runtime binding / duration 等稳定 facade 指标
+- `createBasicXRRuntimeProvider()` 默认回传 started start result。
+- `createWebXRRuntimeProvider()` 默认回传 started start result，并包含 WebXR session request 成功信息。
+- playground provider smoke 新增 step：
+  - `XR provider start result`
+- dogfood XR runtime label 新增 `start:<status>` 信号。
+- `phase-f-provider-smoke.manifest.json` 与 TS evaluator 已将 `XR provider start result` 加入 allowed blocked step。
+- 新增测试覆盖：
+  - Basic provider 默认 start result
+  - provider start result normalization
+  - invalid start result metric rejection
+  - WebXR provider start result metrics
+- provider smoke ready fixture 已同步 `XR provider start result` 步骤，并验证 evaluator 仍为 automation-ready。
+- `runtimeContext.providers.xr` 现在会带上 `start:<status>`，导出的 JSON / Markdown report 可直接读到 XR provider start result。
+- provider smoke evaluator 新增 `providerResultSignals` / `missingProviderResultSignals`，用于脚本侧直接观察 provider result 覆盖面；该字段不单独影响 automationReady。
+- 当前意义：
+  - F5 XR runtime provider 从 WebXR session/runtime binding prototype 推进到 start result observability；
+  - F6 自动化可以验证 XR provider 执行层结果，同时不暴露 XRSession / reference space / hit-test source runtime object。

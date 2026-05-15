@@ -1921,11 +1921,21 @@ const formatPhaseESupportLabel = (
 
 const formatProviderModeLabel = (
   providerAttached: boolean | null | undefined,
-  status: string | null | undefined
+  status: string | null | undefined,
+  result: string | null | undefined = null
 ): string => {
   const mode = providerAttached ? 'adapter' : 'none'
+  const parts = [mode]
 
-  return status ? `${mode} / ${status}` : mode
+  if (status) {
+    parts.push(status)
+  }
+
+  if (result) {
+    parts.push(result)
+  }
+
+  return parts.join(' / ')
 }
 
 const buildPhaseEDogfoodCards = (engine: CerebroEngine): PhaseEDogfoodCard[] => {
@@ -2295,31 +2305,45 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   )
   xrRuntimeLabel.value = formatPhaseEDogfoodXRLabel(engine.xr.state)
   physicsRuntimeLabel.value = formatPhaseEDogfoodPhysicsLabel(engine.physics.state)
+  const sampleTSLGraph = engine.tsl.state.graphs.find(
+    (graph) => graph.id === PHASE_E_DOGFOOD_IDS.tslGraph
+  )
+  const sampleComputeTask = engine.compute.state.tasks.find(
+    (task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask
+  )
+  const samplePostFXEffect = engine.webgpuPostfx.state.effects.find(
+    (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
+  )
+  const sampleXRSession = engine.xr.state.sessions.find(
+    (session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession
+  )
   tslProviderLabel.value = formatProviderModeLabel(
-    engine.tsl.state.graphs.find((graph) => graph.id === PHASE_E_DOGFOOD_IDS.tslGraph)
-      ?.providerAttached,
-    engine.tsl.state.graphs.find((graph) => graph.id === PHASE_E_DOGFOOD_IDS.tslGraph)
-      ?.status
+    sampleTSLGraph?.providerAttached,
+    sampleTSLGraph?.status,
+    sampleTSLGraph?.lastActivationResult
+      ? `activation:${sampleTSLGraph.lastActivationResult.status}`
+      : null
   )
   computeProviderLabel.value = formatProviderModeLabel(
-    engine.compute.state.tasks.find((task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask)
-      ?.providerAttached,
-    engine.compute.state.tasks.find((task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask)
-      ?.status
+    sampleComputeTask?.providerAttached,
+    sampleComputeTask?.status,
+    sampleComputeTask?.lastDispatchResult
+      ? `dispatch:${sampleComputeTask.lastDispatchResult.status}`
+      : null
   )
   webgpuPostfxProviderLabel.value = formatProviderModeLabel(
-    engine.webgpuPostfx.state.effects.find(
-      (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
-    )?.providerAttached,
-    engine.webgpuPostfx.state.effects.find(
-      (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
-    )?.status
+    samplePostFXEffect?.providerAttached,
+    samplePostFXEffect?.status,
+    samplePostFXEffect?.lastApplyResult
+      ? `apply:${samplePostFXEffect.lastApplyResult.status}`
+      : null
   )
   xrProviderLabel.value = formatProviderModeLabel(
-    engine.xr.state.sessions.find((session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession)
-      ?.providerAttached,
-    engine.xr.state.sessions.find((session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession)
-      ?.status
+    sampleXRSession?.providerAttached,
+    sampleXRSession?.status,
+    sampleXRSession?.lastStartResult
+      ? `start:${sampleXRSession.lastStartResult.status}`
+      : null
   )
   physicsProviderLabel.value = formatProviderModeLabel(
     engine.physics.state.backends.find(

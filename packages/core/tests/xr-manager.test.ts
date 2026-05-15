@@ -97,6 +97,7 @@ describe('XRManager', () => {
           lastStoppedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          lastStartResult: null,
           providerAttached: false,
           boundCapabilityCount: 0,
           boundCapabilities: [],
@@ -649,6 +650,26 @@ describe('XRManager', () => {
 
     await expect(manager.startSession('showroom-ar')).resolves.toBeUndefined()
 
+    expect(manager.state.sessions[0]).toMatchObject({
+      id: 'showroom-ar',
+      status: 'active',
+      providerAttached: true,
+      lastStartResult: {
+        status: 'started',
+        label: 'Showroom AR',
+        metrics: {
+          capabilityBindingCount: 2,
+          runtimeBindingCount: 2,
+          resolvedRuntimeBindingCount: 2,
+          requiredCapabilityCount: 2,
+          optionalCapabilityCount: 0,
+          durationMs: expect.any(Number),
+        },
+        messages: [],
+        startCount: 1,
+        activeBackend: 'webgpu',
+      },
+    })
     expect(provider.getSnapshot()).toMatchObject({
       activeSessionCount: 1,
       sessions: [
@@ -689,6 +710,104 @@ describe('XRManager', () => {
     expect(provider.getSnapshot()).toEqual({
       activeSessionCount: 0,
       sessions: [],
+    })
+  })
+
+  it('records xr provider start results on session snapshots', async () => {
+    const { manager } = createXRManager('webgpu', {
+      xrApiAvailable: true,
+    })
+
+    manager.registerCapability({
+      id: 'viewer-space-capability',
+      kind: 'reference-space',
+    })
+    manager.registerSession({
+      id: 'showroom-ar',
+      mode: 'immersive-ar',
+      provider: {
+        requestSession: vi.fn(async () => ({
+          status: 'started' as const,
+          label: '  XR Start  ',
+          metrics: {
+            capabilityBindingCount: 1,
+            runtimeBindingCount: 1,
+            durationMs: 0.5,
+          },
+          messages: [' started ', ''],
+        })),
+        resolveReferenceSpace: vi.fn(async () => undefined),
+        endSession: vi.fn(async () => undefined),
+      },
+      capabilityBindings: [
+        {
+          capabilityId: 'viewer-space-capability',
+        },
+      ],
+      runtimeBindings: [
+        {
+          id: 'viewer-space',
+          kind: 'reference-space',
+          capabilityId: 'viewer-space-capability',
+        },
+      ],
+      start: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.startSession('showroom-ar')).resolves.toBeUndefined()
+
+    expect(manager.state.sessions[0]).toMatchObject({
+      id: 'showroom-ar',
+      status: 'active',
+      lastStartResult: {
+        status: 'started',
+        label: 'XR Start',
+        metrics: {
+          capabilityBindingCount: 1,
+          runtimeBindingCount: 1,
+          resolvedRuntimeBindingCount: 1,
+          requiredCapabilityCount: 1,
+          optionalCapabilityCount: 0,
+          durationMs: 0.5,
+        },
+        messages: ['started'],
+        startCount: 1,
+        activeBackend: 'webgpu',
+      },
+    })
+  })
+
+  it('rejects invalid xr provider start results', async () => {
+    const { manager } = createXRManager('webgpu', {
+      xrApiAvailable: true,
+    })
+
+    manager.registerSession({
+      id: 'showroom-ar',
+      mode: 'immersive-ar',
+      provider: {
+        requestSession: vi.fn(async () => ({
+          metrics: {
+            capabilityBindingCount: -1,
+          },
+        })),
+      },
+      start: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.startSession('showroom-ar')).rejects.toMatchObject({
+      payload: {
+        code: XR_ERROR_CODES.SESSION_START_FAILED,
+        message:
+          'XR provider start result for session "showroom-ar" contains an invalid metric "capabilityBindingCount".',
+        context: expect.objectContaining({
+          sessionId: 'showroom-ar',
+          mode: 'immersive-ar',
+          startCount: 1,
+          activeBackend: 'webgpu',
+          field: 'capabilityBindingCount',
+        }),
+      },
     })
   })
 
@@ -851,6 +970,21 @@ describe('XRManager', () => {
       status: 'active',
       providerAttached: true,
       boundRuntimeBindingCount: 3,
+      lastStartResult: {
+        status: 'started',
+        label: 'showroom-ar',
+        metrics: {
+          capabilityBindingCount: 3,
+          runtimeBindingCount: 3,
+          resolvedRuntimeBindingCount: 3,
+          requiredCapabilityCount: 3,
+          optionalCapabilityCount: 0,
+          durationMs: expect.any(Number),
+        },
+        messages: ['WebXR runtime session was requested.'],
+        startCount: 1,
+        activeBackend: 'webgpu',
+      },
     })
 
     await expect(manager.stopSession('showroom-ar')).resolves.toBe(true)

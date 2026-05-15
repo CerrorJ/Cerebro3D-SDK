@@ -1340,3 +1340,25 @@
 - 当前推荐口径：
   - F4 已从 WebGPU command/error-scope provider path 推进到 apply result observability
   - F6 自动化现在能验证 PostFX provider 执行层结果，但仍保持 facade-only，不暴露 GPU command encoder / render pass / pipeline runtime object
+
+## 69. 2026-05-15 F5 XR Runtime Provider Start Result Follow-up
+
+- 本轮继续推进 F5 XR runtime provider observability：
+  - `XRRuntimeProvider.requestSession()` 可返回 `XRProviderStartResult`
+  - `XRSessionSnapshot` 新增 `lastStartResult`
+  - manager 会归一化 status / label / metrics / messages，并拒绝非法 metric 或 messages
+  - manager 会在 start 成功后补齐 capability binding、runtime binding、resolved runtime binding、required/optional capability、duration 等稳定 facade 指标
+  - `createBasicXRRuntimeProvider()` 默认回传 started start result
+  - `createWebXRRuntimeProvider()` 默认回传 started start result 与 WebXR session request 信息
+  - public index 已导出 start result / metrics 类型
+- playground / F6 smoke 已接入：
+  - dogfood XR label 新增 `start:<status>`
+  - provider smoke 新增 `XR provider start result`
+  - dogfood report `runtimeContext.providers.xr` 现在会带上 `start:<status>`
+  - provider smoke evaluator 新增 `providerResultSignals` / `missingProviderResultSignals`
+  - smoke manifest / TS evaluator 允许旧 adapter 在缺少 start result 时 blocked
+  - ready fixture 已同步 `XR provider start result`，fixture/selftest 仍为 automation-ready
+  - provider smoke guide 与 Phase F checklist 已同步
+- 当前推荐口径：
+  - F5 已从 WebXR session/runtime binding prototype 推进到 start result observability
+  - F6 自动化现在能验证 XR provider 执行层结果，但仍保持 facade-only，不暴露 XRSession / reference space / hit-test source runtime object

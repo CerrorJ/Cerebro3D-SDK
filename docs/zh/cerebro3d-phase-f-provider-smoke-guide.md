@@ -57,7 +57,7 @@ pnpm --filter playground run build
 | Compute | task `providerAttached`, `lastDispatchResult` | provider dispatch |
 | TSL | graph `providerAttached`, `lastActivationResult` | provider activation / cleanup |
 | WebGPU PostFX | effect `providerAttached`, `lastApplyResult` | provider enable / cleanup |
-| XR | session `providerAttached` | provider start / cleanup |
+| XR | session `providerAttached`, `lastStartResult` | provider start / cleanup |
 | Physics | backend `providerAttached` | provider world start / step / cleanup |
 
 其中 TSL 和 Physics 依赖当前 selection。
@@ -111,9 +111,9 @@ dogfood report 的 `runtimeContext` 现在包含两组 provider 相关信息：
   },
   "providers": {
     "tsl": "none",
-    "compute": "adapter / idle",
+    "compute": "adapter / idle / dispatch:completed",
     "webgpuPostfx": "adapter / idle",
-    "xr": "adapter / idle",
+    "xr": "adapter / idle / start:started",
     "physics": "adapter / idle"
   }
 }
@@ -152,6 +152,10 @@ const evaluation = evaluatePhaseFProviderSmokeReport(report)
 - `exitCodes`
 
 CLI 输出的 evaluation 也会带上 manifest 摘要，方便脚本侧确认 report contract 版本。
+evaluation 还会输出 `providerResultSignals` 与 `missingProviderResultSignals`：
+
+- `providerResultSignals` 从 `runtimeContext.providers` 中提取 `dispatch:` / `activation:` / `apply:` / `start:` / `step metrics` 等稳定 provider result 信号。
+- `missingProviderResultSignals` 只用于观测当前 provider result 覆盖面，不会单独让 `automationReady=false`；真正的回归判定仍以 failed / unexpected blocked / missing provider key 为准。
 
 离线脚本入口：
 
@@ -244,6 +248,7 @@ pnpm --filter playground run smoke:provider-browser -- --debugging-url http://12
    - `TSL provider selection precondition` without selection
    - `TSL provider activation result` when an older adapter activates successfully without returning observability metadata
    - `WebGPU PostFX provider apply result` when an older adapter enables successfully without returning observability metadata
+   - `XR provider start result` when an older adapter starts successfully without returning observability metadata
    - `Physics provider body preparation` without selection
    - `Physics provider contacts` when the smoke scene has no contact pair
    - `Physics provider body state` when physics body preparation is skipped

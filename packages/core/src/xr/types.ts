@@ -128,8 +128,26 @@ export interface XRProviderRuntimeBindingContext extends XRProviderSessionContex
   runtimeBinding: XRSessionRuntimeBindingSnapshot
 }
 
+export interface XRProviderStartMetrics {
+  capabilityBindingCount?: number | null
+  runtimeBindingCount?: number | null
+  resolvedRuntimeBindingCount?: number | null
+  requiredCapabilityCount?: number | null
+  optionalCapabilityCount?: number | null
+  durationMs?: number | null
+}
+
+export interface XRProviderStartResult {
+  status?: 'started' | 'deferred' | 'skipped' | null
+  label?: string | null
+  metrics?: XRProviderStartMetrics | null
+  messages?: string[] | null
+}
+
 export interface XRRuntimeProvider {
-  requestSession?(context: XRProviderSessionContext): void | Promise<void>
+  requestSession?(
+    context: XRProviderSessionContext
+  ): void | XRProviderStartResult | Promise<void | XRProviderStartResult>
   resolveReferenceSpace?(context: XRProviderRuntimeBindingContext): void | Promise<void>
   resolveInputSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>
   createHitTestSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>
@@ -190,6 +208,25 @@ export interface XRSessionSnapshot {
   boundCapabilities: XRSessionCapabilityBindingSnapshot[]
   boundRuntimeBindingCount: number
   boundRuntimeBindings: XRSessionRuntimeBindingSnapshot[]
+  lastStartResult: XRProviderStartResultSnapshot | null
+}
+
+export interface XRProviderStartMetricsSnapshot {
+  capabilityBindingCount: number | null
+  runtimeBindingCount: number | null
+  resolvedRuntimeBindingCount: number | null
+  requiredCapabilityCount: number | null
+  optionalCapabilityCount: number | null
+  durationMs: number | null
+}
+
+export interface XRProviderStartResultSnapshot {
+  status: 'started' | 'deferred' | 'skipped'
+  label: string | null
+  metrics: XRProviderStartMetricsSnapshot
+  messages: string[]
+  startCount: number
+  activeBackend: RenderBackendState
 }
 
 export interface XRState {

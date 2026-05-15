@@ -3,10 +3,10 @@
     "currentScenario": {
       "scenarioId": "provider-smoke-suite",
       "counts": {
-        "passed": 6,
+        "passed": 7,
         "blocked": 4,
         "failed": 0,
-        "total": 10
+        "total": 11
       },
       "steps": [
         {
@@ -38,6 +38,10 @@
           "outcome": "passed"
         },
         {
+          "label": "XR provider start result",
+          "outcome": "passed"
+        },
+        {
           "label": "XR provider cleanup",
           "outcome": "passed"
         },
@@ -57,7 +61,7 @@
       "tsl": "none",
       "compute": "adapter / idle",
       "webgpuPostfx": "adapter / idle",
-      "xr": "adapter / idle",
+      "xr": "adapter / idle / start:started",
       "physics": "adapter / idle"
     }
   }

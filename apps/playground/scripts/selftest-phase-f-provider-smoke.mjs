@@ -25,6 +25,12 @@ if (!ready.automationReady || ready.status !== 'blocked') {
   process.exit(1)
 }
 
+if (ready.providerResultSignals?.xr !== 'start:started') {
+  console.error('Expected ready fixture to expose the XR provider start result signal.')
+  console.error(JSON.stringify(ready, null, 2))
+  process.exit(1)
+}
+
 if (failed.automationReady || failed.status !== 'failed') {
   console.error('Expected failed fixture to be automation-blocked with failed status.')
   console.error(JSON.stringify(failed, null, 2))

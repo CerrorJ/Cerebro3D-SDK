@@ -425,6 +425,9 @@ export function formatPhaseEDogfoodXRLabel(state: XRState): string {
     firstSession
       ? `provider:${firstSession.providerAttached ? 'adapter' : 'none'}`
       : 'provider:none',
+    firstSession?.lastStartResult
+      ? `start:${firstSession.lastStartResult.status}`
+      : 'start:none',
     firstSession
       ? `${firstSession.id}:${firstSession.status}/${firstSession.boundRuntimeBindingCount}`
       : 'sample:none',

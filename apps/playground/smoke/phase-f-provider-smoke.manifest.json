@@ -14,6 +14,13 @@
     "xr",
     "physics"
   ],
+  "providerResultSignals": {
+    "tsl": "activation:",
+    "compute": "dispatch:",
+    "webgpuPostfx": "apply:",
+    "xr": "start:",
+    "physics": "step metrics"
+  },
   "allowedBlockedStepLabels": [
     "Compute provider dispatch",
     "Compute provider dispatch result",
@@ -23,6 +30,7 @@
     "WebGPU PostFX provider enable",
     "WebGPU PostFX provider apply result",
     "XR provider start",
+    "XR provider start result",
     "Physics provider body preparation",
     "Physics provider contacts",
     "Physics provider body state",

@@ -914,12 +914,24 @@ export async function runPhaseFProviderSmokeScenario(
 
   try {
     await engine.xr.startSession(PHASE_E_DOGFOOD_IDS.xrSession)
+    const startedXRSession = engine.xr.state.sessions.find(
+      (sessionEntry) => sessionEntry.id === PHASE_E_DOGFOOD_IDS.xrSession
+    )
     pushScenarioStep(
       scenario,
       'XR provider start',
       'passed',
       'Started provider-backed XR sample session.',
       'Expected when WebXR API availability and XR support both satisfy the sample session.'
+    )
+    pushScenarioStep(
+      scenario,
+      'XR provider start result',
+      startedXRSession?.lastStartResult ? 'passed' : 'blocked',
+      startedXRSession?.lastStartResult
+        ? `Provider reported ${startedXRSession.lastStartResult.status} start result for start ${startedXRSession.lastStartResult.startCount}.`
+        : 'XR provider start completed without a provider start result snapshot.',
+      'Expected from Phase F XR providers; blocked remains acceptable for older provider adapters that start successfully without returning observability metadata.'
     )
     await engine.xr.stopSession(PHASE_E_DOGFOOD_IDS.xrSession)
     pushScenarioStep(

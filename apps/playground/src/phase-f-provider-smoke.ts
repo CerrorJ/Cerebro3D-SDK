@@ -14,6 +14,7 @@ export const PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS = [
   'WebGPU PostFX provider enable',
   'WebGPU PostFX provider apply result',
   'XR provider start',
+  'XR provider start result',
   'Physics provider body preparation',
   'Physics provider contacts',
   'Physics provider body state',
@@ -30,6 +31,14 @@ export const PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS = [
   'physics',
 ] as const
 
+export const PHASE_F_PROVIDER_SMOKE_PROVIDER_RESULT_SIGNALS = {
+  tsl: 'activation:',
+  compute: 'dispatch:',
+  webgpuPostfx: 'apply:',
+  xr: 'start:',
+  physics: 'step metrics',
+} as const
+
 export const PHASE_F_PROVIDER_SMOKE_ARTIFACT_IDS = [
   'provider-alpha-smoke-markdown',
   'provider-alpha-smoke-json',
@@ -42,6 +51,7 @@ export const PHASE_F_PROVIDER_SMOKE_MANIFEST = {
   workflowId: PHASE_F_PROVIDER_SMOKE_WORKFLOW_ID,
   artifactIds: PHASE_F_PROVIDER_SMOKE_ARTIFACT_IDS,
   providerKeys: PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS,
+  providerResultSignals: PHASE_F_PROVIDER_SMOKE_PROVIDER_RESULT_SIGNALS,
   allowedBlockedStepLabels: PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS,
   exitCodes: {
     automationReady: 0,
@@ -77,6 +87,8 @@ export interface PhaseFProviderSmokeEvaluation {
   unexpectedBlockedSteps: string[]
   missingProviderKeys: PhaseFProviderSmokeProviderKey[]
   providerModes: Record<PhaseFProviderSmokeProviderKey, string>
+  providerResultSignals: Record<PhaseFProviderSmokeProviderKey, string | null>
+  missingProviderResultSignals: PhaseFProviderSmokeProviderKey[]
   automationReady: boolean
   summary: string
 }
@@ -89,6 +101,14 @@ const EMPTY_PROVIDER_MODES = {
   physics: '-',
 } satisfies Record<PhaseFProviderSmokeProviderKey, string>
 
+const EMPTY_PROVIDER_RESULT_SIGNALS = {
+  tsl: null,
+  compute: null,
+  webgpuPostfx: null,
+  xr: null,
+  physics: null,
+} satisfies Record<PhaseFProviderSmokeProviderKey, string | null>
+
 export function evaluatePhaseFProviderSmokeReport(
   snapshot: PhaseEDogfoodReportSnapshot
 ): PhaseFProviderSmokeEvaluation {
@@ -99,6 +119,21 @@ export function evaluatePhaseFProviderSmokeReport(
   }
   const missingProviderKeys = PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.filter(
     (key) => providerModes[key] === '-'
+  )
+  const providerResultSignals = {
+    ...EMPTY_PROVIDER_RESULT_SIGNALS,
+    ...Object.fromEntries(
+      PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.map((key) => [
+        key,
+        resolvePhaseFProviderResultSignal(
+          providerModes[key],
+          PHASE_F_PROVIDER_SMOKE_PROVIDER_RESULT_SIGNALS[key]
+        ),
+      ])
+    ),
+  } as Record<PhaseFProviderSmokeProviderKey, string | null>
+  const missingProviderResultSignals = PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.filter(
+    (key) => providerModes[key] !== '-' && !providerResultSignals[key]
   )
 
   if (currentScenario?.scenarioId !== PHASE_F_PROVIDER_SMOKE_SCENARIO_ID) {
@@ -114,6 +149,8 @@ export function evaluatePhaseFProviderSmokeReport(
       unexpectedBlockedSteps: [],
       missingProviderKeys,
       providerModes,
+      providerResultSignals,
+      missingProviderResultSignals,
       automationReady: false,
       summary: 'Provider smoke has not been run in the current dogfood report.',
     }
@@ -152,6 +189,8 @@ export function evaluatePhaseFProviderSmokeReport(
     unexpectedBlockedSteps,
     missingProviderKeys,
     providerModes,
+    providerResultSignals,
+    missingProviderResultSignals,
     automationReady,
     summary: automationReady
       ? `Provider smoke is automation-ready: ${currentScenario.counts.passed} passed / ${currentScenario.counts.blocked} blocked / ${currentScenario.counts.failed} failed.`
@@ -169,6 +208,18 @@ export function evaluatePhaseFProviderSmokeReport(
           .filter((item): item is string => item !== null)
           .join(' / '),
   }
+}
+
+function resolvePhaseFProviderResultSignal(
+  providerMode: string,
+  token: string
+): string | null {
+  const parts = providerMode
+    .split('/')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+
+  return parts.find((part) => part.startsWith(token) || part === token) ?? null
 }
 
 function toPhaseFProviderSmokeEvaluationManifest(): PhaseFProviderSmokeEvaluation['manifest'] {

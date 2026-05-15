@@ -16,6 +16,12 @@ export const ALLOWED_BLOCKED_STEP_LABELS = new Set(
   manifest.allowedBlockedStepLabels.map(String)
 )
 export const PROVIDER_KEYS = manifest.providerKeys.map(String)
+export const PROVIDER_RESULT_SIGNALS = Object.fromEntries(
+  Object.entries(manifest.providerResultSignals ?? {}).map(([key, value]) => [
+    String(key),
+    String(value),
+  ])
+)
 
 async function main() {
   const inputPath = process.argv.slice(2).find((arg) => arg !== '--')
@@ -45,6 +51,15 @@ export function evaluateProviderSmokeReport(report) {
     PROVIDER_KEYS.map((key) => [key, providers[key] ?? '-'])
   )
   const missingProviderKeys = PROVIDER_KEYS.filter((key) => providerModes[key] === '-')
+  const providerResultSignals = Object.fromEntries(
+    PROVIDER_KEYS.map((key) => [
+      key,
+      resolveProviderResultSignal(providerModes[key], PROVIDER_RESULT_SIGNALS[key]),
+    ])
+  )
+  const missingProviderResultSignals = PROVIDER_KEYS.filter(
+    (key) => providerModes[key] !== '-' && !providerResultSignals[key]
+  )
 
   if (currentScenario?.scenarioId !== SCENARIO_ID) {
     return {
@@ -59,6 +74,8 @@ export function evaluateProviderSmokeReport(report) {
       unexpectedBlockedSteps: [],
       missingProviderKeys,
       providerModes,
+      providerResultSignals,
+      missingProviderResultSignals,
       automationReady: false,
       summary: 'Provider smoke has not been run in the current dogfood report.',
     }
@@ -99,6 +116,8 @@ export function evaluateProviderSmokeReport(report) {
     unexpectedBlockedSteps,
     missingProviderKeys,
     providerModes,
+    providerResultSignals,
+    missingProviderResultSignals,
     automationReady,
     summary: automationReady
       ? `Provider smoke is automation-ready: ${Number(counts.passed ?? 0)} passed / ${Number(counts.blocked ?? 0)} blocked / ${Number(counts.failed ?? 0)} failed.`
@@ -116,6 +135,19 @@ export function evaluateProviderSmokeReport(report) {
           .filter((item) => item !== null)
           .join(' / '),
   }
+}
+
+function resolveProviderResultSignal(providerMode, token) {
+  if (!providerMode || providerMode === '-' || !token) {
+    return null
+  }
+
+  const parts = String(providerMode)
+    .split('/')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+
+  return parts.find((part) => part.startsWith(token) || part === token) ?? null
 }
 
 function toEvaluationManifest() {

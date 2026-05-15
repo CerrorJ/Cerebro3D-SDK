@@ -18,6 +18,9 @@ import type {
   XRSessionSnapshot,
   XRSessionStatus,
   XRRuntimeProvider,
+  XRProviderStartMetrics,
+  XRProviderStartResult,
+  XRProviderStartResultSnapshot,
   XRProviderRuntimeBindingContext,
   XRProviderSessionContext,
   XRState,
@@ -53,6 +56,7 @@ interface InternalXRSessionEntry {
   lastErrorMessage: string | null
   boundCapabilities: XRSessionCapabilityBindingSnapshot[]
   boundRuntimeBindings: XRSessionRuntimeBindingSnapshot[]
+  lastStartResult: XRProviderStartResultSnapshot | null
 }
 
 interface InternalActiveCapabilityClaim {
@@ -183,6 +187,7 @@ export class XRManager implements LifecycleParticipant {
       lastErrorMessage: null,
       boundCapabilities: [],
       boundRuntimeBindings: [],
+      lastStartResult: null,
     }
 
     this.sessions.set(id, entry)
@@ -365,6 +370,7 @@ export class XRManager implements LifecycleParticipant {
     entry.lastErrorMessage = null
     entry.boundCapabilities = []
     entry.boundRuntimeBindings = []
+    entry.lastStartResult = null
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -403,7 +409,7 @@ export class XRManager implements LifecycleParticipant {
 
       const capabilityBindingSnapshots = resolvedBindings.map((binding) => binding.snapshot)
       const runtimeBindingSnapshots = resolvedRuntimeBindings.map((binding) => binding.snapshot)
-      await entry.provider?.requestSession?.(
+      const providerStartResult = await entry.provider?.requestSession?.(
         this.toProviderSessionContext(
           entry,
           activeBackend,
@@ -436,6 +442,19 @@ export class XRManager implements LifecycleParticipant {
       entry.lastDurationMs = completedAt - startedAt
       entry.boundCapabilities = resolvedBindings.map((binding) => binding.snapshot)
       entry.boundRuntimeBindings = resolvedRuntimeBindings.map((binding) => binding.snapshot)
+      entry.lastStartResult =
+        providerStartResult !== undefined
+          ? this.toProviderStartResultSnapshot(
+              entry,
+              activeBackend,
+              startCount,
+              providerStartResult,
+              entry.lastDurationMs,
+              entry.boundCapabilities,
+              entry.boundRuntimeBindings,
+              providerResolvedRuntimeBindings
+            )
+          : null
 
       this.diagnosticsManager.recordEvent({
         level: 'info',
@@ -485,6 +504,7 @@ export class XRManager implements LifecycleParticipant {
       entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
       entry.boundCapabilities = []
       entry.boundRuntimeBindings = []
+      entry.lastStartResult = null
 
       const normalizedError = normalizeToCerebroErrorPayload(error, {
         code: XR_ERROR_CODES.SESSION_START_FAILED,
@@ -632,6 +652,7 @@ export class XRManager implements LifecycleParticipant {
           : session.runtimeBindings.map((binding) =>
               this.toRuntimeBindingSnapshot(session, binding)
             ),
+      lastStartResult: session.lastStartResult,
     }
   }
 
@@ -1400,6 +1421,248 @@ export class XRManager implements LifecycleParticipant {
       ),
       runtimeBinding,
     }
+  }
+
+  private toProviderStartResultSnapshot(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    result: XRProviderStartResult,
+    durationMs: number,
+    capabilityBindings: XRSessionCapabilityBindingSnapshot[],
+    runtimeBindings: XRSessionRuntimeBindingSnapshot[],
+    resolvedRuntimeBindings: XRSessionRuntimeBindingSnapshot[]
+  ): XRProviderStartResultSnapshot {
+    if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+      this.throwStructuredError({
+        code: XR_ERROR_CODES.SESSION_START_FAILED,
+        level: 'error',
+        message: `XR provider start result for session "${session.id}" requires an object when provided.`,
+        module: 'XRManager',
+        phase: 'runtime',
+        action: 'startSession',
+        context: {
+          sessionId: session.id,
+          mode: session.mode,
+          startCount,
+          activeBackend,
+        },
+      })
+    }
+
+    const status = result.status ?? 'started'
+
+    if (!['started', 'deferred', 'skipped'].includes(status)) {
+      this.throwStructuredError({
+        code: XR_ERROR_CODES.SESSION_START_FAILED,
+        level: 'error',
+        message: `XR provider start result for session "${session.id}" contains an invalid status.`,
+        module: 'XRManager',
+        phase: 'runtime',
+        action: 'startSession',
+        context: {
+          sessionId: session.id,
+          mode: session.mode,
+          startCount,
+          activeBackend,
+          status,
+        },
+      })
+    }
+
+    const metrics = this.toProviderStartMetricsSnapshot(
+      session,
+      activeBackend,
+      startCount,
+      result.metrics
+    )
+
+    return {
+      status,
+      label: result.label?.trim() || null,
+      metrics: {
+        capabilityBindingCount:
+          metrics.capabilityBindingCount ?? capabilityBindings.length,
+        runtimeBindingCount: metrics.runtimeBindingCount ?? runtimeBindings.length,
+        resolvedRuntimeBindingCount:
+          metrics.resolvedRuntimeBindingCount ?? resolvedRuntimeBindings.length,
+        requiredCapabilityCount:
+          metrics.requiredCapabilityCount ??
+          capabilityBindings.filter((binding) => binding.required).length,
+        optionalCapabilityCount:
+          metrics.optionalCapabilityCount ??
+          capabilityBindings.filter((binding) => !binding.required).length,
+        durationMs: metrics.durationMs ?? durationMs,
+      },
+      messages: this.toProviderStartMessages(
+        session,
+        activeBackend,
+        startCount,
+        result.messages
+      ),
+      startCount,
+      activeBackend,
+    }
+  }
+
+  private toProviderStartMetricsSnapshot(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    metrics: XRProviderStartMetrics | null | undefined
+  ): XRProviderStartResultSnapshot['metrics'] {
+    if (metrics === undefined || metrics === null) {
+      return {
+        capabilityBindingCount: null,
+        runtimeBindingCount: null,
+        resolvedRuntimeBindingCount: null,
+        requiredCapabilityCount: null,
+        optionalCapabilityCount: null,
+        durationMs: null,
+      }
+    }
+
+    if (typeof metrics !== 'object' || Array.isArray(metrics)) {
+      this.throwStructuredError({
+        code: XR_ERROR_CODES.SESSION_START_FAILED,
+        level: 'error',
+        message: `XR provider start result for session "${session.id}" requires metrics to be an object when provided.`,
+        module: 'XRManager',
+        phase: 'runtime',
+        action: 'startSession',
+        context: {
+          sessionId: session.id,
+          mode: session.mode,
+          startCount,
+          activeBackend,
+        },
+      })
+    }
+
+    return {
+      capabilityBindingCount: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'capabilityBindingCount',
+        false
+      ),
+      runtimeBindingCount: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'runtimeBindingCount',
+        false
+      ),
+      resolvedRuntimeBindingCount: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'resolvedRuntimeBindingCount',
+        false
+      ),
+      requiredCapabilityCount: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'requiredCapabilityCount',
+        false
+      ),
+      optionalCapabilityCount: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'optionalCapabilityCount',
+        false
+      ),
+      durationMs: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'durationMs',
+        true
+      ),
+    }
+  }
+
+  private toProviderStartMetricValue(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    metrics: XRProviderStartMetrics,
+    field: keyof XRProviderStartMetrics,
+    allowFloat: boolean
+  ): number | null {
+    const value = metrics[field]
+
+    if (value === undefined || value === null) {
+      return null
+    }
+
+    if (
+      typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      (!allowFloat && !Number.isInteger(value))
+    ) {
+      this.throwStructuredError({
+        code: XR_ERROR_CODES.SESSION_START_FAILED,
+        level: 'error',
+        message: `XR provider start result for session "${session.id}" contains an invalid metric "${field}".`,
+        module: 'XRManager',
+        phase: 'runtime',
+        action: 'startSession',
+        context: {
+          sessionId: session.id,
+          mode: session.mode,
+          startCount,
+          activeBackend,
+          field,
+          value,
+        },
+      })
+    }
+
+    return value
+  }
+
+  private toProviderStartMessages(
+    session: InternalXRSessionEntry,
+    activeBackend: RenderBackendState,
+    startCount: number,
+    messages: string[] | null | undefined
+  ): string[] {
+    if (messages === undefined || messages === null) {
+      return []
+    }
+
+    if (
+      !Array.isArray(messages) ||
+      messages.some((message) => typeof message !== 'string')
+    ) {
+      this.throwStructuredError({
+        code: XR_ERROR_CODES.SESSION_START_FAILED,
+        level: 'error',
+        message: `XR provider start result for session "${session.id}" requires messages to be a string array when provided.`,
+        module: 'XRManager',
+        phase: 'runtime',
+        action: 'startSession',
+        context: {
+          sessionId: session.id,
+          mode: session.mode,
+          startCount,
+          activeBackend,
+        },
+      })
+    }
+
+    return messages.map((message) => message.trim()).filter((message) => message.length > 0)
   }
 
   private recordDegradation(

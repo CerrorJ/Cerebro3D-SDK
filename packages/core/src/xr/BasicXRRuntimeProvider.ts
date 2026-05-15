@@ -1,13 +1,16 @@
 import type {
   XRProviderRuntimeBindingContext,
   XRProviderSessionContext,
+  XRProviderStartResult,
   XRRuntimeProvider,
   XRSessionCapabilityBindingSnapshot,
   XRSessionRuntimeBindingSnapshot,
 } from './types'
 
 export interface BasicXRRuntimeProviderOptions {
-  requestSession?(context: XRProviderSessionContext): void | Promise<void>
+  requestSession?(
+    context: XRProviderSessionContext
+  ): void | XRProviderStartResult | Promise<void | XRProviderStartResult>
   resolveReferenceSpace?(context: XRProviderRuntimeBindingContext): void | Promise<void>
   resolveInputSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>
   createHitTestSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>
@@ -52,7 +55,7 @@ export function createBasicXRRuntimeProvider(
   const sessions = new Map<string, BasicXRRuntimeProviderSessionRuntime>()
 
   return {
-    async requestSession(context: XRProviderSessionContext): Promise<void> {
+    async requestSession(context: XRProviderSessionContext): Promise<XRProviderStartResult> {
       sessions.set(toSessionRuntimeKey(context), {
         sessionId: context.sessionId,
         sessionLabel: context.sessionLabel,
@@ -63,7 +66,24 @@ export function createBasicXRRuntimeProvider(
         resolvedRuntimeBindingIds: new Set(),
         ended: false,
       })
-      await options.requestSession?.(cloneSessionContext(context))
+      const result = await options.requestSession?.(cloneSessionContext(context))
+
+      return (
+        result ?? {
+          status: 'started',
+          label: context.sessionLabel ?? context.sessionId,
+          metrics: {
+            capabilityBindingCount: context.capabilityBindings.length,
+            runtimeBindingCount: context.runtimeBindings.length,
+            requiredCapabilityCount: context.capabilityBindings.filter(
+              (binding) => binding.required
+            ).length,
+            optionalCapabilityCount: context.capabilityBindings.filter(
+              (binding) => !binding.required
+            ).length,
+          },
+        }
+      )
     },
 
     async resolveReferenceSpace(context: XRProviderRuntimeBindingContext): Promise<void> {
