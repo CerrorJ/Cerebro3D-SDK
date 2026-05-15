@@ -267,6 +267,14 @@ pnpm --filter playground run smoke:provider-browser:serve -- --use-provider-smok
 
 该命令会加载 `public/fixtures/phase-f-provider-smoke.obj`，并选择 `PhaseFProviderSmokeFixture`。在默认 WebGL backend 下，TSL / Compute / WebGPU PostFX 仍可能 expected blocked，但 Physics provider 可以进入 start / step / metrics / debug-lines 路径。
 
+如果当前浏览器支持 WebGPU，可以显式请求 WebGPU backend，把 Compute / TSL / WebGPU PostFX result signal 一起纳入覆盖：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3
+```
+
+在支持 WebGPU 的环境中，该路径可以达到 `5/5 provider result signals covered`。
+
 也可以连接已经开启 remote debugging 的 Chrome/Edge：
 
 ```bash
@@ -282,11 +290,12 @@ pnpm --filter playground run smoke:provider-browser -- --debugging-url http://12
 5. 调用 `evaluatePhaseFProviderSmokeReport(report)`。
 6. 输出顶层 `providerResultCoverage`，用于快速观察 provider result signal 覆盖面。
 7. 如果传入 `--min-provider-result-coverage`，再执行可选 coverage gate。
-8. 如果传入 `--load-model-url`，通过 stable assets facade 加载外部 fixture model。
-9. 如果传入 `--use-provider-smoke-fixture`，加载仓库内轻量 OBJ fixture 并选择 `PhaseFProviderSmokeFixture`。
-10. 如果传入 `--prepare-selection`，在运行 smoke 前通过 stable selection facade 准备对象绑定前提。
-11. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
-12. 允许 known blocked：
+8. 如果传入 `--backend`，通过 playground URL 参数显式请求 `auto` / `webgl` / `webgpu` backend。
+9. 如果传入 `--load-model-url`，通过 stable assets facade 加载外部 fixture model。
+10. 如果传入 `--use-provider-smoke-fixture`，加载仓库内轻量 OBJ fixture 并选择 `PhaseFProviderSmokeFixture`。
+11. 如果传入 `--prepare-selection`，在运行 smoke 前通过 stable selection facade 准备对象绑定前提。
+12. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
+13. 允许 known blocked：
    - `Compute provider dispatch` on WebGL
    - `Compute provider dispatch result` when an older adapter dispatches successfully without returning observability metadata
    - `WebGPU PostFX provider enable` on WebGL

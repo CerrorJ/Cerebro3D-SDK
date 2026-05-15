@@ -21,6 +21,7 @@ const DEFAULT_FIXTURE_SELECTION_NAME = 'PhaseFProviderSmokeFixture'
 
 async function main() {
   const options = parseArgs(process.argv.slice(2))
+  const smokeUrl = resolveSmokeUrl(options)
 
   if (typeof WebSocket !== 'function') {
     throw new Error(
@@ -44,18 +45,19 @@ async function main() {
 
     cleanup = session.cleanup
 
-    const page = await openCdpPage(session.debuggingUrl, options.url)
+    const page = await openCdpPage(session.debuggingUrl, smokeUrl)
     const client = await CdpClient.connect(page.webSocketDebuggerUrl)
 
     try {
-      const result = await runProviderSmokeInPage(client, options)
+      const result = await runProviderSmokeInPage(client, options, smokeUrl)
       const evaluation = evaluateProviderSmokeReport(result.report)
       const coverageGate = evaluateProviderResultCoverageGate(
         evaluation,
         options.minProviderResultCoverage
       )
       const output = {
-        url: options.url,
+        url: smokeUrl,
+        requestedBackend: options.backend ?? null,
         bridgeVersion: result.bridgeVersion,
         statusMessage: result.statusMessage,
         providerResultCoverage: evaluation.providerResultCoverage,
@@ -187,11 +189,11 @@ async function openCdpPage(debuggingUrl, url) {
   return page
 }
 
-async function runProviderSmokeInPage(client, options) {
+async function runProviderSmokeInPage(client, options, url) {
   await client.send('Page.enable')
   await client.send('Runtime.enable')
   const loadEvent = client.waitForEvent('Page.loadEventFired', options.timeoutMs)
-  await client.send('Page.navigate', { url: options.url })
+  await client.send('Page.navigate', { url })
   await loadEvent
 
   const expression = `
@@ -408,6 +410,7 @@ class CdpClient {
 function parseArgs(args) {
   const options = {
     url: DEFAULT_PLAYGROUND_URL,
+    backend: null,
     debuggingUrl: null,
     browser: null,
     debugPort: DEFAULT_DEBUG_PORT,
@@ -443,6 +446,8 @@ function parseArgs(args) {
       options.headed = true
     } else if (arg === '--serve') {
       options.serve = true
+    } else if (arg === '--backend') {
+      options.backend = readBackend(readArgValue(args, (index += 1), arg))
     } else if (arg === '--output') {
       options.output = resolve(readArgValue(args, (index += 1), arg))
     } else if (arg === '--min-provider-result-coverage') {
@@ -468,6 +473,18 @@ function parseArgs(args) {
   }
 
   return options
+}
+
+function resolveSmokeUrl(options) {
+  if (!options.backend) {
+    return options.url
+  }
+
+  const url = new URL(options.url)
+
+  url.searchParams.set('backend', options.backend)
+
+  return url.toString()
 }
 
 function parseCoverageMinimum(value) {
@@ -504,6 +521,14 @@ function readArgValue(args, index, flag) {
 
   if (!value) {
     throw new Error(`Missing value for ${flag}.`)
+  }
+
+  return value
+}
+
+function readBackend(value) {
+  if (value !== 'auto' && value !== 'webgl' && value !== 'webgpu') {
+    throw new Error('Expected --backend to be one of: auto, webgl, webgpu.')
   }
 
   return value
@@ -595,6 +620,7 @@ Usage:
 
 Options:
   --url <url>              Playground URL. Default: ${DEFAULT_PLAYGROUND_URL}
+  --backend <backend>      Request auto, webgl, or webgpu through ?backend=. Default: page default.
   --debugging-url <url>    Existing Chrome/Edge remote debugging URL.
   --browser <path>         Chrome/Edge executable path.
   --debug-port <port>      Remote debugging port when launching. Default: ${DEFAULT_DEBUG_PORT}

@@ -123,6 +123,12 @@ pnpm --filter playground run smoke:provider-browser:serve -- --load-model-url /f
 pnpm --filter playground run smoke:provider-browser:serve -- --use-provider-smoke-fixture --min-provider-result-coverage 2
 ```
 
+如果当前浏览器支持 WebGPU，可以显式请求 WebGPU backend，将 Compute / TSL / WebGPU PostFX result signal 一起纳入覆盖：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3
+```
+
 退出码约定：
 
 - `0`：provider smoke report 可作为自动化通过信号

@@ -1556,6 +1556,9 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
   - 加载内置 OBJ fixture
   - 自动选择 `PhaseFProviderSmokeFixture`
   - 默认 WebGL browser smoke 可覆盖 Physics provider start / step / body state / step metrics / debug lines
+- playground 支持 `?backend=auto|webgl|webgpu`，browser smoke runner 新增 `--backend` 参数用于显式请求 backend。
+- 在支持 WebGPU 的浏览器环境中，以下命令当前可达到 `5/5 provider result signals covered`：
+  - `pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3`
 - evaluator 现在可以从 passed smoke steps 中提取 result signal，例如 `Physics provider step metrics` 会计入 `providerResultSignals.physics = "step metrics"`。
 - 当前意义：
   - F6 browser automation 现在可以在已有模型/命名对象场景中自动解除 TSL / Physics 的 selection precondition；

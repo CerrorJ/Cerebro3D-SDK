@@ -1405,3 +1405,25 @@
   - `providerResultSignals.physics="step metrics"`
 - 下一步建议：
   - 若要继续提升到 `3/5+`，优先在 WebGPU-capable browser run 中覆盖 Compute `dispatch:` 或 WebGPU PostFX `apply:`
+
+## 72. 2026-05-15 F6 WebGPU Browser Smoke Coverage Follow-up
+
+- 已提交上一批 F6 自动化收口：
+  - `b12a05c feat: add provider smoke coverage automation`
+- 本轮继续推进 `3/5+` coverage：
+  - playground 新增 `?backend=auto|webgl|webgpu` 读取逻辑
+  - browser smoke runner 新增 `--backend <auto|webgl|webgpu>`
+  - runner 输出新增 `requestedBackend`
+- 已验证命令：
+  - `pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3`
+- 当前验证结果：
+  - `automationReady=true`
+  - `providerResultCoverage=5/5`
+  - `providerResultSignals.tsl="activation:applied"`
+  - `providerResultSignals.compute="dispatch:completed"`
+  - `providerResultSignals.webgpuPostfx="apply:applied"`
+  - `providerResultSignals.xr="start:started"`
+  - `providerResultSignals.physics="step metrics"`
+- 注意：
+  - 首次验证时 playground build 因 `RenderBackendStrategy` 未从 core index 导出失败，已改为 playground 本地类型 `PlaygroundRequestedBackend`。
+  - 继续前建议重新跑 `pnpm --filter playground run build` 与上述 browser smoke。

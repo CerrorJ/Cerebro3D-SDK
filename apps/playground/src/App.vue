@@ -128,6 +128,8 @@ interface PlaygroundAutomationBridge {
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
 }
 
+type PlaygroundRequestedBackend = 'auto' | 'webgl' | 'webgpu'
+
 declare global {
   interface Window {
     __CEREBRO3D_PLAYGROUND_AUTOMATION__?: PlaygroundAutomationBridge
@@ -400,8 +402,12 @@ const bootstrapEngine = async (): Promise<void> => {
   statusMessage.value = 'Initializing Engine...'
 
   try {
+    const requestedBackend = resolvePlaygroundRequestedBackend()
     const engine = await CerebroEngine.create('webgl-container', {
       dracoPath: '/draco/gltf/',
+      renderer: {
+        backend: requestedBackend,
+      },
     })
 
     engineRef.value = engine
@@ -1805,6 +1811,14 @@ const publishPlaygroundAutomationBridge = () => {
       }
     },
   }
+}
+
+const resolvePlaygroundRequestedBackend = (): PlaygroundRequestedBackend => {
+  const value = new URLSearchParams(window.location.search).get('backend')
+
+  return value === 'webgl' || value === 'webgpu' || value === 'auto'
+    ? value
+    : 'auto'
 }
 
 const copyPhaseEDogfoodReport = async (format: PhaseEDogfoodReportFormat) => {
