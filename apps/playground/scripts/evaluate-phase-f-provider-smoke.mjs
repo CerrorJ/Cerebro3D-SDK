@@ -24,14 +24,22 @@ export const PROVIDER_RESULT_SIGNALS = Object.fromEntries(
 )
 
 async function main() {
-  const inputPath = process.argv.slice(2).find((arg) => arg !== '--')
-  const input = inputPath ? await readFile(inputPath, 'utf8') : await readStdin()
+  const options = parseArgs(process.argv.slice(2))
+  const input = options.inputPath ? await readFile(options.inputPath, 'utf8') : await readStdin()
   const report = unwrapProviderSmokeReport(JSON.parse(input))
   const evaluation = evaluateProviderSmokeReport(report)
+  const coverageGate = evaluateProviderResultCoverageGate(
+    evaluation,
+    options.minProviderResultCoverage
+  )
+  const output = {
+    ...evaluation,
+    providerResultCoverageGate: coverageGate,
+  }
 
-  console.log(JSON.stringify(evaluation, null, 2))
+  console.log(JSON.stringify(output, null, 2))
 
-  if (!evaluation.automationReady) {
+  if (!evaluation.automationReady || !coverageGate.passed) {
     process.exitCode = evaluation.scenarioMatched
       ? Number(manifest.exitCodes?.matchedButNotReady ?? 1)
       : Number(manifest.exitCodes?.notRunOrInvalid ?? 2)
@@ -51,14 +59,19 @@ export function evaluateProviderSmokeReport(report) {
     PROVIDER_KEYS.map((key) => [key, providers[key] ?? '-'])
   )
   const missingProviderKeys = PROVIDER_KEYS.filter((key) => providerModes[key] === '-')
-  const providerResultSignals = Object.fromEntries(
-    PROVIDER_KEYS.map((key) => [
-      key,
-      resolveProviderResultSignal(providerModes[key], PROVIDER_RESULT_SIGNALS[key]),
-    ])
+  const currentScenarioSteps = Array.isArray(currentScenario?.steps)
+    ? currentScenario.steps
+    : []
+  const providerResultSignals = resolveProviderResultSignals(
+    providerModes,
+    currentScenarioSteps
   )
   const missingProviderResultSignals = PROVIDER_KEYS.filter(
     (key) => providerModes[key] !== '-' && !providerResultSignals[key]
+  )
+  const providerResultCoverage = resolveProviderResultCoverage(
+    providerResultSignals,
+    missingProviderResultSignals
   )
 
   if (currentScenario?.scenarioId !== SCENARIO_ID) {
@@ -76,12 +89,13 @@ export function evaluateProviderSmokeReport(report) {
       providerModes,
       providerResultSignals,
       missingProviderResultSignals,
+      providerResultCoverage,
       automationReady: false,
       summary: 'Provider smoke has not been run in the current dogfood report.',
     }
   }
 
-  const steps = Array.isArray(currentScenario.steps) ? currentScenario.steps : []
+  const steps = currentScenarioSteps
   const unexpectedFailedSteps = steps
     .filter((step) => step?.outcome === 'failed')
     .map((step) => String(step.label ?? 'unknown step'))
@@ -118,6 +132,7 @@ export function evaluateProviderSmokeReport(report) {
     providerModes,
     providerResultSignals,
     missingProviderResultSignals,
+    providerResultCoverage,
     automationReady,
     summary: automationReady
       ? `Provider smoke is automation-ready: ${Number(counts.passed ?? 0)} passed / ${Number(counts.blocked ?? 0)} blocked / ${Number(counts.failed ?? 0)} failed.`
@@ -137,7 +152,7 @@ export function evaluateProviderSmokeReport(report) {
   }
 }
 
-function resolveProviderResultSignal(providerMode, token) {
+function resolveProviderResultSignal(providerMode, token, steps) {
   if (!providerMode || providerMode === '-' || !token) {
     return null
   }
@@ -147,7 +162,137 @@ function resolveProviderResultSignal(providerMode, token) {
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
 
-  return parts.find((part) => part.startsWith(token) || part === token) ?? null
+  const providerModeSignal =
+    parts.find((part) => part.startsWith(token) || part === token) ?? null
+
+  if (providerModeSignal) {
+    return providerModeSignal
+  }
+
+  return steps.some(
+    (step) =>
+      step?.outcome === 'passed' &&
+      String(step?.label ?? '')
+        .toLowerCase()
+        .includes(String(token).toLowerCase())
+  )
+    ? token
+    : null
+}
+
+function resolveProviderResultSignals(providerModes, steps) {
+  return Object.fromEntries(
+    PROVIDER_KEYS.map((key) => [
+      key,
+      resolveProviderResultSignal(providerModes[key], PROVIDER_RESULT_SIGNALS[key], steps),
+    ])
+  )
+}
+
+function resolveProviderResultCoverage(providerResultSignals, missingProviderResultSignals) {
+  const total = PROVIDER_KEYS.length
+  const covered = PROVIDER_KEYS.filter((key) => providerResultSignals[key] !== null).length
+  const missing = missingProviderResultSignals.length
+
+  return {
+    covered,
+    missing,
+    total,
+    summary: `${covered}/${total} provider result signals covered`,
+  }
+}
+
+export function evaluateProviderResultCoverageGate(evaluation, minimum) {
+  if (minimum === null || minimum === undefined) {
+    return {
+      enabled: false,
+      minimum: null,
+      passed: true,
+      summary: 'Provider result coverage gate is disabled.',
+    }
+  }
+
+  const covered = Number(evaluation?.providerResultCoverage?.covered ?? 0)
+  const total = Number(evaluation?.providerResultCoverage?.total ?? PROVIDER_KEYS.length)
+  const required = minimum === 'all' ? total : Number(minimum)
+  const passed = covered >= required
+
+  return {
+    enabled: true,
+    minimum: required,
+    passed,
+    summary: passed
+      ? `Provider result coverage gate passed: ${covered}/${total} >= ${required}.`
+      : `Provider result coverage gate failed: ${covered}/${total} < ${required}.`,
+  }
+}
+
+function parseArgs(args) {
+  const options = {
+    inputPath: null,
+    minProviderResultCoverage: null,
+  }
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]
+
+    if (arg === '--') {
+      continue
+    } else if (arg === '--min-provider-result-coverage') {
+      options.minProviderResultCoverage = parseCoverageMinimum(
+        readArgValue(args, (index += 1), arg)
+      )
+    } else if (arg === '--help' || arg === '-h') {
+      printHelp()
+      process.exit(0)
+    } else if (arg.startsWith('--')) {
+      throw new Error(`Unknown argument: ${arg}`)
+    } else if (!options.inputPath) {
+      options.inputPath = arg
+    } else {
+      throw new Error(`Unexpected extra input path: ${arg}`)
+    }
+  }
+
+  return options
+}
+
+function parseCoverageMinimum(value) {
+  if (value === 'all') {
+    return 'all'
+  }
+
+  const parsed = Number(value)
+
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > PROVIDER_KEYS.length) {
+    throw new Error(
+      `Expected --min-provider-result-coverage to be an integer from 0 to ${PROVIDER_KEYS.length}, or "all".`
+    )
+  }
+
+  return parsed
+}
+
+function readArgValue(args, index, flag) {
+  const value = args[index]
+
+  if (!value) {
+    throw new Error(`Missing value for ${flag}.`)
+  }
+
+  return value
+}
+
+function printHelp() {
+  console.log(`Evaluate a Phase F provider smoke dogfood report.
+
+Usage:
+  node scripts/evaluate-phase-f-provider-smoke.mjs [report.json] [options]
+
+Options:
+  --min-provider-result-coverage <n|all>
+      Require at least n provider result signals, or all of them. Disabled by default.
+`)
 }
 
 function toEvaluationManifest() {

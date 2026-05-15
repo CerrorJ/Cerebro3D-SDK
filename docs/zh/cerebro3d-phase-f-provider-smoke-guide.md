@@ -156,12 +156,22 @@ evaluation 还会输出 `providerResultSignals` 与 `missingProviderResultSignal
 
 - `providerResultSignals` 从 `runtimeContext.providers` 中提取 `dispatch:` / `activation:` / `apply:` / `start:` / `step metrics` 等稳定 provider result 信号。
 - `missingProviderResultSignals` 只用于观测当前 provider result 覆盖面，不会单独让 `automationReady=false`；真正的回归判定仍以 failed / unexpected blocked / missing provider key 为准。
+- `providerResultCoverage` 汇总当前 result signal 覆盖数量，例如 `1/5 provider result signals covered`；浏览器执行层也会把该字段提升到输出顶层，方便 CI / 本地脚本直接读取。
 
 离线脚本入口：
 
 ```bash
 pnpm --filter playground run smoke:provider-report -- path/to/provider-smoke-report.json
 ```
+
+如果希望把 provider result coverage 作为可选门槛，可以显式传入最小覆盖数量：
+
+```bash
+pnpm --filter playground run smoke:provider-report -- path/to/provider-smoke-report.json --min-provider-result-coverage 1
+pnpm --filter playground run smoke:provider-report -- path/to/provider-smoke-report.json --min-provider-result-coverage all
+```
+
+该门槛默认关闭；只有显式传参时，coverage 不足才会让 CLI 返回非 0。
 
 也可以从 stdin 读取 report JSON：
 
@@ -227,6 +237,36 @@ pnpm --filter playground run smoke:provider-browser -- --url http://127.0.0.1:51
 pnpm --filter playground run smoke:provider-browser:serve -- --output smoke/latest-provider-browser-smoke.report.json
 ```
 
+浏览器执行层同样支持可选 coverage 门槛：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --min-provider-result-coverage 1
+```
+
+当页面已经加载带稳定名称的模型对象时，也可以在 smoke 前准备 selection：
+
+```bash
+pnpm --filter playground run smoke:provider-browser -- --url http://127.0.0.1:5173 --prepare-selection Robot
+```
+
+`--prepare-selection` 只会通过 `engine.selection.selectByName()` 走稳定 facade；找不到对象时保持当前 selection 状态，不访问内部 runtime 对象。
+
+如果自动化环境提供 fixture model，也可以先通过公开 assets facade 加载模型：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --load-model-url /fixtures/robot.glb --load-model-extension glb --prepare-selection Robot
+```
+
+`--load-model-url` 只调用 `engine.assets.loadModelFromURL()`；fixture 文件由外部环境提供，playground 不在 bridge 内部创建私有 scene object。
+
+仓库内也提供一个轻量 OBJ fixture，可直接用于默认 browser smoke：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --use-provider-smoke-fixture --min-provider-result-coverage 2
+```
+
+该命令会加载 `public/fixtures/phase-f-provider-smoke.obj`，并选择 `PhaseFProviderSmokeFixture`。在默认 WebGL backend 下，TSL / Compute / WebGPU PostFX 仍可能 expected blocked，但 Physics provider 可以进入 start / step / metrics / debug-lines 路径。
+
 也可以连接已经开启 remote debugging 的 Chrome/Edge：
 
 ```bash
@@ -240,8 +280,13 @@ pnpm --filter playground run smoke:provider-browser -- --debugging-url http://12
 3. 执行 `provider-smoke-suite`。
 4. 读取 dogfood report JSON 与 provider smoke evaluation。
 5. 调用 `evaluatePhaseFProviderSmokeReport(report)`。
-6. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
-7. 允许 known blocked：
+6. 输出顶层 `providerResultCoverage`，用于快速观察 provider result signal 覆盖面。
+7. 如果传入 `--min-provider-result-coverage`，再执行可选 coverage gate。
+8. 如果传入 `--load-model-url`，通过 stable assets facade 加载外部 fixture model。
+9. 如果传入 `--use-provider-smoke-fixture`，加载仓库内轻量 OBJ fixture 并选择 `PhaseFProviderSmokeFixture`。
+10. 如果传入 `--prepare-selection`，在运行 smoke 前通过 stable selection facade 准备对象绑定前提。
+11. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
+12. 允许 known blocked：
    - `Compute provider dispatch` on WebGL
    - `Compute provider dispatch result` when an older adapter dispatches successfully without returning observability metadata
    - `WebGPU PostFX provider enable` on WebGL

@@ -27,6 +27,7 @@
     "TSL provider selection precondition",
     "TSL provider activation",
     "TSL provider activation result",
+    "TSL provider cleanup",
     "WebGPU PostFX provider enable",
     "WebGPU PostFX provider apply result",
     "XR provider start",

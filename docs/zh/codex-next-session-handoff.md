@@ -1362,3 +1362,46 @@
 - 当前推荐口径：
   - F5 已从 WebXR session/runtime binding prototype 推进到 start result observability
   - F6 自动化现在能验证 XR provider 执行层结果，但仍保持 facade-only，不暴露 XRSession / reference space / hit-test source runtime object
+
+## 70. 2026-05-15 F6 Provider Result Coverage Follow-up
+
+- 已先提交当前 F5/F6 批次：
+  - `2cfe2cb feat: add xr provider start results`
+- 随后继续收口 F6 browser automation / provider result coverage：
+  - TS evaluator 新增 `providerResultCoverage`
+  - CLI evaluator 新增同名 coverage 摘要
+  - browser smoke runner 输出顶层 `providerResultCoverage`
+  - CLI evaluator / browser smoke runner 新增可选 `--min-provider-result-coverage <n|all>` 门槛，默认关闭
+  - playground automation signal 展示 coverage summary
+  - selftest 覆盖 ready fixture 的 coverage 摘要与可选 coverage gate
+- 当前口径：
+  - `providerResultCoverage` 是自动化观测项，用于快速看到 provider result signal 覆盖面
+  - 缺失 result signal 不单独影响 `automationReady`；只有显式传入 coverage gate 参数时才会因覆盖不足返回非 0
+- 下一步建议：
+  - 继续扩大 ready fixture / browser smoke 场景中的实际 result signal 覆盖，优先让 Compute / WebGPU PostFX 在合适 backend 下产出 `dispatch:` / `apply:` 信号
+  - 或把 browser smoke 输出接入 CI-adjacent artifact 保存路径
+
+## 71. 2026-05-15 F6 Browser Smoke Selection Prep Follow-up
+
+- 本轮继续推进 browser automation 执行层：
+  - `SelectionFacade` 新增 `selectByName(name)`
+  - `SelectionManager` 新增 programmatic `select(selection)`，仍复用稳定 selection snapshot contract
+  - `EngineKernel.selectSceneObjectByName()` 负责将 scene object 转为 selection snapshot
+  - browser automation bridge 支持 `prepareSelectionName`
+  - browser smoke runner 新增 `--prepare-selection <name>`
+  - browser automation bridge / runner 新增 `--load-model-url` 与 `--load-model-extension`，通过公开 assets facade 加载外部 fixture model
+  - 新增 `apps/playground/public/fixtures/phase-f-provider-smoke.obj`
+  - browser smoke runner 新增 `--use-provider-smoke-fixture`
+  - evaluator 可以从 passed smoke steps 中提取 result signal，例如 Physics step metrics
+- 当前口径：
+  - `--prepare-selection` 只通过 stable facade 准备选中态，不访问 Three.js raw object
+  - `--load-model-url` 只通过 `engine.assets.loadModelFromURL()`，不在 automation bridge 中创建私有 scene object
+  - `--use-provider-smoke-fixture` 会加载内置 OBJ fixture 并选择 `PhaseFProviderSmokeFixture`
+  - 默认无模型场景仍会让 TSL / Physics selection precondition 走 expected blocked
+- 本轮验证：
+  - `pnpm --filter playground run smoke:provider-browser:serve -- --use-provider-smoke-fixture --min-provider-result-coverage 2`
+  - 结果为 `automationReady=true`
+  - `providerResultCoverage=2/5`
+  - `providerResultSignals.physics="step metrics"`
+- 下一步建议：
+  - 若要继续提升到 `3/5+`，优先在 WebGPU-capable browser run 中覆盖 Compute `dispatch:` 或 WebGPU PostFX `apply:`

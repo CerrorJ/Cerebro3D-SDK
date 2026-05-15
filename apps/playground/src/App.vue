@@ -25,6 +25,7 @@ import {
   type PostProcessingToneMapping,
   type PostProcessingVisualStyle,
   type PostProcessingViewMode,
+  type SupportedModelExtension,
   type TextureChannel,
 } from '@cerebro3d/core'
 import {
@@ -113,10 +114,18 @@ interface PlaygroundAutomationProviderSmokeResult
   ok: boolean
 }
 
+interface PlaygroundAutomationProviderSmokeOptions {
+  loadModelUrl?: string | null
+  loadModelExtension?: SupportedModelExtension | null
+  prepareSelectionName?: string | null
+}
+
 interface PlaygroundAutomationBridge {
   version: 1
   getSnapshot: () => PlaygroundAutomationSnapshot
-  runProviderSmoke: () => Promise<PlaygroundAutomationProviderSmokeResult>
+  runProviderSmoke: (
+    options?: PlaygroundAutomationProviderSmokeOptions
+  ) => Promise<PlaygroundAutomationProviderSmokeResult>
 }
 
 declare global {
@@ -1755,11 +1764,35 @@ const publishPlaygroundAutomationBridge = () => {
   window.__CEREBRO3D_PLAYGROUND_AUTOMATION__ = {
     version: 1,
     getSnapshot: createPlaygroundAutomationSnapshot,
-    runProviderSmoke: async () => {
+    runProviderSmoke: async (options = {}) => {
       if (!engineRef.value) {
         return {
           ok: false,
           ...createPlaygroundAutomationSnapshot(),
+        }
+      }
+
+      const loadModelUrl = options.loadModelUrl?.trim()
+
+      if (loadModelUrl) {
+        await engineRef.value.assets.loadModelFromURL(
+          loadModelUrl,
+          options.loadModelExtension ?? undefined
+        )
+        statusMessage.value = `Loaded automation model ${loadModelUrl}`
+        syncRuntimeSnapshot(engineRef.value)
+        await nextTick()
+      }
+
+      const prepareSelectionName = options.prepareSelectionName?.trim()
+
+      if (prepareSelectionName) {
+        const selected = engineRef.value.selection.selectByName(prepareSelectionName)
+
+        if (selected) {
+          statusMessage.value = `Prepared automation selection ${prepareSelectionName}`
+          syncRuntimeSnapshot(engineRef.value)
+          await nextTick()
         }
       }
 
@@ -2988,6 +3021,7 @@ const resolveErrorMessage = (error: unknown): string => {
               / {{ phaseFProviderSmokeEvaluation.passed }} passed
               / {{ phaseFProviderSmokeEvaluation.blocked }} blocked
               / {{ phaseFProviderSmokeEvaluation.failed }} failed
+              / {{ phaseFProviderSmokeEvaluation.providerResultCoverage.summary }}
             </p>
           </article>
           <div class="phase-e-scenario-report-actions">

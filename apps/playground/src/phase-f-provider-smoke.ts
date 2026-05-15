@@ -11,6 +11,7 @@ export const PHASE_F_PROVIDER_SMOKE_ALLOWED_BLOCKED_STEP_LABELS = [
   'TSL provider selection precondition',
   'TSL provider activation',
   'TSL provider activation result',
+  'TSL provider cleanup',
   'WebGPU PostFX provider enable',
   'WebGPU PostFX provider apply result',
   'XR provider start',
@@ -89,6 +90,12 @@ export interface PhaseFProviderSmokeEvaluation {
   providerModes: Record<PhaseFProviderSmokeProviderKey, string>
   providerResultSignals: Record<PhaseFProviderSmokeProviderKey, string | null>
   missingProviderResultSignals: PhaseFProviderSmokeProviderKey[]
+  providerResultCoverage: {
+    covered: number
+    missing: number
+    total: number
+    summary: string
+  }
   automationReady: boolean
   summary: string
 }
@@ -120,20 +127,17 @@ export function evaluatePhaseFProviderSmokeReport(
   const missingProviderKeys = PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.filter(
     (key) => providerModes[key] === '-'
   )
-  const providerResultSignals = {
-    ...EMPTY_PROVIDER_RESULT_SIGNALS,
-    ...Object.fromEntries(
-      PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.map((key) => [
-        key,
-        resolvePhaseFProviderResultSignal(
-          providerModes[key],
-          PHASE_F_PROVIDER_SMOKE_PROVIDER_RESULT_SIGNALS[key]
-        ),
-      ])
-    ),
-  } as Record<PhaseFProviderSmokeProviderKey, string | null>
+  const currentScenarioSteps = currentScenario?.steps ?? []
+  const providerResultSignals = resolvePhaseFProviderResultSignals(
+    providerModes,
+    currentScenarioSteps
+  )
   const missingProviderResultSignals = PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.filter(
     (key) => providerModes[key] !== '-' && !providerResultSignals[key]
+  )
+  const providerResultCoverage = resolvePhaseFProviderResultCoverage(
+    providerResultSignals,
+    missingProviderResultSignals
   )
 
   if (currentScenario?.scenarioId !== PHASE_F_PROVIDER_SMOKE_SCENARIO_ID) {
@@ -151,6 +155,7 @@ export function evaluatePhaseFProviderSmokeReport(
       providerModes,
       providerResultSignals,
       missingProviderResultSignals,
+      providerResultCoverage,
       automationReady: false,
       summary: 'Provider smoke has not been run in the current dogfood report.',
     }
@@ -191,6 +196,7 @@ export function evaluatePhaseFProviderSmokeReport(
     providerModes,
     providerResultSignals,
     missingProviderResultSignals,
+    providerResultCoverage,
     automationReady,
     summary: automationReady
       ? `Provider smoke is automation-ready: ${currentScenario.counts.passed} passed / ${currentScenario.counts.blocked} blocked / ${currentScenario.counts.failed} failed.`
@@ -212,14 +218,65 @@ export function evaluatePhaseFProviderSmokeReport(
 
 function resolvePhaseFProviderResultSignal(
   providerMode: string,
-  token: string
+  token: string,
+  steps: ReadonlyArray<Pick<PhaseEScenarioStepResult, 'label' | 'outcome'>>
 ): string | null {
   const parts = providerMode
     .split('/')
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
 
-  return parts.find((part) => part.startsWith(token) || part === token) ?? null
+  const providerModeSignal =
+    parts.find((part) => part.startsWith(token) || part === token) ?? null
+
+  if (providerModeSignal) {
+    return providerModeSignal
+  }
+
+  return steps.some(
+    (step) =>
+      step.outcome === 'passed' &&
+      step.label.toLowerCase().includes(token.toLowerCase())
+  )
+    ? token
+    : null
+}
+
+function resolvePhaseFProviderResultSignals(
+  providerModes: Record<PhaseFProviderSmokeProviderKey, string>,
+  steps: ReadonlyArray<Pick<PhaseEScenarioStepResult, 'label' | 'outcome'>>
+): Record<PhaseFProviderSmokeProviderKey, string | null> {
+  return {
+    ...EMPTY_PROVIDER_RESULT_SIGNALS,
+    ...Object.fromEntries(
+      PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.map((key) => [
+        key,
+        resolvePhaseFProviderResultSignal(
+          providerModes[key],
+          PHASE_F_PROVIDER_SMOKE_PROVIDER_RESULT_SIGNALS[key],
+          steps
+        ),
+      ])
+    ),
+  } as Record<PhaseFProviderSmokeProviderKey, string | null>
+}
+
+function resolvePhaseFProviderResultCoverage(
+  providerResultSignals: Record<PhaseFProviderSmokeProviderKey, string | null>,
+  missingProviderResultSignals: PhaseFProviderSmokeProviderKey[]
+): PhaseFProviderSmokeEvaluation['providerResultCoverage'] {
+  const total = PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.length
+  const covered = PHASE_F_PROVIDER_SMOKE_PROVIDER_KEYS.filter(
+    (key) => providerResultSignals[key] !== null
+  ).length
+  const missing = missingProviderResultSignals.length
+
+  return {
+    covered,
+    missing,
+    total,
+    summary: `${covered}/${total} provider result signals covered`,
+  }
 }
 
 function toPhaseFProviderSmokeEvaluationManifest(): PhaseFProviderSmokeEvaluation['manifest'] {

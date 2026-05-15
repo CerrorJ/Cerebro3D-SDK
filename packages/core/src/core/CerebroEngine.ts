@@ -254,6 +254,7 @@ export class CerebroEngine {
       get current() {
         return kernel.getSelectionState()
       },
+      selectByName: (name: string): boolean => kernel.selectSceneObjectByName(name),
       clear: (): void => kernel.clearSelection(),
     }
 

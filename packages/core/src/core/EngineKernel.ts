@@ -213,6 +213,27 @@ export class EngineKernel {
     return this.modules.selectionManager.current
   }
 
+  public selectSceneObjectByName(name: string): boolean {
+    this.assertRunning('selectSceneObjectByName')
+    const object = this.modules.objectManager.findByName(name)
+
+    if (!object) {
+      return false
+    }
+
+    this.modules.selectionManager.select({
+      objectId: object.uuid,
+      name: object.name.length > 0 ? object.name : null,
+      type: object.type,
+      point: [object.position.x, object.position.y, object.position.z],
+      distance: 0,
+      clientX: 0,
+      clientY: 0,
+    })
+
+    return true
+  }
+
   public getGizmoState(): Readonly<GizmoState> {
     this.assertRunning('getGizmoState')
     return this.modules.gizmoManager.state

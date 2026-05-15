@@ -628,6 +628,7 @@ function createMockModules() {
     },
     selectionManager: {
       current: null,
+      select: vi.fn(),
       clear: vi.fn(),
     },
     shadowManager: {
@@ -1197,6 +1198,46 @@ describe('EngineKernel high-risk boundaries', () => {
     )
     expect(modules.transformManager.lookAt).toHaveBeenCalled()
     expect(modules.transformManager.resetTransform).toHaveBeenCalledWith(selectedObject)
+  })
+
+  it('selects scene objects by name through the selection manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const selectedObject = {
+      name: 'robot',
+      uuid: 'mesh-1',
+      type: 'Mesh',
+      position: { x: 1, y: 2, z: 3 },
+    }
+
+    modules.objectManager.findByName = vi.fn(() => selectedObject as never)
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.selectSceneObjectByName('robot')).toBe(true)
+    expect(modules.selectionManager.select).toHaveBeenCalledWith({
+      objectId: 'mesh-1',
+      name: 'robot',
+      type: 'Mesh',
+      point: [1, 2, 3],
+      distance: 0,
+      clientX: 0,
+      clientY: 0,
+    })
+  })
+
+  it('returns false when selecting a missing scene object by name', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+
+    modules.objectManager.findByName = vi.fn(() => null)
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.selectSceneObjectByName('missing')).toBe(false)
+    expect(modules.selectionManager.select).not.toHaveBeenCalled()
   })
 
   it('bridges environment background and environment-map operations through the environment manager', async () => {

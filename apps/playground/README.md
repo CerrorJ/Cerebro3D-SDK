@@ -92,6 +92,37 @@ pnpm --filter playground run smoke:provider-browser:serve -- --output smoke/late
 
 `smoke:provider-browser` 会通过 Chrome DevTools Protocol 启动或连接 Chrome/Edge，等待 playground automation bridge ready，运行 provider smoke，然后复用同一套 evaluator 输出 report/evaluation JSON。
 
+如果要逐步收紧 provider result observability，可以显式设置最小 result signal 覆盖数：
+
+```bash
+pnpm --filter playground run smoke:provider-report -- smoke/phase-f-provider-smoke-ready.report.json --min-provider-result-coverage 1
+pnpm --filter playground run smoke:provider-browser:serve -- --min-provider-result-coverage all
+```
+
+该门槛默认关闭；只有显式传参时才会因为 coverage 不足返回非 0。
+
+如果当前页面已经加载了带稳定名称的模型对象，可以让 browser runner 在 smoke 前通过稳定 selection facade 准备选中态：
+
+```bash
+pnpm --filter playground run smoke:provider-browser -- --url http://127.0.0.1:5173 --prepare-selection Robot
+```
+
+`--prepare-selection` 会调用 `engine.selection.selectByName()`；找不到对象时不会访问内部 runtime，也不会把底层 Three.js 对象暴露给自动化层。
+
+也可以先通过公开 assets facade 加载外部 fixture model，再按名称准备 selection：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --load-model-url /fixtures/robot.glb --load-model-extension glb --prepare-selection Robot
+```
+
+`--load-model-url` 只调用 `engine.assets.loadModelFromURL()`，不会在 automation bridge 中创建私有 scene object。
+
+仓库内也提供一个轻量 OBJ fixture，可直接用于默认 browser smoke：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --use-provider-smoke-fixture --min-provider-result-coverage 2
+```
+
 退出码约定：
 
 - `0`：provider smoke report 可作为自动化通过信号

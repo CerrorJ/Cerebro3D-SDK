@@ -6,13 +6,18 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { evaluateProviderSmokeReport } from './evaluate-phase-f-provider-smoke.mjs'
+import {
+  evaluateProviderResultCoverageGate,
+  evaluateProviderSmokeReport,
+} from './evaluate-phase-f-provider-smoke.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const playgroundRoot = resolve(scriptDir, '..')
 const DEFAULT_PLAYGROUND_URL = 'http://127.0.0.1:5173'
 const DEFAULT_DEBUG_PORT = 9222
 const DEFAULT_TIMEOUT_MS = 120_000
+const DEFAULT_FIXTURE_MODEL_URL = '/fixtures/phase-f-provider-smoke.obj'
+const DEFAULT_FIXTURE_SELECTION_NAME = 'PhaseFProviderSmokeFixture'
 
 async function main() {
   const options = parseArgs(process.argv.slice(2))
@@ -45,10 +50,16 @@ async function main() {
     try {
       const result = await runProviderSmokeInPage(client, options)
       const evaluation = evaluateProviderSmokeReport(result.report)
+      const coverageGate = evaluateProviderResultCoverageGate(
+        evaluation,
+        options.minProviderResultCoverage
+      )
       const output = {
         url: options.url,
         bridgeVersion: result.bridgeVersion,
         statusMessage: result.statusMessage,
+        providerResultCoverage: evaluation.providerResultCoverage,
+        providerResultCoverageGate: coverageGate,
         evaluation,
         report: result.report,
       }
@@ -59,7 +70,7 @@ async function main() {
 
       console.log(JSON.stringify(output, null, 2))
 
-      if (!evaluation.automationReady) {
+      if (!evaluation.automationReady || !coverageGate.passed) {
         process.exitCode = evaluation.scenarioMatched ? 1 : 2
       }
     } finally {
@@ -194,7 +205,11 @@ async function runProviderSmokeInPage(client, options) {
         if (bridge?.getSnapshot) {
           const snapshot = bridge.getSnapshot()
           if (snapshot.engineReady) {
-            return JSON.stringify(await bridge.runProviderSmoke())
+            return JSON.stringify(await bridge.runProviderSmoke({
+              loadModelUrl: ${JSON.stringify(options.loadModelUrl)},
+              loadModelExtension: ${JSON.stringify(options.loadModelExtension)},
+              prepareSelectionName: ${JSON.stringify(options.prepareSelectionName)}
+            }))
           }
         }
 
@@ -401,6 +416,10 @@ function parseArgs(args) {
     headed: false,
     serve: false,
     output: null,
+    minProviderResultCoverage: null,
+    loadModelUrl: null,
+    loadModelExtension: null,
+    prepareSelectionName: null,
   }
 
   for (let index = 0; index < args.length; index += 1) {
@@ -426,6 +445,20 @@ function parseArgs(args) {
       options.serve = true
     } else if (arg === '--output') {
       options.output = resolve(readArgValue(args, (index += 1), arg))
+    } else if (arg === '--min-provider-result-coverage') {
+      options.minProviderResultCoverage = parseCoverageMinimum(
+        readArgValue(args, (index += 1), arg)
+      )
+    } else if (arg === '--load-model-url') {
+      options.loadModelUrl = readArgValue(args, (index += 1), arg)
+    } else if (arg === '--load-model-extension') {
+      options.loadModelExtension = readModelExtension(readArgValue(args, (index += 1), arg))
+    } else if (arg === '--prepare-selection') {
+      options.prepareSelectionName = readArgValue(args, (index += 1), arg)
+    } else if (arg === '--use-provider-smoke-fixture') {
+      options.loadModelUrl = DEFAULT_FIXTURE_MODEL_URL
+      options.loadModelExtension = 'obj'
+      options.prepareSelectionName = DEFAULT_FIXTURE_SELECTION_NAME
     } else if (arg === '--help' || arg === '-h') {
       printHelp()
       process.exit(0)
@@ -435,6 +468,35 @@ function parseArgs(args) {
   }
 
   return options
+}
+
+function parseCoverageMinimum(value) {
+  if (value === 'all') {
+    return 'all'
+  }
+
+  const parsed = Number(value)
+
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new Error(
+      'Expected --min-provider-result-coverage to be a non-negative integer or "all".'
+    )
+  }
+
+  return parsed
+}
+
+function readModelExtension(value) {
+  const normalized = value.toLowerCase()
+  const allowed = new Set(['gltf', 'glb', 'fbx', 'obj', 'stl'])
+
+  if (!allowed.has(normalized)) {
+    throw new Error(
+      'Expected --load-model-extension to be one of: gltf, glb, fbx, obj, stl.'
+    )
+  }
+
+  return normalized
 }
 
 function readArgValue(args, index, flag) {
@@ -541,6 +603,15 @@ Options:
   --headed                 Launch a visible browser window instead of headless mode.
   --serve                  Start the playground dev server for this run.
   --output <path>          Write the full smoke output JSON to a file.
+  --min-provider-result-coverage <n|all>
+                           Require at least n provider result signals, or all of them.
+  --load-model-url <url>   Load a model through the public assets facade before smoke.
+  --load-model-extension <extension>
+                           Optional model extension: gltf, glb, fbx, obj, or stl.
+  --prepare-selection <name>
+                           Select a scene object by name before running provider smoke.
+  --use-provider-smoke-fixture
+                           Load the built-in OBJ fixture and select it before smoke.
 `)
 }
 

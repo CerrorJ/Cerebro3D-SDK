@@ -92,6 +92,46 @@ describe('SelectionManager', () => {
     expect(selectionChanges).toEqual([payload, null])
   })
 
+  it('supports programmatic selection with the same stable snapshot contract', () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 10,
+      maxStoredEvents: 10,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      new ConfigManager(),
+      eventBus,
+      diagnosticsManager
+    )
+    const manager = new SelectionManager(context)
+    const selectionChanges: unknown[] = []
+    const payload = {
+      objectId: 'mesh-1',
+      name: 'robot',
+      type: 'Mesh',
+      point: [1, 2, 3] as [number, number, number],
+      distance: 0,
+      clientX: 0,
+      clientY: 0,
+    }
+
+    eventBus.on('selectionChanged', (selection) => {
+      selectionChanges.push(selection)
+    })
+
+    manager.select(payload)
+    manager.select({
+      ...payload,
+      point: [9, 9, 9] as [number, number, number],
+    })
+
+    expect(manager.current).toEqual(payload)
+    expect(selectionChanges).toEqual([payload])
+  })
+
   it('does not emit redundant selectionChanged events when the same object stays selected', () => {
     const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
       enabled: true,

@@ -33,12 +33,8 @@ export class SelectionManager {
     this.context.eventBus.emit('selectionChanged', null)
   }
 
-  public get current(): Readonly<SelectionSnapshot> | null {
-    return this.selection ? { ...this.selection } : null
-  }
-
-  private handleObjectClicked = (payload: InteractionHitSnapshot | null): void => {
-    const nextSelection = payload ? { ...payload } : null
+  public select(selection: SelectionSnapshot): void {
+    const nextSelection = { ...selection }
 
     if (this.isSameSelection(this.selection, nextSelection)) {
       return
@@ -46,6 +42,19 @@ export class SelectionManager {
 
     this.selection = nextSelection
     this.context.eventBus.emit('selectionChanged', this.current)
+  }
+
+  public get current(): Readonly<SelectionSnapshot> | null {
+    return this.selection ? { ...this.selection } : null
+  }
+
+  private handleObjectClicked = (payload: InteractionHitSnapshot | null): void => {
+    if (!payload) {
+      this.clear()
+      return
+    }
+
+    this.select(payload)
   }
 
   private isSameSelection(

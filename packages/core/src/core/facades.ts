@@ -206,6 +206,11 @@ export interface SelectionFacade {
   readonly current: Readonly<SelectionSnapshot> | null
 
   /**
+   * 按名称选择场景对象。
+   */
+  selectByName(name: string): boolean
+
+  /**
    * 清空当前选择。
    */
   clear(): void

@@ -34,6 +34,7 @@ interface EngineKernelStub {
   setEnvironmentRotationDegrees: ReturnType<typeof vi.fn>
   clearEnvironment: ReturnType<typeof vi.fn>
   getSelectionState: ReturnType<typeof vi.fn>
+  selectSceneObjectByName: ReturnType<typeof vi.fn>
   clearSelection: ReturnType<typeof vi.fn>
   getGizmoState: ReturnType<typeof vi.fn>
   setGizmoEnabled: ReturnType<typeof vi.fn>
@@ -381,6 +382,7 @@ function createKernelStub(): EngineKernelStub {
       clientX: 100,
       clientY: 120,
     })),
+    selectSceneObjectByName: vi.fn(() => true),
     clearSelection: vi.fn(),
     getGizmoState: vi.fn(() => ({
       enabled: true,
@@ -1000,6 +1002,7 @@ describe('CerebroEngine facade', () => {
     engine.environment.setEnvironmentRotationDegrees(-45)
     engine.environment.clearEnvironment()
     expect(engine.selection.current).toMatchObject({ objectId: 'mesh-1' })
+    expect(engine.selection.selectByName('robot')).toBe(true)
     engine.selection.clear()
     expect(engine.gizmo.state).toMatchObject({
       enabled: true,

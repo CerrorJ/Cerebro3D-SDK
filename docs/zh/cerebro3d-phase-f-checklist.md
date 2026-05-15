@@ -1519,3 +1519,45 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - 当前意义：
   - F5 XR runtime provider 从 WebXR session/runtime binding prototype 推进到 start result observability；
   - F6 自动化可以验证 XR provider 执行层结果，同时不暴露 XRSession / reference space / hit-test source runtime object。
+
+## 67. 2026-05-15 F6 Provider Result Coverage Update
+
+- provider smoke evaluator 新增 `providerResultCoverage`：
+  - `covered`
+  - `missing`
+  - `total`
+  - `summary`
+- CLI evaluator 与 TS evaluator 现在都会输出同一份 coverage 摘要。
+- browser smoke runner 会把 `providerResultCoverage` 提升到输出 JSON 顶层，便于 CI / 本地脚本不用解析完整 evaluation 就能读取覆盖面。
+- CLI evaluator 与 browser smoke runner 新增可选 `--min-provider-result-coverage <n|all>` 门槛；默认关闭，显式开启后 coverage 不足会返回非 0。
+- playground `Provider smoke automation signal` 现在直接展示 provider result coverage summary。
+- selftest 已覆盖 ready fixture 的 coverage 摘要与可选 coverage gate，当前 ready fixture 预期为 `1/5 provider result signals covered`。
+- 当前意义：
+  - F6 browser automation 不只判断 automation-ready，也能稳定观察 result observability 覆盖面；
+  - 缺失 result signal 仍然是观测项，不会单独让 `automationReady=false`。
+
+## 68. 2026-05-15 F6 Browser Smoke Selection Prep Update
+
+- `SelectionFacade` 新增 `selectByName(name)`：
+  - 通过稳定对象名称选择 scene object
+  - 返回 boolean 表示是否找到对象
+  - selection snapshot 仍是稳定序列化结构，不暴露 Three.js 对象
+- `EngineKernel.selectSceneObjectByName()` 会把对象名称解析为 selection snapshot，并交给 `SelectionManager.select()`。
+- browser smoke runner 新增 `--prepare-selection <name>`：
+  - 在执行 provider smoke 前通过 `engine.selection.selectByName()` 准备 selection
+  - 找不到对象时不访问内部 runtime，不把底层对象暴露给 automation bridge
+- browser smoke runner 新增 `--load-model-url` / `--load-model-extension`：
+  - 在执行 provider smoke 前通过 `engine.assets.loadModelFromURL()` 加载外部 fixture model
+  - 不在 automation bridge 内部创建私有 scene object
+- 新增内置轻量 OBJ fixture：
+  - `apps/playground/public/fixtures/phase-f-provider-smoke.obj`
+  - fixture object 名称为 `PhaseFProviderSmokeFixture`
+- browser smoke runner 新增 `--use-provider-smoke-fixture`：
+  - 加载内置 OBJ fixture
+  - 自动选择 `PhaseFProviderSmokeFixture`
+  - 默认 WebGL browser smoke 可覆盖 Physics provider start / step / body state / step metrics / debug lines
+- evaluator 现在可以从 passed smoke steps 中提取 result signal，例如 `Physics provider step metrics` 会计入 `providerResultSignals.physics = "step metrics"`。
+- 当前意义：
+  - F6 browser automation 现在可以在已有模型/命名对象场景中自动解除 TSL / Physics 的 selection precondition；
+  - 内置 fixture smoke 当前可将 provider result coverage 从 `1/5` 提升到 `2/5`；
+  - 默认无模型场景仍保持 expected blocked，不伪造 selection。
