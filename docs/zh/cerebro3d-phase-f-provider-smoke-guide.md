@@ -45,6 +45,7 @@ pnpm --filter playground run build
   - `apps/playground/smoke/phase-f-provider-smoke-ready.report.json`
   - `apps/playground/smoke/phase-f-provider-smoke-unexpected-failed.report.json`
 - Selftest：`apps/playground/scripts/selftest-phase-f-provider-smoke.mjs`
+- Browser runner selftest：`apps/playground/scripts/selftest-phase-f-provider-browser-smoke.mjs`
 
 这些入口复用现有 dogfood registry，不在页面里新增独立的硬编码流程。
 
@@ -142,6 +143,12 @@ const evaluation = evaluatePhaseFProviderSmokeReport(report)
 - blocked step 都属于当前允许的 runtime / selection precondition block
 - `runtimeContext.providers` 包含 TSL / Compute / WebGPU PostFX / XR / Physics 五个 provider key
 
+browser runner 输出还会附带：
+
+- `ok`：综合 `automationReady` 与 coverage gate 的最终判定
+- `suggestedExitCode`：当前结果对应的建议退出码，便于脚本直接复用
+- `reasons`：未通过时的稳定原因数组，当前可能包含 `scenario-not-matched`、`automation-not-ready`、`provider-result-coverage-gate`
+
 机器可读 manifest 当前包含：
 
 - `scenarioId`
@@ -222,6 +229,7 @@ pnpm --filter playground run smoke:provider-report:selftest
 pnpm --filter playground run smoke:provider-report -- path/to/provider-smoke-report.json
 pnpm --filter playground run smoke:provider-report:fixture
 pnpm --filter playground run smoke:provider-report:selftest
+pnpm --filter playground run smoke:provider-browser:selftest
 ```
 
 浏览器执行层要求 playground dev server 已经启动：
@@ -241,6 +249,19 @@ pnpm --filter playground run smoke:provider-browser:serve -- --output smoke/late
 
 ```bash
 pnpm --filter playground run smoke:provider-browser:serve -- --min-provider-result-coverage 1
+```
+
+如果只需要 CI / 本地脚本日志里的精简判定结果，可以开启 summary 输出：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --summary-only
+```
+
+`--summary-only` 只影响 stdout；如果同时传入 `--output`，文件里仍会保存完整 report / evaluation JSON。
+如果希望同时保存轻量 summary，可以使用 `--summary-output <path>`：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --summary-only --summary-output smoke/latest-provider-browser-smoke.summary.json --output smoke/latest-provider-browser-smoke.report.json
 ```
 
 当页面已经加载带稳定名称的模型对象时，也可以在 smoke 前准备 selection：
@@ -273,7 +294,13 @@ pnpm --filter playground run smoke:provider-browser:serve -- --use-provider-smok
 pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3
 ```
 
-在支持 WebGPU 的环境中，该路径可以达到 `5/5 provider result signals covered`。
+也可以直接使用专用入口：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:webgpu-fixture
+```
+
+该入口默认使用 `--summary-only`，适合放进本地自动化或 CI-adjacent 日志。在支持 WebGPU 的环境中，该路径可以达到 `5/5 provider result signals covered`。
 
 也可以连接已经开启 remote debugging 的 Chrome/Edge：
 
@@ -294,8 +321,10 @@ pnpm --filter playground run smoke:provider-browser -- --debugging-url http://12
 9. 如果传入 `--load-model-url`，通过 stable assets facade 加载外部 fixture model。
 10. 如果传入 `--use-provider-smoke-fixture`，加载仓库内轻量 OBJ fixture 并选择 `PhaseFProviderSmokeFixture`。
 11. 如果传入 `--prepare-selection`，在运行 smoke 前通过 stable selection facade 准备对象绑定前提。
-12. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
-13. 允许 known blocked：
+12. 如果传入 `--summary-only`，stdout 只打印精简 evaluation；完整 JSON 仍可通过 `--output` 保存。
+13. 如果传入 `--summary-output`，额外保存轻量 summary artifact。
+14. 或将 JSON 交给 `pnpm --filter playground run smoke:provider-report`。
+15. 允许 known blocked：
    - `Compute provider dispatch` on WebGL
    - `Compute provider dispatch result` when an older adapter dispatches successfully without returning observability metadata
    - `WebGPU PostFX provider enable` on WebGL
@@ -308,7 +337,7 @@ pnpm --filter playground run smoke:provider-browser -- --debugging-url http://12
    - `Physics provider body state` when physics body preparation is skipped
    - `Physics provider step metrics` when provider profiling metrics are unavailable
    - `Physics provider debug lines` when the smoke scene cannot create a provider debug renderable body
-8. 对所有 unexpected `failed` 直接标记回归。
+16. 对所有 unexpected `failed` 直接标记回归。
 
 playground 暴露的 browser bridge 只返回 report/evaluation/status 这类业务层数据，不暴露底层 GPU/WebXR/physics runtime 实例。
 
@@ -326,11 +355,20 @@ playground 暴露的 browser bridge 只返回 report/evaluation/status 这类业
 
 ## 8. 当前验收口径
 
-F6 当前可视为已启动，第一笔验收口径为：
+F6 当前可视为 alpha 收口，验收口径为：
 
 - playground 有 provider smoke scenario
 - workflow manifest 有 provider alpha smoke 入口
 - artifact catalog 有 provider markdown / JSON 产物
 - report 可读 provider mode
-- build 通过
+- 离线 evaluator 可判定 exported report
+- browser runner 可启动或连接真实 Chrome/Edge 页面执行 provider smoke
+- browser runner 可通过 `--backend` 显式请求 `auto / webgl / webgpu`
+- browser runner 可通过 stable assets / selection facade 加载 fixture 并准备 selection
+- browser runner 可通过 `--summary-only` 输出适合脚本日志的精简 evaluation
+- browser runner 可通过 `--summary-output` 单独保存轻量 summary artifact
+- 可选 `--min-provider-result-coverage <n|all>` gate 可在 CLI 与 browser runner 两侧保持一致
+- 默认 WebGL / 无模型路径允许 expected blocked，不伪造 provider result signal
+- 在支持 WebGPU 的浏览器环境中，内置 OBJ fixture 路径可达到 `5/5 provider result signals covered`
+- build / evaluator selftest / browser smoke 通过
 - 当前 runtime 下 provider smoke 能输出 `passed / blocked / failed` 的结构化结果

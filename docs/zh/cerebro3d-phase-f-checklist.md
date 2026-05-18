@@ -84,7 +84,7 @@
 | F3 TSL Provider | scaffold | 已接入首轮 provider lifecycle，可继续接真实 TSL / node material adapter |
 | F4 WebGPU PostFX Provider | alpha | 已接入 WebGPU provider prototype 与 command/error-scope path，继续补 render graph / multi-pass |
 | F5 XR Runtime Provider | alpha | 已接入 WebXR runtime provider prototype，继续补真实设备 smoke / examples |
-| F6 Examples / Automation | started | 已新增 provider alpha smoke workflow / artifact，继续补自动化与真实浏览器 smoke |
+| F6 Examples / Automation | alpha | 已具备 provider smoke workflow / artifact / evaluator / browser automation；WebGPU fixture 路径可验证 5/5 provider result coverage |
 
 ## 5. 推荐落地顺序
 
@@ -1564,3 +1564,49 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
   - F6 browser automation 现在可以在已有模型/命名对象场景中自动解除 TSL / Physics 的 selection precondition；
   - 内置 fixture smoke 当前可将 provider result coverage 从 `1/5` 提升到 `2/5`；
   - 默认无模型场景仍保持 expected blocked，不伪造 selection。
+
+## 69. 2026-05-15 F6 WebGPU Browser Smoke Coverage Update
+
+- playground 支持通过 URL 参数请求 backend：
+  - `?backend=auto`
+  - `?backend=webgl`
+  - `?backend=webgpu`
+- browser smoke runner 新增 `--backend <auto|webgl|webgpu>`，用于在真实页面执行层显式请求 backend。
+- browser smoke runner 输出新增 `requestedBackend`，便于从自动化 JSON 顶层确认本次请求的 backend 口径。
+- browser smoke runner 输出新增 `ok` / `suggestedExitCode`：
+  - `ok` 汇总 `automationReady` 与 coverage gate 判定
+  - `suggestedExitCode` 暴露当前结果对应的建议退出码
+  - 完整 JSON 与 summary JSON 均包含这两个字段
+- browser smoke runner 输出新增 `reasons`：
+  - 成功时为空数组
+  - 未通过时包含稳定原因，例如 `scenario-not-matched`、`automation-not-ready`、`provider-result-coverage-gate`
+- browser smoke runner 新增 `--summary-only`：
+  - stdout 只打印精简 evaluation
+  - `--output` 仍保存完整 report / evaluation JSON
+  - 适合本地自动化或 CI-adjacent 日志
+- browser smoke runner 新增 `--summary-output <path>`：
+  - 单独保存轻量 summary artifact
+  - 可与 `--output <path>` 同时使用，分别保留精简判定与完整 report
+- browser smoke runner 新增无浏览器 selftest：
+  - `pnpm --filter playground run smoke:provider-browser:selftest`
+  - 覆盖 `--min-provider-result-coverage` 解析边界
+  - 覆盖 summary 输出不会泄露完整 report / evaluation
+- browser smoke runner 的 `--min-provider-result-coverage` 现在与离线 evaluator 使用一致的参数校验：
+  - 支持 `0..5`
+  - 支持 `all`
+  - 超过 provider result signal 总数会直接报错
+- playground 新增专用 npm script：
+  - `pnpm --filter playground run smoke:provider-browser:webgpu-fixture`
+  - 等价于带 WebGPU backend、内置 OBJ fixture、coverage gate 与精简 stdout 的 browser smoke 验证路径
+- 在支持 WebGPU 的浏览器环境中，以下命令当前可达到 `5/5 provider result signals covered`：
+  - `pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3`
+- 当前已验证信号包括：
+  - `providerResultSignals.tsl="activation:applied"`
+  - `providerResultSignals.compute="dispatch:completed"`
+  - `providerResultSignals.webgpuPostfx="apply:applied"`
+  - `providerResultSignals.xr="start:started"`
+  - `providerResultSignals.physics="step metrics"`
+- 当前意义：
+  - F6 browser automation 已从“真实页面可运行”推进到“WebGPU fixture 可覆盖 F1-F5 provider result signal”；
+  - coverage gate 仍是显式开启项，不会默认改变 `automationReady` 判定；
+  - 自动化桥仍只返回 report / evaluation / status，不暴露 GPU / XR / physics runtime object。

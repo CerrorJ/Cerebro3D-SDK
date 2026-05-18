@@ -1427,3 +1427,25 @@
 - 注意：
   - 首次验证时 playground build 因 `RenderBackendStrategy` 未从 core index 导出失败，已改为 playground 本地类型 `PlaygroundRequestedBackend`。
   - 继续前建议重新跑 `pnpm --filter playground run build` 与上述 browser smoke。
+
+## 73. 2026-05-15 F6 Alpha Acceptance Follow-up
+
+- 本轮继续收口 F6 browser automation / coverage gate 口径：
+  - browser smoke runner 的 `--min-provider-result-coverage` 与离线 evaluator 统一为 `0..5` 或 `all`
+  - 超过 provider result signal 总数会直接报错，避免 CLI evaluator 与 browser runner 参数语义不一致
+  - browser smoke runner 输出新增 `ok` / `suggestedExitCode` / `reasons`，完整 JSON 与 summary JSON 都可直接被脚本消费
+  - browser smoke runner 新增 `--summary-only`，stdout 输出精简 evaluation；`--output` 仍保存完整 report / evaluation JSON
+  - browser smoke runner 新增 `--summary-output <path>`，可单独保存轻量 summary artifact，并与完整 `--output <path>` 同时使用
+  - browser smoke runner 新增 `smoke:provider-browser:selftest`，无需启动浏览器即可覆盖 coverage 参数边界与 summary 输出结构
+  - playground 新增 `smoke:provider-browser:webgpu-fixture` 专用入口，等价于 WebGPU backend + 内置 OBJ fixture + coverage gate + 精简 stdout 的 browser smoke 验证路径
+  - Phase F checklist 总览将 F6 从 `started` 更新为 `alpha`
+  - provider smoke guide 的验收口径更新为 alpha 收口：workflow / artifact / evaluator / browser runner / backend request / fixture selection / coverage gate 均已具备
+  - playground README 补充 WebGPU fixture 路径当前可达到 `5/5 provider result signals covered`
+- 当前推荐口径：
+  - F6 已具备 provider smoke workflow / artifact / evaluator / browser automation 的 alpha 验收闭环
+  - 在支持 WebGPU 的浏览器环境中，内置 OBJ fixture 可以验证 F1-F5 provider result signal 覆盖面
+  - coverage gate 仍是显式开启项，不默认影响 `automationReady`
+- 继续建议：
+  - 重新跑 `pnpm --filter playground run smoke:provider-report:selftest`
+  - 重新跑 `pnpm --filter playground run build`
+  - 如果本机浏览器支持 WebGPU，再跑 `pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3`

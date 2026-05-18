@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import {
   evaluateProviderResultCoverageGate,
   evaluateProviderSmokeReport,
+  PROVIDER_KEYS,
 } from './evaluate-phase-f-provider-smoke.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -65,15 +66,26 @@ async function main() {
         evaluation,
         report: result.report,
       }
+      const runOutcome = resolveRunOutcome(evaluation, coverageGate)
+      const fullOutput = {
+        ...output,
+        ...runOutcome,
+      }
+      const summaryOutput = createSummaryOutput(fullOutput)
+      const consoleOutput = options.summaryOnly ? summaryOutput : fullOutput
 
       if (options.output) {
-        await writeJsonArtifact(options.output, output)
+        await writeJsonArtifact(options.output, fullOutput)
       }
 
-      console.log(JSON.stringify(output, null, 2))
+      if (options.summaryOutput) {
+        await writeJsonArtifact(options.summaryOutput, summaryOutput)
+      }
 
-      if (!evaluation.automationReady || !coverageGate.passed) {
-        process.exitCode = evaluation.scenarioMatched ? 1 : 2
+      console.log(JSON.stringify(consoleOutput, null, 2))
+
+      if (!runOutcome.ok) {
+        process.exitCode = runOutcome.suggestedExitCode
       }
     } finally {
       client.close()
@@ -419,6 +431,8 @@ function parseArgs(args) {
     headed: false,
     serve: false,
     output: null,
+    summaryOutput: null,
+    summaryOnly: false,
     minProviderResultCoverage: null,
     loadModelUrl: null,
     loadModelExtension: null,
@@ -450,6 +464,10 @@ function parseArgs(args) {
       options.backend = readBackend(readArgValue(args, (index += 1), arg))
     } else if (arg === '--output') {
       options.output = resolve(readArgValue(args, (index += 1), arg))
+    } else if (arg === '--summary-output') {
+      options.summaryOutput = resolve(readArgValue(args, (index += 1), arg))
+    } else if (arg === '--summary-only') {
+      options.summaryOnly = true
     } else if (arg === '--min-provider-result-coverage') {
       options.minProviderResultCoverage = parseCoverageMinimum(
         readArgValue(args, (index += 1), arg)
@@ -487,16 +505,16 @@ function resolveSmokeUrl(options) {
   return url.toString()
 }
 
-function parseCoverageMinimum(value) {
+export function parseCoverageMinimum(value) {
   if (value === 'all') {
     return 'all'
   }
 
   const parsed = Number(value)
 
-  if (!Number.isInteger(parsed) || parsed < 0) {
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > PROVIDER_KEYS.length) {
     throw new Error(
-      'Expected --min-provider-result-coverage to be a non-negative integer or "all".'
+      `Expected --min-provider-result-coverage to be an integer from 0 to ${PROVIDER_KEYS.length}, or "all".`
     )
   }
 
@@ -575,6 +593,62 @@ async function writeJsonArtifact(outputPath, payload) {
   await writeFile(outputPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
 }
 
+export function createSummaryOutput(output) {
+  const evaluation = output.evaluation ?? {}
+  const fallbackOutcome = resolveRunOutcome(evaluation, output.providerResultCoverageGate)
+  const ok = output.ok ?? fallbackOutcome.ok
+  const suggestedExitCode = output.suggestedExitCode ?? fallbackOutcome.suggestedExitCode
+
+  return {
+    url: output.url,
+    requestedBackend: output.requestedBackend,
+    bridgeVersion: output.bridgeVersion,
+    statusMessage: output.statusMessage,
+    scenarioMatched: Boolean(evaluation.scenarioMatched),
+    automationReady: Boolean(evaluation.automationReady),
+    status: evaluation.status ?? 'not-run',
+    counts: {
+      passed: Number(evaluation.passed ?? 0),
+      blocked: Number(evaluation.blocked ?? 0),
+      failed: Number(evaluation.failed ?? 0),
+      total: Number(evaluation.total ?? 0),
+    },
+    providerResultCoverage: output.providerResultCoverage,
+    providerResultCoverageGate: output.providerResultCoverageGate,
+    providerResultSignals: evaluation.providerResultSignals ?? {},
+    missingProviderResultSignals: evaluation.missingProviderResultSignals ?? [],
+    unexpectedFailedSteps: evaluation.unexpectedFailedSteps ?? [],
+    unexpectedBlockedSteps: evaluation.unexpectedBlockedSteps ?? [],
+    ok: Boolean(ok),
+    suggestedExitCode: Number(suggestedExitCode),
+    reasons: Array.isArray(output.reasons) ? output.reasons : fallbackOutcome.reasons,
+  }
+}
+
+function resolveRunOutcome(evaluation, coverageGate) {
+  const ok = Boolean(evaluation?.automationReady) && Boolean(coverageGate?.passed)
+  const suggestedExitCode = ok ? 0 : evaluation?.scenarioMatched ? 1 : 2
+  const reasons = []
+
+  if (!evaluation?.scenarioMatched) {
+    reasons.push('scenario-not-matched')
+  }
+
+  if (evaluation?.scenarioMatched && !evaluation?.automationReady) {
+    reasons.push('automation-not-ready')
+  }
+
+  if (coverageGate && !coverageGate.passed) {
+    reasons.push('provider-result-coverage-gate')
+  }
+
+  return {
+    ok,
+    suggestedExitCode,
+    reasons,
+  }
+}
+
 function createChildProcessState(child) {
   const state = {
     exited: false,
@@ -629,6 +703,8 @@ Options:
   --headed                 Launch a visible browser window instead of headless mode.
   --serve                  Start the playground dev server for this run.
   --output <path>          Write the full smoke output JSON to a file.
+  --summary-output <path>  Write compact evaluation JSON to a file.
+  --summary-only           Print compact evaluation JSON to stdout; --output still writes full JSON.
   --min-provider-result-coverage <n|all>
                            Require at least n provider result signals, or all of them.
   --load-model-url <url>   Load a model through the public assets facade before smoke.

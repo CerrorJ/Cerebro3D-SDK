@@ -75,6 +75,7 @@ pnpm --filter playground run smoke:provider-report -- path/to/provider-smoke-rep
 ```bash
 pnpm --filter playground run smoke:provider-report:fixture
 pnpm --filter playground run smoke:provider-report:selftest
+pnpm --filter playground run smoke:provider-browser:selftest
 ```
 
 如果本机已经启动 playground dev server，也可以直接用浏览器执行层跑真实页面：
@@ -91,6 +92,14 @@ pnpm --filter playground run smoke:provider-browser:serve -- --output smoke/late
 ```
 
 `smoke:provider-browser` 会通过 Chrome DevTools Protocol 启动或连接 Chrome/Edge，等待 playground automation bridge ready，运行 provider smoke，然后复用同一套 evaluator 输出 report/evaluation JSON。
+输出里会附带 `ok` 与 `suggestedExitCode`，便于脚本直接判断是否通过。
+如果结果未通过，还会附带 `reasons`，用于快速判断是 scenario、automationReady 还是 coverage gate 的问题。
+如果只希望在终端打印精简 evaluation，可以传 `--summary-only`；此时 `--output` 仍会写出完整 JSON artifact。
+如果希望同时保存轻量 summary，可以传 `--summary-output <path>`。
+
+```bash
+pnpm --filter playground run smoke:provider-browser:serve -- --summary-only --summary-output smoke/latest-provider-browser-smoke.summary.json --output smoke/latest-provider-browser-smoke.report.json
+```
 
 如果要逐步收紧 provider result observability，可以显式设置最小 result signal 覆盖数：
 
@@ -100,6 +109,7 @@ pnpm --filter playground run smoke:provider-browser:serve -- --min-provider-resu
 ```
 
 该门槛默认关闭；只有显式传参时才会因为 coverage 不足返回非 0。
+`n` 的有效范围为 `0..5`，也可以传 `all` 表示要求全部 provider result signal 覆盖。
 
 如果当前页面已经加载了带稳定名称的模型对象，可以让 browser runner 在 smoke 前通过稳定 selection facade 准备选中态：
 
@@ -128,6 +138,16 @@ pnpm --filter playground run smoke:provider-browser:serve -- --use-provider-smok
 ```bash
 pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3
 ```
+
+等价的专用入口：
+
+```bash
+pnpm --filter playground run smoke:provider-browser:webgpu-fixture
+```
+
+该入口默认使用精简输出，适合放进本地自动化或 CI-adjacent 日志。
+
+在支持 WebGPU 的浏览器环境中，该路径当前可达到 `5/5 provider result signals covered`。
 
 退出码约定：
 
