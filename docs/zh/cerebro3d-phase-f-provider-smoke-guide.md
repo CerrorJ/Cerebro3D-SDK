@@ -143,8 +143,9 @@ const evaluation = evaluatePhaseFProviderSmokeReport(report)
 - blocked step 都属于当前允许的 runtime / selection precondition block
 - `runtimeContext.providers` 包含 TSL / Compute / WebGPU PostFX / XR / Physics 五个 provider key
 
-browser runner 输出还会附带：
+CLI evaluator 与 browser runner 输出都会附带：
 
+- `outputSchemaVersion`：当前 browser runner 输出 schema 版本，来自 manifest
 - `ok`：综合 `automationReady` 与 coverage gate 的最终判定
 - `suggestedExitCode`：当前结果对应的建议退出码，便于脚本直接复用
 - `reasons`：未通过时的稳定原因数组，当前可能包含 `scenario-not-matched`、`automation-not-ready`、`provider-result-coverage-gate`
@@ -155,8 +156,13 @@ browser runner 输出还会附带：
 - `workflowId`
 - `artifactIds`
 - `providerKeys`
+- `outputSchemaVersion`
 - `allowedBlockedStepLabels`
 - `exitCodes`
+- `runOutcomeReasons`
+- `coverageGate`
+- `outputFields`
+- `browserSummaryFields`
 
 CLI 输出的 evaluation 也会带上 manifest 摘要，方便脚本侧确认 report contract 版本。
 evaluation 还会输出 `providerResultSignals` 与 `missingProviderResultSignals`：

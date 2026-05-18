@@ -3,6 +3,7 @@
   "version": 1,
   "scenarioId": "provider-smoke-suite",
   "workflowId": "provider-alpha-smoke",
+  "outputSchemaVersion": 1,
   "artifactIds": [
     "provider-alpha-smoke-markdown",
     "provider-alpha-smoke-json"
@@ -43,5 +44,58 @@
     "automationReady": 0,
     "matchedButNotReady": 1,
     "notRunOrInvalid": 2
-  }
+  },
+  "runOutcomeReasons": [
+    "scenario-not-matched",
+    "automation-not-ready",
+    "provider-result-coverage-gate"
+  ],
+  "coverageGate": {
+    "minimum": 0,
+    "maximum": 5,
+    "allowAll": true
+  },
+  "outputFields": [
+    "outputSchemaVersion",
+    "scenarioMatched",
+    "manifest",
+    "status",
+    "passed",
+    "blocked",
+    "failed",
+    "total",
+    "unexpectedFailedSteps",
+    "unexpectedBlockedSteps",
+    "missingProviderKeys",
+    "providerModes",
+    "providerResultSignals",
+    "missingProviderResultSignals",
+    "providerResultCoverage",
+    "automationReady",
+    "summary",
+    "providerResultCoverageGate",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ],
+  "browserSummaryFields": [
+    "url",
+    "requestedBackend",
+    "outputSchemaVersion",
+    "bridgeVersion",
+    "statusMessage",
+    "scenarioMatched",
+    "automationReady",
+    "status",
+    "counts",
+    "providerResultCoverage",
+    "providerResultCoverageGate",
+    "providerResultSignals",
+    "missingProviderResultSignals",
+    "unexpectedFailedSteps",
+    "unexpectedBlockedSteps",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ]
 }

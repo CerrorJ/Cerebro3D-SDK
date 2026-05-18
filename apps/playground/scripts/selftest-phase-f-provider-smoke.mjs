@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import {
   evaluateProviderResultCoverageGate,
   evaluateProviderSmokeReport,
+  PHASE_F_PROVIDER_SMOKE_MANIFEST,
+  RUN_OUTCOME_REASONS,
   resolveProviderSmokeRunOutcome,
 } from './evaluate-phase-f-provider-smoke.mjs'
 
@@ -23,9 +25,42 @@ const failedReportPath = resolve(
 const ready = evaluateProviderSmokeReport(await readReport(readyReportPath))
 const failed = evaluateProviderSmokeReport(await readReport(failedReportPath))
 
+if (Number(PHASE_F_PROVIDER_SMOKE_MANIFEST.outputSchemaVersion) !== 1) {
+  console.error('Expected provider smoke manifest output schema version to be 1.')
+  console.error(JSON.stringify(PHASE_F_PROVIDER_SMOKE_MANIFEST, null, 2))
+  process.exit(1)
+}
+
+if (
+  !Array.isArray(PHASE_F_PROVIDER_SMOKE_MANIFEST.outputFields) ||
+  !PHASE_F_PROVIDER_SMOKE_MANIFEST.outputFields.includes('ok') ||
+  !PHASE_F_PROVIDER_SMOKE_MANIFEST.outputFields.includes('reasons') ||
+  !PHASE_F_PROVIDER_SMOKE_MANIFEST.outputFields.includes('suggestedExitCode')
+) {
+  console.error('Expected provider smoke manifest to declare output fields.')
+  console.error(JSON.stringify(PHASE_F_PROVIDER_SMOKE_MANIFEST, null, 2))
+  process.exit(1)
+}
+
+if (
+  RUN_OUTCOME_REASONS.scenarioNotMatched !== 'scenario-not-matched' ||
+  RUN_OUTCOME_REASONS.automationNotReady !== 'automation-not-ready' ||
+  RUN_OUTCOME_REASONS.providerResultCoverageGate !== 'provider-result-coverage-gate'
+) {
+  console.error('Expected provider smoke run outcome reasons to match manifest contract.')
+  console.error(JSON.stringify(RUN_OUTCOME_REASONS, null, 2))
+  process.exit(1)
+}
+
 if (!ready.automationReady || ready.status !== 'blocked') {
   console.error('Expected ready fixture to be automation-ready with blocked status.')
   console.error(JSON.stringify(ready, null, 2))
+  process.exit(1)
+}
+
+if (ready.manifest.outputSchemaVersion !== 1) {
+  console.error('Expected ready fixture evaluation manifest to expose output schema version.')
+  console.error(JSON.stringify(ready.manifest, null, 2))
   process.exit(1)
 }
 

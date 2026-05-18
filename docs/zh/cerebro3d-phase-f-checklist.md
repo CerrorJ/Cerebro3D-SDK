@@ -1577,6 +1577,7 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
   - `ok` 汇总 `automationReady` 与 coverage gate 判定
   - `suggestedExitCode` 暴露当前结果对应的建议退出码
   - 完整 JSON 与 summary JSON 均包含这两个字段
+- browser smoke runner 输出新增 `outputSchemaVersion`，由 `phase-f-provider-smoke.manifest.json` 统一声明。
 - browser smoke runner 输出新增 `reasons`：
   - 成功时为空数组
   - 未通过时包含稳定原因，例如 `scenario-not-matched`、`automation-not-ready`、`provider-result-coverage-gate`
@@ -1585,6 +1586,8 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
   - 统一生成 `suggestedExitCode`
   - 统一生成 `reasons`
 - CLI evaluator 与 browser runner 现在共享 `parseCoverageMinimum(value)`，统一 coverage gate 参数解析。
+- `phase-f-provider-smoke.manifest.json` 新增 `runOutcomeReasons` 与 `coverageGate` contract，避免脚本侧硬编码枚举和范围。
+- `phase-f-provider-smoke.manifest.json` 新增 `outputFields` 与 `browserSummaryFields`，让自动化输出字段集合可机读。
 - browser smoke runner 新增 `--summary-only`：
   - stdout 只打印精简 evaluation
   - `--output` 仍保存完整 report / evaluation JSON

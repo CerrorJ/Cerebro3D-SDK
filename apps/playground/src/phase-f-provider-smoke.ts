@@ -48,6 +48,7 @@ export const PHASE_F_PROVIDER_SMOKE_ARTIFACT_IDS = [
 export const PHASE_F_PROVIDER_SMOKE_MANIFEST = {
   id: 'phase-f-provider-smoke',
   version: 1,
+  outputSchemaVersion: 1,
   scenarioId: PHASE_F_PROVIDER_SMOKE_SCENARIO_ID,
   workflowId: PHASE_F_PROVIDER_SMOKE_WORKFLOW_ID,
   artifactIds: PHASE_F_PROVIDER_SMOKE_ARTIFACT_IDS,
@@ -59,6 +60,22 @@ export const PHASE_F_PROVIDER_SMOKE_MANIFEST = {
     matchedButNotReady: 1,
     notRunOrInvalid: 2,
   },
+  runOutcomeReasons: [
+    'scenario-not-matched',
+    'automation-not-ready',
+    'provider-result-coverage-gate',
+  ],
+  coverageGate: {
+    minimum: 0,
+    maximum: 5,
+    allowAll: true,
+  },
+} as const
+
+export const PHASE_F_PROVIDER_SMOKE_CONTRACT = {
+  outputSchemaVersion: PHASE_F_PROVIDER_SMOKE_MANIFEST.outputSchemaVersion,
+  runOutcomeReasons: PHASE_F_PROVIDER_SMOKE_MANIFEST.runOutcomeReasons,
+  coverageGate: PHASE_F_PROVIDER_SMOKE_MANIFEST.coverageGate,
 } as const
 
 export type PhaseFProviderSmokeProviderKey =
@@ -75,6 +92,7 @@ export interface PhaseFProviderSmokeEvaluation {
   manifest: {
     id: string
     version: number
+    outputSchemaVersion: number
     scenarioId: string
     workflowId: string
     artifactIds: string[]
@@ -283,6 +301,7 @@ function toPhaseFProviderSmokeEvaluationManifest(): PhaseFProviderSmokeEvaluatio
   return {
     id: PHASE_F_PROVIDER_SMOKE_MANIFEST.id,
     version: PHASE_F_PROVIDER_SMOKE_MANIFEST.version,
+    outputSchemaVersion: PHASE_F_PROVIDER_SMOKE_CONTRACT.outputSchemaVersion,
     scenarioId: PHASE_F_PROVIDER_SMOKE_MANIFEST.scenarioId,
     workflowId: PHASE_F_PROVIDER_SMOKE_MANIFEST.workflowId,
     artifactIds: [...PHASE_F_PROVIDER_SMOKE_MANIFEST.artifactIds],

@@ -4,6 +4,7 @@ import {
   createSummaryOutput,
 } from './run-phase-f-provider-browser-smoke.mjs'
 import {
+  PHASE_F_PROVIDER_SMOKE_MANIFEST,
   parseCoverageMinimum,
   resolveProviderSmokeRunOutcome,
 } from './evaluate-phase-f-provider-smoke.mjs'
@@ -25,6 +26,7 @@ assertThrows(
 const smokeOutput = {
   url: 'http://127.0.0.1:5173/?backend=webgpu',
   requestedBackend: 'webgpu',
+  outputSchemaVersion: 1,
   bridgeVersion: 1,
   statusMessage: 'Completed the Phase F provider smoke path with expected blocked paths',
   providerResultCoverage: {
@@ -66,6 +68,11 @@ const summary = createSummaryOutput(smokeOutput)
 const runOutcome = resolveProviderSmokeRunOutcome(summary, summary.providerResultCoverageGate)
 
 assertEqual(summary.automationReady, true, 'Expected summary to preserve automationReady.')
+assertEqual(
+  summary.outputSchemaVersion,
+  1,
+  'Expected summary to preserve output schema version.'
+)
 assertEqual(summary.counts.passed, 22, 'Expected summary to preserve passed count.')
 assertEqual(summary.providerResultCoverage.covered, 5, 'Expected summary to preserve coverage.')
 assertEqual(
@@ -83,6 +90,13 @@ assertEqual(
   Array.isArray(summary.reasons) && summary.reasons.length === 0,
   true,
   'Expected summary to preserve empty reasons for success.'
+)
+assertEqual(
+  Array.isArray(PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields) &&
+    PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes('ok') &&
+    PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes('reasons'),
+  true,
+  'Expected manifest to declare browser summary fields.'
 )
 assertEqual(runOutcome.ok, true, 'Expected shared run outcome to report success.')
 assertEqual(

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import {
   evaluateProviderResultCoverageGate,
   evaluateProviderSmokeReport,
-  PROVIDER_KEYS,
+  PHASE_F_PROVIDER_SMOKE_CONTRACT,
   parseCoverageMinimum,
   resolveProviderSmokeRunOutcome,
 } from './evaluate-phase-f-provider-smoke.mjs'
@@ -61,6 +61,7 @@ async function main() {
       const output = {
         url: smokeUrl,
         requestedBackend: options.backend ?? null,
+        outputSchemaVersion: PHASE_F_PROVIDER_SMOKE_CONTRACT.outputSchemaVersion,
         bridgeVersion: result.bridgeVersion,
         statusMessage: result.statusMessage,
         providerResultCoverage: evaluation.providerResultCoverage,
@@ -591,6 +592,9 @@ export function createSummaryOutput(output) {
   return {
     url: output.url,
     requestedBackend: output.requestedBackend,
+    outputSchemaVersion: Number(
+      output.outputSchemaVersion ?? PHASE_F_PROVIDER_SMOKE_CONTRACT.outputSchemaVersion
+    ),
     bridgeVersion: output.bridgeVersion,
     statusMessage: output.statusMessage,
     scenarioMatched: Boolean(evaluation.scenarioMatched),

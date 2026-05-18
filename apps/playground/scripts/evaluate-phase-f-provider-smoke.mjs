@@ -10,6 +10,17 @@ const manifestPath = resolve(playgroundRoot, 'smoke/phase-f-provider-smoke.manif
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
 
 export const PHASE_F_PROVIDER_SMOKE_MANIFEST = manifest
+export const PHASE_F_PROVIDER_SMOKE_CONTRACT = Object.freeze({
+  outputSchemaVersion: Number(manifest.outputSchemaVersion ?? 1),
+  runOutcomeReasons: Array.isArray(manifest.runOutcomeReasons)
+    ? manifest.runOutcomeReasons.map(String)
+    : ['scenario-not-matched', 'automation-not-ready', 'provider-result-coverage-gate'],
+  coverageGate: {
+    minimum: Number(manifest.coverageGate?.minimum ?? 0),
+    maximum: Number(manifest.coverageGate?.maximum ?? PROVIDER_KEYS.length),
+    allowAll: manifest.coverageGate?.allowAll !== false,
+  },
+})
 export const SCENARIO_ID = String(manifest.scenarioId)
 export const WORKFLOW_ID = String(manifest.workflowId)
 export const ALLOWED_BLOCKED_STEP_LABELS = new Set(
@@ -22,6 +33,21 @@ export const PROVIDER_RESULT_SIGNALS = Object.fromEntries(
     String(value),
   ])
 )
+export const RUN_OUTCOME_REASONS = Object.freeze({
+  scenarioNotMatched: String(
+    PHASE_F_PROVIDER_SMOKE_CONTRACT.runOutcomeReasons[0] ?? 'scenario-not-matched'
+  ),
+  automationNotReady: String(
+    PHASE_F_PROVIDER_SMOKE_CONTRACT.runOutcomeReasons[1] ?? 'automation-not-ready'
+  ),
+  providerResultCoverageGate: String(
+    PHASE_F_PROVIDER_SMOKE_CONTRACT.runOutcomeReasons[2] ??
+      'provider-result-coverage-gate'
+  ),
+})
+const COVERAGE_GATE_MINIMUM = PHASE_F_PROVIDER_SMOKE_CONTRACT.coverageGate.minimum
+const COVERAGE_GATE_MAXIMUM = PHASE_F_PROVIDER_SMOKE_CONTRACT.coverageGate.maximum
+const COVERAGE_GATE_ALLOW_ALL = PHASE_F_PROVIDER_SMOKE_CONTRACT.coverageGate.allowAll
 
 async function main() {
   const options = parseArgs(process.argv.slice(2))
@@ -34,6 +60,7 @@ async function main() {
   )
   const runOutcome = resolveProviderSmokeRunOutcome(evaluation, coverageGate)
   const output = {
+    outputSchemaVersion: PHASE_F_PROVIDER_SMOKE_CONTRACT.outputSchemaVersion,
     ...evaluation,
     providerResultCoverageGate: coverageGate,
     ...runOutcome,
@@ -237,15 +264,15 @@ export function resolveProviderSmokeRunOutcome(evaluation, coverageGate) {
   const reasons = []
 
   if (!evaluation?.scenarioMatched) {
-    reasons.push('scenario-not-matched')
+    reasons.push(RUN_OUTCOME_REASONS.scenarioNotMatched)
   }
 
   if (evaluation?.scenarioMatched && !evaluation?.automationReady) {
-    reasons.push('automation-not-ready')
+    reasons.push(RUN_OUTCOME_REASONS.automationNotReady)
   }
 
   if (coverageGate && !coverageGate.passed) {
-    reasons.push('provider-result-coverage-gate')
+    reasons.push(RUN_OUTCOME_REASONS.providerResultCoverageGate)
   }
 
   return {
@@ -286,15 +313,19 @@ function parseArgs(args) {
 }
 
 export function parseCoverageMinimum(value) {
-  if (value === 'all') {
+  if (value === 'all' && COVERAGE_GATE_ALLOW_ALL) {
     return 'all'
   }
 
   const parsed = Number(value)
 
-  if (!Number.isInteger(parsed) || parsed < 0 || parsed > PROVIDER_KEYS.length) {
+  if (
+    !Number.isInteger(parsed) ||
+    parsed < COVERAGE_GATE_MINIMUM ||
+    parsed > COVERAGE_GATE_MAXIMUM
+  ) {
     throw new Error(
-      `Expected --min-provider-result-coverage to be an integer from 0 to ${PROVIDER_KEYS.length}, or "all".`
+      `Expected --min-provider-result-coverage to be an integer from ${COVERAGE_GATE_MINIMUM} to ${COVERAGE_GATE_MAXIMUM}, or "all".`
     )
   }
 
@@ -327,6 +358,7 @@ function toEvaluationManifest() {
   return {
     id: String(manifest.id),
     version: Number(manifest.version),
+    outputSchemaVersion: PHASE_F_PROVIDER_SMOKE_CONTRACT.outputSchemaVersion,
     scenarioId: SCENARIO_ID,
     workflowId: WORKFLOW_ID,
     artifactIds: Array.isArray(manifest.artifactIds)
