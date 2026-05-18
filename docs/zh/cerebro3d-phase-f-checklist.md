@@ -1580,6 +1580,11 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
 - browser smoke runner 输出新增 `reasons`：
   - 成功时为空数组
   - 未通过时包含稳定原因，例如 `scenario-not-matched`、`automation-not-ready`、`provider-result-coverage-gate`
+- CLI evaluator 与 browser runner 现在共享 `resolveProviderSmokeRunOutcome(evaluation, coverageGate)`：
+  - 统一生成 `ok`
+  - 统一生成 `suggestedExitCode`
+  - 统一生成 `reasons`
+- CLI evaluator 与 browser runner 现在共享 `parseCoverageMinimum(value)`，统一 coverage gate 参数解析。
 - browser smoke runner 新增 `--summary-only`：
   - stdout 只打印精简 evaluation
   - `--output` 仍保存完整 report / evaluation JSON

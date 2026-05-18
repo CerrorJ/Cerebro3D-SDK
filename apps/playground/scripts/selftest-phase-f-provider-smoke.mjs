@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import {
   evaluateProviderResultCoverageGate,
   evaluateProviderSmokeReport,
+  resolveProviderSmokeRunOutcome,
 } from './evaluate-phase-f-provider-smoke.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -45,6 +46,7 @@ if (
 }
 
 const defaultCoverageGate = evaluateProviderResultCoverageGate(ready, null)
+const defaultRunOutcome = resolveProviderSmokeRunOutcome(ready, defaultCoverageGate)
 
 if (!defaultCoverageGate.passed || defaultCoverageGate.enabled) {
   console.error('Expected default provider result coverage gate to be disabled.')
@@ -52,7 +54,18 @@ if (!defaultCoverageGate.passed || defaultCoverageGate.enabled) {
   process.exit(1)
 }
 
+if (
+  !defaultRunOutcome.ok ||
+  defaultRunOutcome.suggestedExitCode !== 0 ||
+  defaultRunOutcome.reasons.length !== 0
+) {
+  console.error('Expected ready fixture default run outcome to pass.')
+  console.error(JSON.stringify(defaultRunOutcome, null, 2))
+  process.exit(1)
+}
+
 const strictCoverageGate = evaluateProviderResultCoverageGate(ready, 2)
+const strictRunOutcome = resolveProviderSmokeRunOutcome(ready, strictCoverageGate)
 
 if (strictCoverageGate.passed || !strictCoverageGate.enabled) {
   console.error('Expected strict provider result coverage gate to fail on ready fixture.')
@@ -60,9 +73,32 @@ if (strictCoverageGate.passed || !strictCoverageGate.enabled) {
   process.exit(1)
 }
 
+if (
+  strictRunOutcome.ok ||
+  strictRunOutcome.suggestedExitCode !== 1 ||
+  strictRunOutcome.reasons.join(',') !== 'provider-result-coverage-gate'
+) {
+  console.error('Expected strict ready fixture run outcome to fail on coverage gate.')
+  console.error(JSON.stringify(strictRunOutcome, null, 2))
+  process.exit(1)
+}
+
 if (failed.automationReady || failed.status !== 'failed') {
   console.error('Expected failed fixture to be automation-blocked with failed status.')
   console.error(JSON.stringify(failed, null, 2))
+  process.exit(1)
+}
+
+const failedCoverageGate = evaluateProviderResultCoverageGate(failed, null)
+const failedRunOutcome = resolveProviderSmokeRunOutcome(failed, failedCoverageGate)
+
+if (
+  failedRunOutcome.ok ||
+  failedRunOutcome.suggestedExitCode !== 1 ||
+  failedRunOutcome.reasons.join(',') !== 'automation-not-ready'
+) {
+  console.error('Expected failed fixture run outcome to fail on automation readiness.')
+  console.error(JSON.stringify(failedRunOutcome, null, 2))
   process.exit(1)
 }
 

@@ -1434,6 +1434,8 @@
   - browser smoke runner 的 `--min-provider-result-coverage` 与离线 evaluator 统一为 `0..5` 或 `all`
   - 超过 provider result signal 总数会直接报错，避免 CLI evaluator 与 browser runner 参数语义不一致
   - browser smoke runner 输出新增 `ok` / `suggestedExitCode` / `reasons`，完整 JSON 与 summary JSON 都可直接被脚本消费
+  - CLI evaluator 与 browser runner 共享 `resolveProviderSmokeRunOutcome(evaluation, coverageGate)`，避免两条入口各自维护退出码与原因规则
+  - CLI evaluator 与 browser runner 共享 `parseCoverageMinimum(value)`，避免 coverage gate 参数解析分叉
   - browser smoke runner 新增 `--summary-only`，stdout 输出精简 evaluation；`--output` 仍保存完整 report / evaluation JSON
   - browser smoke runner 新增 `--summary-output <path>`，可单独保存轻量 summary artifact，并与完整 `--output <path>` 同时使用
   - browser smoke runner 新增 `smoke:provider-browser:selftest`，无需启动浏览器即可覆盖 coverage 参数边界与 summary 输出结构

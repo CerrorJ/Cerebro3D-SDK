@@ -164,6 +164,8 @@ evaluation 还会输出 `providerResultSignals` 与 `missingProviderResultSignal
 - `providerResultSignals` 从 `runtimeContext.providers` 中提取 `dispatch:` / `activation:` / `apply:` / `start:` / `step metrics` 等稳定 provider result 信号。
 - `missingProviderResultSignals` 只用于观测当前 provider result 覆盖面，不会单独让 `automationReady=false`；真正的回归判定仍以 failed / unexpected blocked / missing provider key 为准。
 - `providerResultCoverage` 汇总当前 result signal 覆盖数量，例如 `1/5 provider result signals covered`；浏览器执行层也会把该字段提升到输出顶层，方便 CI / 本地脚本直接读取。
+- `resolveProviderSmokeRunOutcome(evaluation, coverageGate)` 是 CLI evaluator 与 browser runner 共享的最终判定入口，统一生成 `ok`、`suggestedExitCode` 与 `reasons`。
+- `parseCoverageMinimum(value)` 也是共享契约，CLI evaluator 与 browser runner 使用同一套 `0..5 / all` 解析规则。
 
 离线脚本入口：
 

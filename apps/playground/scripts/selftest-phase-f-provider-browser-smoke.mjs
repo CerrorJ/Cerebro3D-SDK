@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 
-import { createSummaryOutput, parseCoverageMinimum } from './run-phase-f-provider-browser-smoke.mjs'
+import {
+  createSummaryOutput,
+} from './run-phase-f-provider-browser-smoke.mjs'
+import {
+  parseCoverageMinimum,
+  resolveProviderSmokeRunOutcome,
+} from './evaluate-phase-f-provider-smoke.mjs'
 
 assertEqual(parseCoverageMinimum('0'), 0, 'Expected minimum coverage 0 to parse.')
 assertEqual(parseCoverageMinimum('5'), 5, 'Expected maximum coverage 5 to parse.')
@@ -57,6 +63,7 @@ const smokeOutput = {
   },
 }
 const summary = createSummaryOutput(smokeOutput)
+const runOutcome = resolveProviderSmokeRunOutcome(summary, summary.providerResultCoverageGate)
 
 assertEqual(summary.automationReady, true, 'Expected summary to preserve automationReady.')
 assertEqual(summary.counts.passed, 22, 'Expected summary to preserve passed count.')
@@ -76,6 +83,12 @@ assertEqual(
   Array.isArray(summary.reasons) && summary.reasons.length === 0,
   true,
   'Expected summary to preserve empty reasons for success.'
+)
+assertEqual(runOutcome.ok, true, 'Expected shared run outcome to report success.')
+assertEqual(
+  runOutcome.suggestedExitCode,
+  0,
+  'Expected shared run outcome to report zero exit code.'
 )
 
 if ('report' in summary || 'evaluation' in summary) {

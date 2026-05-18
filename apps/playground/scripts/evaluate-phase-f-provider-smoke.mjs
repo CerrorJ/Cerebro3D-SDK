@@ -32,17 +32,17 @@ async function main() {
     evaluation,
     options.minProviderResultCoverage
   )
+  const runOutcome = resolveProviderSmokeRunOutcome(evaluation, coverageGate)
   const output = {
     ...evaluation,
     providerResultCoverageGate: coverageGate,
+    ...runOutcome,
   }
 
   console.log(JSON.stringify(output, null, 2))
 
-  if (!evaluation.automationReady || !coverageGate.passed) {
-    process.exitCode = evaluation.scenarioMatched
-      ? Number(manifest.exitCodes?.matchedButNotReady ?? 1)
-      : Number(manifest.exitCodes?.notRunOrInvalid ?? 2)
+  if (!runOutcome.ok) {
+    process.exitCode = runOutcome.suggestedExitCode
   }
 }
 
@@ -227,6 +227,34 @@ export function evaluateProviderResultCoverageGate(evaluation, minimum) {
   }
 }
 
+export function resolveProviderSmokeRunOutcome(evaluation, coverageGate) {
+  const ok = Boolean(evaluation?.automationReady) && Boolean(coverageGate?.passed)
+  const suggestedExitCode = ok
+    ? Number(manifest.exitCodes?.automationReady ?? 0)
+    : evaluation?.scenarioMatched
+      ? Number(manifest.exitCodes?.matchedButNotReady ?? 1)
+      : Number(manifest.exitCodes?.notRunOrInvalid ?? 2)
+  const reasons = []
+
+  if (!evaluation?.scenarioMatched) {
+    reasons.push('scenario-not-matched')
+  }
+
+  if (evaluation?.scenarioMatched && !evaluation?.automationReady) {
+    reasons.push('automation-not-ready')
+  }
+
+  if (coverageGate && !coverageGate.passed) {
+    reasons.push('provider-result-coverage-gate')
+  }
+
+  return {
+    ok,
+    suggestedExitCode,
+    reasons,
+  }
+}
+
 function parseArgs(args) {
   const options = {
     inputPath: null,
@@ -257,7 +285,7 @@ function parseArgs(args) {
   return options
 }
 
-function parseCoverageMinimum(value) {
+export function parseCoverageMinimum(value) {
   if (value === 'all') {
     return 'all'
   }

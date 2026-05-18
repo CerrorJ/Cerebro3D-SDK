@@ -10,6 +10,8 @@ import {
   evaluateProviderResultCoverageGate,
   evaluateProviderSmokeReport,
   PROVIDER_KEYS,
+  parseCoverageMinimum,
+  resolveProviderSmokeRunOutcome,
 } from './evaluate-phase-f-provider-smoke.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -66,7 +68,7 @@ async function main() {
         evaluation,
         report: result.report,
       }
-      const runOutcome = resolveRunOutcome(evaluation, coverageGate)
+      const runOutcome = resolveProviderSmokeRunOutcome(evaluation, coverageGate)
       const fullOutput = {
         ...output,
         ...runOutcome,
@@ -505,22 +507,6 @@ function resolveSmokeUrl(options) {
   return url.toString()
 }
 
-export function parseCoverageMinimum(value) {
-  if (value === 'all') {
-    return 'all'
-  }
-
-  const parsed = Number(value)
-
-  if (!Number.isInteger(parsed) || parsed < 0 || parsed > PROVIDER_KEYS.length) {
-    throw new Error(
-      `Expected --min-provider-result-coverage to be an integer from 0 to ${PROVIDER_KEYS.length}, or "all".`
-    )
-  }
-
-  return parsed
-}
-
 function readModelExtension(value) {
   const normalized = value.toLowerCase()
   const allowed = new Set(['gltf', 'glb', 'fbx', 'obj', 'stl'])
@@ -595,7 +581,10 @@ async function writeJsonArtifact(outputPath, payload) {
 
 export function createSummaryOutput(output) {
   const evaluation = output.evaluation ?? {}
-  const fallbackOutcome = resolveRunOutcome(evaluation, output.providerResultCoverageGate)
+  const fallbackOutcome = resolveProviderSmokeRunOutcome(
+    evaluation,
+    output.providerResultCoverageGate
+  )
   const ok = output.ok ?? fallbackOutcome.ok
   const suggestedExitCode = output.suggestedExitCode ?? fallbackOutcome.suggestedExitCode
 
@@ -622,30 +611,6 @@ export function createSummaryOutput(output) {
     ok: Boolean(ok),
     suggestedExitCode: Number(suggestedExitCode),
     reasons: Array.isArray(output.reasons) ? output.reasons : fallbackOutcome.reasons,
-  }
-}
-
-function resolveRunOutcome(evaluation, coverageGate) {
-  const ok = Boolean(evaluation?.automationReady) && Boolean(coverageGate?.passed)
-  const suggestedExitCode = ok ? 0 : evaluation?.scenarioMatched ? 1 : 2
-  const reasons = []
-
-  if (!evaluation?.scenarioMatched) {
-    reasons.push('scenario-not-matched')
-  }
-
-  if (evaluation?.scenarioMatched && !evaluation?.automationReady) {
-    reasons.push('automation-not-ready')
-  }
-
-  if (coverageGate && !coverageGate.passed) {
-    reasons.push('provider-result-coverage-gate')
-  }
-
-  return {
-    ok,
-    suggestedExitCode,
-    reasons,
   }
 }
 
