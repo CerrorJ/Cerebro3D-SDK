@@ -27,6 +27,8 @@
 - `docs/zh/standards/cerebro3d-coding-standards.md`：约束 TypeScript 代码风格、命名、文件组织、类型约束与日常编码习惯
 - `docs/zh/standards/cerebro3d-directory-template-guidelines.md`：约束目录分层、文件放置规则与常用模块模板骨架
 - `docs/zh/cerebro3d-phase-a-scaffold-checklist.md`：给出阶段 A 首批核心文件、依赖顺序与最小闭环脚手架清单
+- `docs/zh/cerebro3d-phase-f-checklist.md`：记录真实 provider alpha 接入阶段与 F6 automation 收口
+- `docs/zh/cerebro3d-phase-g-provider-hardening-checklist.md`：记录 provider hardening 阶段拆分与首批 G1 Physics hardening 入口
 - `docs/zh/standards/cerebro3d-error-diagnostics-guidelines.md`：约束错误码、日志、诊断、降级事件与问题定位标准
 
 ## 2. 当前代码现状总结

@@ -1,0 +1,179 @@
+# Cerebro3D-SDK 阶段 G Provider Hardening 清单
+
+## 1. 文档目的
+
+阶段 F 已标记为 `alpha complete`：F1-F5 已具备首轮 provider alpha path，F6 已具备 provider smoke / browser automation / manifest contract。
+
+阶段 G 的目标不是重新定义 provider 入口，而是在保持阶段 F facade-only、diagnostics-first、可回滚契约的前提下，把 provider 从 alpha path 推进到更接近可生产使用的 hardening path。
+
+## 2. 阶段 G 定位
+
+一句话定义：
+
+> 阶段 G 是 provider hardening 阶段：围绕已完成的真实 provider alpha path，补齐更深的真实运行语义、边界测试、fixture 场景与自动化验收口径。
+
+阶段 G 默认继承阶段 F 的约束：
+
+- 不暴露底层 GPU / physics / XR runtime object 给业务侧。
+- 不绕过 `CerebroEngine` facade 新增平铺 API。
+- 不把 provider adapter 做成 escape hatch。
+- 不削弱 unsupported / degraded / rollback diagnostics。
+- 不让 playground demo 成为唯一 provider 实现。
+
+## 3. 当前阶段结论
+
+当前建议口径：
+
+- 阶段 F：alpha complete
+- 阶段 G：started
+
+阶段 G 当前状态：
+
+| 主线 | 当前状态 | 建议结论 |
+| --- | --- | --- |
+| G1 Physics Hardening | next | 优先补 contact pair fixture、collision/material/filter 深测与 joint / sensor 评估 |
+| G2 Compute Hardening | pending | 补 multi-pass、command reuse、async GPU error reporting |
+| G3 TSL Hardening | pending | 接真实 Three.js node material graph adapter path |
+| G4 WebGPU PostFX Hardening | pending | 补 render graph、multi-pass、pipeline reuse、GPU error scope |
+| G5 XR Hardening | pending | 补真实设备 smoke、session render loop、secure context / permission 口径 |
+| G6 Automation / CI-adjacent | pending | 把 F6 smoke contract 扩展为更正式的 CI-adjacent workflow |
+
+## 4. 推荐落地顺序
+
+建议阶段 G 按以下顺序推进：
+
+1. `G1 Physics Hardening`
+2. `G6 Automation / CI-adjacent`
+3. `G2 Compute Hardening`
+4. `G4 WebGPU PostFX Hardening`
+5. `G3 TSL Hardening`
+6. `G5 XR Hardening`
+
+原因：
+
+- Physics 最容易在本地稳定复现，不依赖真实 GPU / XR 设备。
+- F6 automation contract 已具备，可尽早承接 G 阶段更深 fixture。
+- Compute / PostFX 依赖 WebGPU 环境，但仍可在 browser smoke 中验证。
+- TSL 与真实 Three.js node material graph 耦合更高，建议在 hardening contract 稳定后推进。
+- XR 真实设备、权限与 secure context 不稳定，适合最后做分层验证。
+
+## 5. G1 Physics Hardening
+
+### 5.1 目标
+
+把阶段 F 的 Rapier provider alpha path，从单体 fixture / step metrics / debug lines，推进到更接近真实业务场景的物理 hardening 闭环。
+
+首批目标：
+
+- 构造 contact pair fixture。
+- 验证 contact report 从 expected blocked 推进到 passed。
+- 深测 material / collision filter 到 Rapier collider descriptor 的映射。
+- 评估 sensor / joint / trigger 的稳定 facade 需求。
+- 保持 provider runtime object 不进入业务 facade。
+
+### 5.2 推荐拆分
+
+G1.1 contact pair fixture：
+
+- 新增两个稳定命名对象的 fixture。
+- 通过 stable assets / selection facade 准备 smoke 前提。
+- provider smoke 中让 `Physics provider contacts` 从 expected blocked 进入 passed。
+
+G1.2 collision / material / filter 深测：
+
+- 覆盖 friction / restitution / density 的边界。
+- 覆盖 collision group / solver group 映射。
+- 覆盖非法 material / filter 的 diagnostics。
+
+G1.3 provider state observability：
+
+- 保持 step metrics / body state / debug lines 稳定输出。
+- 增加 contact pair summary。
+- 不暴露 Rapier world / body / collider 实例。
+
+G1.4 joint / sensor 评估：
+
+- 先写 contract proposal，不直接大规模实现。
+- 明确 facade 语义、diagnostics、rollback 与 provider adapter 边界。
+
+## 6. G2 Compute Hardening
+
+目标：
+
+- 支持 multi-pass compute scenario。
+- 明确 command buffer / bind group reuse 语义。
+- 增强 async GPU error reporting。
+- 保持 resource / runtime binding 由 manager 拥有。
+
+首批验收：
+
+- browser smoke 能区分 single-pass 与 multi-pass result signal。
+- coverage gate 可读取 compute hardening signal。
+
+## 7. G3 TSL Hardening
+
+目标：
+
+- 接入真实 Three.js node material graph adapter path。
+- 保持 material binding snapshot / runtime binding snapshot 为唯一 provider context。
+- 不把 node material / graph runtime object 暴露到 facade。
+
+首批验收：
+
+- playground fixture 能验证真实 node material apply / cleanup。
+- smoke 输出 `activation:<status>` 之外的 graph detail summary。
+
+## 8. G4 WebGPU PostFX Hardening
+
+目标：
+
+- 从 provider apply result 推进到 render graph / multi-pass / pipeline reuse。
+- 明确 GPU error scope 与 command submission 的失败语义。
+- 保持 render pass / command encoder / pipeline 不进入业务 facade。
+
+首批验收：
+
+- browser smoke 能验证 multi-pass postfx result。
+- apply result metrics 能区分 render pipeline / compute pipeline / command buffer。
+
+## 9. G5 XR Hardening
+
+目标：
+
+- 验证真实设备 WebXR session。
+- 补 session render loop / reference space / hit-test lifecycle。
+- 明确 secure context、permission prompt、device availability 的自动化边界。
+
+首批验收：
+
+- 文档化真实设备 smoke 条件。
+- browser smoke 在无设备环境保持 expected blocked。
+- 手工或设备环境 smoke 能导出 start / stop / render loop summary。
+
+## 10. G6 Automation / CI-adjacent
+
+目标：
+
+- 复用 F6 manifest contract。
+- 增加 G 阶段 hardening smoke manifest。
+- 将 summary/full output artifact 约定沉淀为 CI-adjacent workflow。
+
+首批验收：
+
+- 生成 G 阶段 smoke manifest。
+- hardening smoke 支持 `outputSchemaVersion`、`ok`、`suggestedExitCode`、`reasons`。
+- 默认本地环境可跑出稳定 expected blocked / passed 结果。
+
+## 11. 阶段 G 验收口径
+
+阶段 G 不要求一次完成所有真实 provider 深挖。
+
+阶段 G alpha 验收建议为：
+
+- G1 Physics hardening 至少完成 contact pair fixture 与 smoke。
+- G6 至少能承接一个 hardening smoke workflow。
+- 所有新增能力保持 facade-only。
+- 所有新增失败路径进入 structured diagnostics。
+- `pnpm --filter @cerebro3d/core test` 通过。
+- `pnpm --filter playground run build` 通过。
+- 对应 browser smoke / selftest 通过。

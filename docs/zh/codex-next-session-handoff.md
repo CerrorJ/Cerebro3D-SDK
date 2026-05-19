@@ -1452,3 +1452,17 @@
   - 重新跑 `pnpm --filter playground run smoke:provider-report:selftest`
   - 重新跑 `pnpm --filter playground run build`
   - 如果本机浏览器支持 WebGPU，再跑 `pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3`
+
+## 74. 2026-05-19 Phase G Provider Hardening Start
+
+- 已提交阶段 F alpha complete 文档收口：
+  - `c5060a0 docs: mark phase f alpha complete`
+- 本轮启动下一阶段文档：
+  - 新增 `docs/zh/cerebro3d-phase-g-provider-hardening-checklist.md`
+  - 阶段 G 定义为 provider hardening 阶段
+  - 推荐优先级：G1 Physics Hardening -> G6 Automation / CI-adjacent -> G2 Compute -> G4 WebGPU PostFX -> G3 TSL -> G5 XR
+  - G1 首批建议：contact pair fixture、collision/material/filter 深测、provider state observability、joint / sensor 评估
+- `docs/zh/cerebro3d-task-plan.md` 已加入 Phase F / Phase G 文档引用。
+- 当前推荐下一步：
+  - 从 G1.1 Physics contact pair fixture 开始实现；
+  - 同步让 provider smoke 或新的 hardening smoke 能把 `Physics provider contacts` 从 expected blocked 推进到 passed。
