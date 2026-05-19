@@ -1445,7 +1445,7 @@
   - provider smoke guide 的验收口径更新为 alpha 收口：workflow / artifact / evaluator / browser runner / backend request / fixture selection / coverage gate 均已具备
   - playground README 补充 WebGPU fixture 路径当前可达到 `5/5 provider result signals covered`
 - 当前推荐口径：
-  - F6 已具备 provider smoke workflow / artifact / evaluator / browser automation 的 alpha 验收闭环
+  - 阶段 F 已可标记为 alpha complete，F6 已具备 provider smoke workflow / artifact / evaluator / browser automation 的 alpha 验收闭环
   - 在支持 WebGPU 的浏览器环境中，内置 OBJ fixture 可以验证 F1-F5 provider result signal 覆盖面
   - coverage gate 仍是显式开启项，不默认影响 `automationReady`
 - 继续建议：

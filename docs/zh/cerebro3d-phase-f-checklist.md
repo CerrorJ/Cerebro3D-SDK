@@ -73,7 +73,7 @@
 
 - 阶段 D：已完成
 - 阶段 E：架构与契约层已完成一轮闭环，可视为收口
-- 阶段 F：正式启动
+- 阶段 F：alpha complete
 
 阶段 F 当前状态：
 
@@ -81,7 +81,7 @@
 | --- | --- | --- |
 | F1 Physics Provider | alpha | 已接入首个最小 Rapier provider adapter，继续补真实碰撞/材质/过滤等能力 |
 | F2 Compute Provider | alpha | 已完成 WebGPU compute provider adapter path，可作为 F2 当前阶段收口 |
-| F3 TSL Provider | scaffold | 已接入首轮 provider lifecycle，可继续接真实 TSL / node material adapter |
+| F3 TSL Provider | alpha | 已接入首轮 provider lifecycle 与 activation result observability，可继续接真实 TSL / node material adapter |
 | F4 WebGPU PostFX Provider | alpha | 已接入 WebGPU provider prototype 与 command/error-scope path，继续补 render graph / multi-pass |
 | F5 XR Runtime Provider | alpha | 已接入 WebXR runtime provider prototype，继续补真实设备 smoke / examples |
 | F6 Examples / Automation | alpha | 已具备 provider smoke workflow / artifact / evaluator / browser automation；WebGPU fixture 路径可验证 5/5 provider result coverage |
@@ -1618,3 +1618,33 @@ provider 可以持有这些对象，但只能通过 manager 维护的稳定 cont
   - F6 browser automation 已从“真实页面可运行”推进到“WebGPU fixture 可覆盖 F1-F5 provider result signal”；
   - coverage gate 仍是显式开启项，不会默认改变 `automationReady` 判定；
   - 自动化桥仍只返回 report / evaluation / status，不暴露 GPU / XR / physics runtime object。
+
+## 70. 2026-05-19 Phase F Alpha Complete Update
+
+- 阶段 F 当前建议标记为 `alpha complete`。
+- F1-F5 已完成首轮真实 provider alpha path：
+  - Physics / Rapier provider
+  - WebGPU compute provider
+  - TSL provider lifecycle 与 activation result
+  - WebGPU PostFX provider apply result
+  - XR runtime provider start result
+- F6 已完成自动化收口：
+  - provider smoke workflow / artifact / evaluator
+  - browser automation runner
+  - WebGPU fixture `5/5 provider result signals covered`
+  - 默认 fixture `2/5 provider result signals covered`
+  - coverage gate 数字与 `all` 语义
+  - `ok / suggestedExitCode / reasons`
+  - `outputSchemaVersion`
+  - `outputFields / browserSummaryFields` manifest contract
+- 已验证：
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter playground run build`
+  - `pnpm --filter playground run smoke:provider-report:fixture`
+  - `pnpm --filter playground run smoke:provider-report:selftest`
+  - `pnpm --filter playground run smoke:provider-browser:selftest`
+  - `pnpm --filter playground run smoke:provider-browser:webgpu-fixture`
+  - `pnpm --filter playground run smoke:provider-browser:serve -- --use-provider-smoke-fixture --min-provider-result-coverage 2 --summary-only`
+  - `pnpm --filter playground run smoke:provider-browser:serve -- --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage all --summary-only`
+- 后续真实设备 XR、PostFX render graph、多 pass compute、真实 TSL node material graph、Physics collision/material/filter 深挖，建议进入下一阶段或后续 provider hardening，不阻塞 F 阶段 alpha 收口。
