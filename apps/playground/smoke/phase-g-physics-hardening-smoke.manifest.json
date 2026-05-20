@@ -1,0 +1,53 @@
+{
+  "id": "phase-g-physics-hardening-smoke",
+  "version": 1,
+  "outputSchemaVersion": 1,
+  "scenarioId": "phase-g-physics-hardening",
+  "workflowId": "physics-contact-pair-hardening",
+  "fixtureModelUrl": "/fixtures/phase-g-physics-contact-pair.obj",
+  "requiredStepLabels": [
+    "Physics hardening provider attachment",
+    "Physics hardening contact pair preparation",
+    "Physics hardening world start",
+    "Physics hardening contact report",
+    "Physics hardening body state",
+    "Physics hardening step metrics",
+    "Physics hardening debug lines",
+    "Physics hardening cleanup"
+  ],
+  "outputFields": [
+    "url",
+    "requestedBackend",
+    "outputSchemaVersion",
+    "bridgeVersion",
+    "statusMessage",
+    "evaluation",
+    "report",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ],
+  "summaryFields": [
+    "url",
+    "requestedBackend",
+    "outputSchemaVersion",
+    "bridgeVersion",
+    "statusMessage",
+    "scenarioMatched",
+    "hardeningReady",
+    "status",
+    "counts",
+    "missingRequiredSteps",
+    "failedSteps",
+    "blockedSteps",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ],
+  "runOutcomeReasons": [
+    "scenario-not-matched",
+    "missing-required-steps",
+    "failed-steps",
+    "blocked-steps"
+  ]
+}

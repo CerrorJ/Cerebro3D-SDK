@@ -2,6 +2,7 @@ import { CerebroError, type CerebroEngine } from '@cerebro3d/core'
 import {
   PHASE_E_DOGFOOD_IDS,
   preparePhaseEDogfoodPhysicsBody,
+  preparePhaseGPhysicsContactPair,
   preparePhaseEDogfoodTSLGraph,
 } from './phase-e-dogfood'
 
@@ -69,6 +70,7 @@ export interface PhaseEScenarioDefinition {
 export type PhaseEScenarioId =
   | 'phase-e-suite'
   | 'provider-smoke-suite'
+  | 'phase-g-physics-hardening'
   | 'unsupported-sweep'
   | 'selection-lifecycle-sweep'
   | 'repeatability-sweep'
@@ -1064,6 +1066,153 @@ export async function runPhaseFProviderSmokeScenario(
   )
 }
 
+export async function runPhaseGPhysicsHardeningScenario(
+  engine: CerebroEngine
+): Promise<PhaseEScenarioRunResult> {
+  const scenario = createScenarioAccumulator(
+    'phase g physics hardening running',
+    'This hardening path verifies that a prepared Rapier-backed contact pair can report contact events, body state, debug lines, and step metrics through the stable physics facade.'
+  )
+
+  const physicsBackend = engine.physics.state.backends.find(
+    (backend) => backend.id === PHASE_E_DOGFOOD_IDS.physicsBackend
+  )
+  pushScenarioStep(
+    scenario,
+    'Physics hardening provider attachment',
+    physicsBackend?.providerAttached ? 'passed' : 'failed',
+    physicsBackend?.providerAttached
+      ? 'Physics hardening backend is registered with a provider adapter.'
+      : 'Physics hardening backend is missing its provider adapter.',
+    'G1 expects the existing playground Rapier provider backend to remain attached.'
+  )
+
+  const preparedContactPair = preparePhaseGPhysicsContactPair(engine)
+
+  if (!preparedContactPair.ok) {
+    pushScenarioStep(
+      scenario,
+      'Physics hardening contact pair preparation',
+      'blocked',
+      preparedContactPair.reason ?? 'Unable to prepare the physics contact pair fixture.',
+      'Preparation should only block when the contact pair fixture is missing or when the physics world is already active.'
+    )
+
+    return buildScenarioResult(
+      scenario,
+      'phase g physics hardening',
+      'Completed the Phase G physics hardening path'
+    )
+  }
+
+  pushScenarioStep(
+    scenario,
+    'Physics hardening contact pair preparation',
+    'passed',
+    `Prepared contact pair bodies ${preparedContactPair.bodyIds.join(' + ')} from ${preparedContactPair.objectNames.join(' + ')}.`,
+    'Expected when the contact pair fixture is loaded and both named scene objects can bind through the stable facade.'
+  )
+
+  try {
+    await engine.physics.startWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)
+    pushScenarioStep(
+      scenario,
+      'Physics hardening world start',
+      'passed',
+      'Started provider-backed physics world for contact pair hardening.',
+      'Expected when the prepared contact pair can be coordinated into the Rapier-backed world.'
+    )
+
+    await engine.physics.stepWorld(PHASE_E_DOGFOOD_IDS.physicsWorld, 1 / 60)
+    await engine.physics.stepWorld(PHASE_E_DOGFOOD_IDS.physicsWorld, 1 / 60)
+
+    const physicsWorld = engine.physics.state.worlds.find(
+      (world) => world.id === PHASE_E_DOGFOOD_IDS.physicsWorld
+    )
+    const physicsBodyStates = engine.physics.state.bodies.filter(
+      (body) =>
+        preparedContactPair.bodyIds.includes(body.id) && body.providerState
+    )
+    const contactPairReported =
+      physicsWorld?.recentContacts.some(
+        (contact) =>
+          preparedContactPair.bodyIds.includes(contact.bodyAId) &&
+          preparedContactPair.bodyIds.includes(contact.bodyBId)
+      ) ?? false
+
+    pushScenarioStep(
+      scenario,
+      'Physics hardening contact report',
+      contactPairReported ? 'passed' : 'failed',
+      contactPairReported && physicsWorld
+        ? `Reported ${physicsWorld.recentContacts.length} provider contact event(s) for the prepared pair.`
+        : 'The prepared contact pair did not produce a provider contact event.',
+      'G1 expects the overlapping contact pair fixture to produce at least one provider contact event.'
+    )
+    pushScenarioStep(
+      scenario,
+      'Physics hardening body state',
+      physicsBodyStates.length > 0
+        ? 'passed'
+        : 'failed',
+      physicsBodyStates.length > 0
+        ? `Reported provider body state for ${physicsBodyStates.length} prepared dynamic body/bodies.`
+        : 'No provider body state was reported for the prepared dynamic body.',
+      'G1 expects at least the prepared dynamic body to expose provider state through snapshots.'
+    )
+    pushScenarioStep(
+      scenario,
+      'Physics hardening step metrics',
+      physicsWorld?.recentStepMetrics ? 'passed' : 'failed',
+      physicsWorld?.recentStepMetrics
+        ? `Reported provider step metrics for backend ${physicsWorld.recentStepMetrics.backendId}.`
+        : 'No provider step metrics were reported for the hardening step.',
+      'G1 expects the provider step to keep diagnostics-first metrics observability.'
+    )
+    pushScenarioStep(
+      scenario,
+      'Physics hardening debug lines',
+      physicsWorld && physicsWorld.recentDebugLines.length > 0
+        ? 'passed'
+        : 'failed',
+      physicsWorld && physicsWorld.recentDebugLines.length > 0
+        ? `Reported ${physicsWorld.recentDebugLines.length} provider debug line(s).`
+        : 'No provider debug lines were reported for the hardening pair.',
+      'G1 expects provider debug line snapshots to remain available without exposing runtime objects.'
+    )
+
+    await engine.physics.stopWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)
+    pushScenarioStep(
+      scenario,
+      'Physics hardening cleanup',
+      'passed',
+      'Stopped provider-backed physics world after contact pair hardening.',
+      'Cleanup should release provider body/world runtime and leave future smoke runs re-enterable.'
+    )
+  } catch (error) {
+    const message = resolveScenarioErrorMessage(error)
+    pushScenarioStep(
+      scenario,
+      'Physics hardening lifecycle',
+      resolvePhaseEScenarioOutcome(message),
+      message,
+      'A blocked result is acceptable only when physics support or fixture preconditions cannot satisfy the provider-backed world.'
+    )
+
+    try {
+      await engine.physics.stopWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)
+    } catch {
+      // Ignore cleanup failures after the original lifecycle error has been recorded.
+    }
+  }
+
+  return buildScenarioResult(
+    scenario,
+    'phase g physics hardening',
+    'Completed the Phase G physics hardening path'
+  )
+}
+
 const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
   {
     id: 'phase-e-suite',
@@ -1088,6 +1237,18 @@ const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
     runningExpectation:
       'This smoke path exercises provider-backed samples across Phase F. Expected blocked results remain acceptable when backend, browser API, or selection preconditions are missing; unexpected failures indicate provider adapter regressions.',
     run: runPhaseFProviderSmokeScenario,
+  },
+  {
+    id: 'phase-g-physics-hardening',
+    title: 'Phase G Physics Hardening',
+    buttonLabel: 'Run Physics Hardening',
+    description:
+      'Exercise the Rapier-backed physics provider against a prepared contact pair fixture.',
+    recommended: true,
+    runningLabel: 'phase g physics hardening running',
+    runningExpectation:
+      'This hardening path expects a loaded Phase G contact pair fixture. Blocked is acceptable when the fixture is missing; failed indicates a provider contact, state, metrics, or debug-line regression.',
+    run: runPhaseGPhysicsHardeningScenario,
   },
   {
     id: 'unsupported-sweep',

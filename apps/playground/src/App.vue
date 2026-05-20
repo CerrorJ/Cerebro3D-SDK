@@ -120,11 +120,19 @@ interface PlaygroundAutomationProviderSmokeOptions {
   prepareSelectionName?: string | null
 }
 
+interface PlaygroundAutomationPhysicsHardeningOptions {
+  loadModelUrl?: string | null
+  loadModelExtension?: SupportedModelExtension | null
+}
+
 interface PlaygroundAutomationBridge {
   version: 1
   getSnapshot: () => PlaygroundAutomationSnapshot
   runProviderSmoke: (
     options?: PlaygroundAutomationProviderSmokeOptions
+  ) => Promise<PlaygroundAutomationProviderSmokeResult>
+  runPhysicsHardening: (
+    options?: PlaygroundAutomationPhysicsHardeningOptions
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
 }
 
@@ -1803,6 +1811,34 @@ const publishPlaygroundAutomationBridge = () => {
       }
 
       await runPhaseEScenario('provider-smoke-suite')
+      await nextTick()
+
+      return {
+        ok: true,
+        ...createPlaygroundAutomationSnapshot(),
+      }
+    },
+    runPhysicsHardening: async (options = {}) => {
+      if (!engineRef.value) {
+        return {
+          ok: false,
+          ...createPlaygroundAutomationSnapshot(),
+        }
+      }
+
+      const loadModelUrl = options.loadModelUrl?.trim()
+
+      if (loadModelUrl) {
+        await engineRef.value.assets.loadModelFromURL(
+          loadModelUrl,
+          options.loadModelExtension ?? undefined
+        )
+        statusMessage.value = `Loaded physics hardening model ${loadModelUrl}`
+        syncRuntimeSnapshot(engineRef.value)
+        await nextTick()
+      }
+
+      await runPhaseEScenario('phase-g-physics-hardening')
       await nextTick()
 
       return {

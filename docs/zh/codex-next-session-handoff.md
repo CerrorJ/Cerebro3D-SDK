@@ -1466,3 +1466,35 @@
 - 当前推荐下一步：
   - 从 G1.1 Physics contact pair fixture 开始实现；
   - 同步让 provider smoke 或新的 hardening smoke 能把 `Physics provider contacts` 从 expected blocked 推进到 passed。
+
+## 75. 2026-05-20 Phase G G1.1 Physics Contact Pair Start
+
+- 已提交 Phase G 启动文档：
+  - `a51e5be docs: start phase g provider hardening`
+- 本轮开始 G1.1 Physics contact pair fixture：
+  - 新增 `apps/playground/public/fixtures/phase-g-physics-contact-pair.obj`
+  - 新增 `preparePhaseGPhysicsContactPair(...)`
+  - 新增 `phase-g-physics-hardening` scenario
+  - 新增 playground automation bridge 方法 `runPhysicsHardening(...)`
+  - 新增 `apps/playground/scripts/run-phase-g-physics-hardening-browser-smoke.mjs`
+  - 新增 `apps/playground/smoke/phase-g-physics-hardening-smoke.manifest.json`
+  - 新增 package script：`smoke:physics-hardening-browser:serve`
+- 当前 G1.1 验收口径：
+  - contact pair fixture 通过 stable assets / selection / transform facade 准备
+  - physics body 只通过 physics facade 注册
+  - scenario 验证 contact report、body state、step metrics、debug lines
+  - 不暴露 Three.js / Rapier runtime object
+- 已验证：
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter playground run build`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run smoke:provider-report:selftest`
+  - `pnpm --filter playground run smoke:provider-browser:selftest`
+  - `pnpm --filter playground run smoke:physics-hardening-browser:serve`
+- 当前真实 browser hardening 结果：
+  - `8 passed / 0 blocked / 0 failed`
+  - `hardeningReady=true`
+- 当前推荐下一步：
+  - 提交当前 G1.1 批次；
+  - 继续 G1.2 collision / material / filter 深测；
+  - 保持所有后续 hardening 检查只输出 snapshot / diagnostics，不暴露 provider runtime object。

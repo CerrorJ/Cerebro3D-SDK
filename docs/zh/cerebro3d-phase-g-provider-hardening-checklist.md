@@ -75,9 +75,15 @@
 
 G1.1 contact pair fixture：
 
-- 新增两个稳定命名对象的 fixture。
-- 通过 stable assets / selection facade 准备 smoke 前提。
-- provider smoke 中让 `Physics provider contacts` 从 expected blocked 进入 passed。
+- 状态：browser smoke ready。
+- 已新增两个稳定命名对象的 fixture：`apps/playground/public/fixtures/phase-g-physics-contact-pair.obj`。
+- 已通过 stable assets / selection / transform facade 准备 smoke 前提。
+- 已新增 `phase-g-physics-hardening` scenario，用于验证 contact report、body state、step metrics、debug lines。
+- 已新增独立 hardening smoke runner / manifest：
+  - `apps/playground/scripts/run-phase-g-physics-hardening-browser-smoke.mjs`
+  - `apps/playground/smoke/phase-g-physics-hardening-smoke.manifest.json`
+- 已新增 package script：`smoke:physics-hardening-browser:serve`。
+- 当前 browser smoke 结果：`8 passed / 0 blocked / 0 failed`，`hardeningReady=true`。
 
 G1.2 collision / material / filter 深测：
 

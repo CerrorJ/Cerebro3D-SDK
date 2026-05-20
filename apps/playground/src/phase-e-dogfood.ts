@@ -26,6 +26,13 @@ export const PHASE_E_DOGFOOD_IDS = {
   physicsBackend: 'playground-phase-e-physics-backend',
   physicsWorld: 'playground-phase-e-physics-world',
   physicsBody: 'playground-phase-e-physics-body',
+  physicsContactBodyA: 'playground-phase-g-physics-contact-body-a',
+  physicsContactBodyB: 'playground-phase-g-physics-contact-body-b',
+} as const
+
+export const PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES = {
+  bodyA: 'phase-g-physics-contact-a',
+  bodyB: 'phase-g-physics-contact-b',
 } as const
 
 const PHASE_E_DOGFOOD_COMPUTE_PROVIDER = createBasicComputeProvider()
@@ -339,6 +346,142 @@ export function preparePhaseEDogfoodPhysicsBody(
     ok: true,
     reason: null,
   }
+}
+
+export function preparePhaseGPhysicsContactPair(
+  engine: CerebroEngine
+): {
+  ok: boolean
+  reason: string | null
+  bodyIds: string[]
+  objectNames: string[]
+} {
+  const existingWorld = engine.physics.state.worlds.find(
+    (world) => world.id === PHASE_E_DOGFOOD_IDS.physicsWorld
+  )
+
+  if (
+    existingWorld &&
+    (existingWorld.status === 'active' || existingWorld.status === 'starting')
+  ) {
+    return {
+      ok: false,
+      reason: 'Stop the playground physics world before preparing the contact pair fixture.',
+      bodyIds: [],
+      objectNames: [],
+    }
+  }
+
+  const bodyIds = [
+    PHASE_E_DOGFOOD_IDS.physicsBody,
+    PHASE_E_DOGFOOD_IDS.physicsContactBodyA,
+    PHASE_E_DOGFOOD_IDS.physicsContactBodyB,
+  ]
+
+  bodyIds.forEach((bodyId) => {
+    if (engine.physics.state.bodies.some((body) => body.id === bodyId)) {
+      engine.physics.unregisterBody(bodyId)
+    }
+  })
+
+  const bodyA = resolvePhaseGPhysicsContactObject(
+    engine,
+    PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES.bodyA
+  )
+  const bodyB = resolvePhaseGPhysicsContactObject(
+    engine,
+    PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES.bodyB
+  )
+
+  if (!bodyA || !bodyB) {
+    const missingNames = [
+      bodyA ? null : PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES.bodyA,
+      bodyB ? null : PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES.bodyB,
+    ].filter((name) => name !== null)
+
+    return {
+      ok: false,
+      reason: `Load the Phase G physics contact pair fixture before running hardening smoke. Missing: ${missingNames.join(', ')}.`,
+      bodyIds: [],
+      objectNames: [],
+    }
+  }
+
+  engine.physics.registerBody({
+    id: PHASE_E_DOGFOOD_IDS.physicsContactBodyA,
+    worldId: PHASE_E_DOGFOOD_IDS.physicsWorld,
+    objectId: bodyA.objectId,
+    objectName: bodyA.name,
+    bodyType: 'dynamic',
+    mass: 1,
+    shape: {
+      kind: 'box',
+      size: [1, 1, 1],
+    },
+    material: {
+      friction: 0.6,
+      restitution: 0,
+      density: 1,
+    },
+    filter: {
+      collisionMemberships: [0],
+      collisionFilters: [0],
+      solverMemberships: [0],
+      solverFilters: [0],
+    },
+    coordinate: () => undefined,
+    decoordinate: () => undefined,
+  })
+
+  engine.physics.registerBody({
+    id: PHASE_E_DOGFOOD_IDS.physicsContactBodyB,
+    worldId: PHASE_E_DOGFOOD_IDS.physicsWorld,
+    objectId: bodyB.objectId,
+    objectName: bodyB.name,
+    bodyType: 'static',
+    shape: {
+      kind: 'box',
+      size: [1, 1, 1],
+    },
+    material: {
+      friction: 0.6,
+      restitution: 0,
+      density: 1,
+    },
+    filter: {
+      collisionMemberships: [0],
+      collisionFilters: [0],
+      solverMemberships: [0],
+      solverFilters: [0],
+    },
+    coordinate: () => undefined,
+    decoordinate: () => undefined,
+  })
+
+  return {
+    ok: true,
+    reason: null,
+    bodyIds: [
+      PHASE_E_DOGFOOD_IDS.physicsContactBodyA,
+      PHASE_E_DOGFOOD_IDS.physicsContactBodyB,
+    ],
+    objectNames: [bodyA.name ?? bodyA.objectId, bodyB.name ?? bodyB.objectId],
+  }
+}
+
+function resolvePhaseGPhysicsContactObject(
+  engine: CerebroEngine,
+  objectName: string
+): SelectionSnapshot | null {
+  if (!engine.selection.selectByName(objectName)) {
+    return null
+  }
+
+  engine.transform.setPositionByName(objectName, [0, 0, 0])
+  engine.transform.setRotationByName(objectName, [0, 0, 0])
+  engine.transform.setScaleByName(objectName, [1, 1, 1])
+
+  return engine.selection.current
 }
 
 export function formatPhaseEDogfoodTSLLabel(state: TSLState): string {
