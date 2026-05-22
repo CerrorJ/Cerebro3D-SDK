@@ -29,6 +29,7 @@
 - `docs/zh/cerebro3d-phase-a-scaffold-checklist.md`：给出阶段 A 首批核心文件、依赖顺序与最小闭环脚手架清单
 - `docs/zh/cerebro3d-phase-f-checklist.md`：记录真实 provider alpha 接入阶段与 F6 automation 收口
 - `docs/zh/cerebro3d-phase-g-provider-hardening-checklist.md`：记录 provider hardening 阶段拆分与首批 G1 Physics hardening 入口
+- `docs/zh/cerebro3d-phase-g-physics-joint-sensor-contract-proposal.md`：记录 G1.4 joint / sensor / trigger contract proposal 与 provider adapter 边界
 - `docs/zh/standards/cerebro3d-error-diagnostics-guidelines.md`：约束错误码、日志、诊断、降级事件与问题定位标准
 
 ## 2. 当前代码现状总结

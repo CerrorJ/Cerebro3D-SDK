@@ -113,8 +113,10 @@ G1.3 provider state observability：
 
 G1.4 joint / sensor 评估：
 
-- 先写 contract proposal，不直接大规模实现。
-- 明确 facade 语义、diagnostics、rollback 与 provider adapter 边界。
+- 状态：contract proposal ready。
+- 已新增 `docs/zh/cerebro3d-phase-g-physics-joint-sensor-contract-proposal.md`。
+- 已明确 facade 语义、diagnostics、rollback 与 provider adapter 边界。
+- 暂不直接大规模实现 joint / sensor / trigger。
 
 ## 6. G2 Compute Hardening
 

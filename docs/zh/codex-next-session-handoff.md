@@ -1557,3 +1557,20 @@
   - 提交 G1.3 批次；
   - 继续 G1.4 joint / sensor contract proposal；
   - 或先把 G1.1-G1.3 合并整理为 G1 alpha complete 文档口径。
+
+## 78. 2026-05-22 Phase G G1.4 Joint Sensor Contract Proposal
+
+- 本轮推进 G1.4 joint / sensor 评估：
+  - 新增 `docs/zh/cerebro3d-phase-g-physics-joint-sensor-contract-proposal.md`
+  - Phase G checklist 已标记 G1.4 为 `contract proposal ready`
+  - task plan 已加入 G1.4 proposal 文档引用
+- proposal 当前明确：
+  - joint definition / snapshot / provider state 草案
+  - sensor / trigger event 草案
+  - diagnostics context 草案
+  - provider adapter 可选方法草案
+  - 暂不暴露 Rapier runtime object
+- 当前推荐下一步：
+  - 运行文档级检查后提交 G1.4 proposal；
+  - 将 G1.1-G1.4 汇总为 G1 alpha complete；
+  - 下一阶段可进入 G6 automation / CI-adjacent，或按计划继续 G2 Compute Hardening。
