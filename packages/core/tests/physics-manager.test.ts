@@ -937,6 +937,17 @@ describe('PhysicsManager', () => {
               ccdEnabled: true,
               linearVelocity: [0, 0, 0],
               angularVelocity: [0.1, 0.2, 0.3],
+              material: {
+                friction: 0.7,
+                restitution: 0.2,
+                density: 1.1,
+              },
+              filter: {
+                collisionMemberships: [0, 2],
+                collisionFilters: [0, 1],
+                solverMemberships: [2],
+                solverFilters: [0, 2],
+              },
             },
           ],
         }),
@@ -963,6 +974,17 @@ describe('PhysicsManager', () => {
       ccdEnabled: true,
       linearVelocity: [0, 0, 0],
       angularVelocity: [0.1, 0.2, 0.3],
+      material: {
+        friction: 0.7,
+        restitution: 0.2,
+        density: 1.1,
+      },
+      filter: {
+        collisionMemberships: [0, 2],
+        collisionFilters: [0, 1],
+        solverMemberships: [2],
+        solverFilters: [0, 2],
+      },
       backendId: 'provider-runtime',
       stepCount: 1,
     })
@@ -1100,6 +1122,101 @@ describe('PhysicsManager', () => {
         context: expect.objectContaining({
           worldId: 'default-world',
           backendId: 'provider-runtime',
+          stepCount: 1,
+        }),
+      },
+    })
+  })
+
+  it('rejects invalid provider body state material and filter snapshots', async () => {
+    const { manager } = createPhysicsManager('webgpu')
+
+    manager.registerBackend({
+      id: 'provider-runtime',
+      kind: 'rigid-body',
+      provider: {
+        step: () => ({
+          bodyStates: [
+            {
+              bodyId: 'robot-body',
+              material: {
+                friction: Number.NaN,
+                restitution: null,
+                density: null,
+              },
+            },
+          ],
+        }),
+      },
+    })
+    manager.registerWorld({
+      id: 'default-world',
+      backendBindings: [{ backendId: 'provider-runtime' }],
+    })
+    manager.registerBody({
+      id: 'robot-body',
+      worldId: 'default-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 1,
+    })
+
+    await expect(manager.startWorld('default-world')).resolves.toBeUndefined()
+    await expect(manager.stepWorld('default-world', 1 / 60)).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics provider step result for backend "provider-runtime" contains an invalid body state material snapshot.',
+        context: expect.objectContaining({
+          worldId: 'default-world',
+          backendId: 'provider-runtime',
+          stepCount: 1,
+        }),
+      },
+    })
+
+    await expect(manager.stopWorld('default-world')).resolves.toBe(true)
+
+    manager.registerBackend({
+      id: 'provider-runtime-filter',
+      kind: 'rigid-body',
+      provider: {
+        step: () => ({
+          bodyStates: [
+            {
+              bodyId: 'filter-body',
+              filter: {
+                collisionMemberships: [16],
+                collisionFilters: null,
+                solverMemberships: null,
+                solverFilters: null,
+              },
+            },
+          ],
+        }),
+      },
+    })
+    manager.registerWorld({
+      id: 'filter-world',
+      backendBindings: [{ backendId: 'provider-runtime-filter' }],
+    })
+    manager.registerBody({
+      id: 'filter-body',
+      worldId: 'filter-world',
+      objectId: 'mesh-1',
+      bodyType: 'dynamic',
+      mass: 1,
+    })
+
+    await expect(manager.startWorld('filter-world')).resolves.toBeUndefined()
+    await expect(manager.stepWorld('filter-world', 1 / 60)).rejects.toMatchObject({
+      payload: {
+        code: PHYSICS_ERROR_CODES.BODY_BINDING_FAILED,
+        message:
+          'Physics provider step result for backend "provider-runtime-filter" contains an invalid body state filter collisionMemberships snapshot.',
+        context: expect.objectContaining({
+          worldId: 'filter-world',
+          backendId: 'provider-runtime-filter',
           stepCount: 1,
         }),
       },

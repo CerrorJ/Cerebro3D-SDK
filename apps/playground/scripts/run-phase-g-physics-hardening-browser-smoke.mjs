@@ -22,6 +22,8 @@ const REQUIRED_STEP_LABELS = [
   'Physics hardening world start',
   'Physics hardening contact report',
   'Physics hardening body state',
+  'Physics hardening material snapshot',
+  'Physics hardening filter snapshot',
   'Physics hardening step metrics',
   'Physics hardening debug lines',
   'Physics hardening cleanup',

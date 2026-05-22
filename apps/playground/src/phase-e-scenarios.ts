@@ -1133,6 +1133,12 @@ export async function runPhaseGPhysicsHardeningScenario(
       (body) =>
         preparedContactPair.bodyIds.includes(body.id) && body.providerState
     )
+    const providerMaterialSnapshots = physicsBodyStates.filter(
+      (body) => body.providerState?.material
+    )
+    const providerFilterSnapshots = physicsBodyStates.filter(
+      (body) => body.providerState?.filter
+    )
     const contactPairReported =
       physicsWorld?.recentContacts.some(
         (contact) =>
@@ -1159,6 +1165,24 @@ export async function runPhaseGPhysicsHardeningScenario(
         ? `Reported provider body state for ${physicsBodyStates.length} prepared dynamic body/bodies.`
         : 'No provider body state was reported for the prepared dynamic body.',
       'G1 expects at least the prepared dynamic body to expose provider state through snapshots.'
+    )
+    pushScenarioStep(
+      scenario,
+      'Physics hardening material snapshot',
+      providerMaterialSnapshots.length > 0 ? 'passed' : 'failed',
+      providerMaterialSnapshots.length > 0
+        ? `Reported provider material snapshot for ${providerMaterialSnapshots.length} prepared body/bodies.`
+        : 'No provider material snapshot was reported for the prepared dynamic body.',
+      'G1.2 expects material mapping to remain observable as a snapshot without exposing provider runtime objects.'
+    )
+    pushScenarioStep(
+      scenario,
+      'Physics hardening filter snapshot',
+      providerFilterSnapshots.length > 0 ? 'passed' : 'failed',
+      providerFilterSnapshots.length > 0
+        ? `Reported provider filter snapshot for ${providerFilterSnapshots.length} prepared body/bodies.`
+        : 'No provider filter snapshot was reported for the prepared dynamic body.',
+      'G1.2 expects collision and solver filter mapping to remain observable as a snapshot without exposing provider runtime objects.'
     )
     pushScenarioStep(
       scenario,

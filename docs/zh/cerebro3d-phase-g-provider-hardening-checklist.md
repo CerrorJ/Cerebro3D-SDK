@@ -87,9 +87,15 @@ G1.1 contact pair fixture：
 
 G1.2 collision / material / filter 深测：
 
-- 覆盖 friction / restitution / density 的边界。
-- 覆盖 collision group / solver group 映射。
-- 覆盖非法 material / filter 的 diagnostics。
+- 状态：browser smoke ready。
+- 已在 `packages/core/tests/physics-manager.test.ts` 覆盖：
+  - Rapier provider body state 中的 material snapshot 回流
+  - Rapier provider body state 中的 filter snapshot 回流
+  - 非法 material snapshot diagnostics
+  - 非法 filter snapshot diagnostics
+- 已在 `packages/core/src/physics/RapierPhysicsProvider.ts` 回传 material/filter snapshot，仍保持 facade-only。
+- 已在 `phase-g-physics-hardening` scenario 增加 material / filter snapshot 步骤。
+- 当前 browser smoke 结果：`10 passed / 0 blocked / 0 failed`，`hardeningReady=true`。
 
 G1.3 provider state observability：
 

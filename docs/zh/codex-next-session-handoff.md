@@ -1498,3 +1498,29 @@
   - 提交当前 G1.1 批次；
   - 继续 G1.2 collision / material / filter 深测；
   - 保持所有后续 hardening 检查只输出 snapshot / diagnostics，不暴露 provider runtime object。
+
+## 76. 2026-05-20 Phase G G1.2 Physics Material Filter Contract
+
+- 本轮推进 G1.2 collision / material / filter 深测：
+  - `PhysicsProviderBodyState` 新增 material / filter snapshot。
+  - `PhysicsBodyProviderStateSnapshot` 新增 material / filter snapshot。
+  - `PhysicsManager` 新增 provider body state material / filter snapshot 校验。
+  - `RapierPhysicsProvider` 在 body state 中回传 material / filter snapshot。
+  - 新增/扩展 core 测试覆盖 provider material / filter snapshot 回流与非法 snapshot diagnostics。
+- 当前约束：
+  - 仍然只输出普通 snapshot 数据。
+  - 不暴露 Rapier collider / rigidBody / world runtime object。
+- 已验证：
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+  - `git diff --check`
+- 已继续把 browser hardening 输出补充为 material / filter 观测步骤：
+  - `Physics hardening material snapshot`
+  - `Physics hardening filter snapshot`
+- 当前真实 browser hardening 结果：
+  - `10 passed / 0 blocked / 0 failed`
+  - `hardeningReady=true`
+- 当前推荐下一步：
+  - 提交 G1.2 批次；
+  - 继续 G1.3 provider state observability，把 contact pair summary 沉淀到 smoke output。

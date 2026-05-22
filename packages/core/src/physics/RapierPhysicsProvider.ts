@@ -148,7 +148,9 @@ export function createRapierPhysicsProvider(
           continue
         }
 
-        bodyStates.push(toProviderBodyState(binding.bodyId, body.rigidBody))
+        bodyStates.push(
+          toProviderBodyState(binding.bodyId, body.rigidBody, body.collider, binding)
+        )
         bodyTransforms.push({
           bodyId: binding.bodyId,
           transform: toBodyTransformSnapshot(body.rigidBody, binding.transform),
@@ -371,7 +373,9 @@ function collectRapierContactEvents(
 
 function toProviderBodyState(
   bodyId: string,
-  rigidBody: RAPIER.RigidBody
+  rigidBody: RAPIER.RigidBody,
+  collider: RAPIER.Collider,
+  binding: PhysicsBodyRuntimeBindingSnapshot
 ): PhysicsProviderBodyState {
   const linearVelocity = rigidBody.linvel()
   const angularVelocity = rigidBody.angvel()
@@ -383,7 +387,30 @@ function toProviderBodyState(
     ccdEnabled: rigidBody.isCcdEnabled(),
     linearVelocity: [linearVelocity.x, linearVelocity.y, linearVelocity.z],
     angularVelocity: [angularVelocity.x, angularVelocity.y, angularVelocity.z],
+    material: binding.material
+      ? {
+          ...binding.material,
+        }
+      : null,
+    filter: {
+      collisionMemberships: toRapierGroupSnapshot(collider.collisionGroups() >> 16),
+      collisionFilters: toRapierGroupSnapshot(collider.collisionGroups() & 0xffff),
+      solverMemberships: toRapierGroupSnapshot(collider.solverGroups() >> 16),
+      solverFilters: toRapierGroupSnapshot(collider.solverGroups() & 0xffff),
+    },
   }
+}
+
+function toRapierGroupSnapshot(mask: number): number[] | null {
+  const groups = []
+
+  for (let group = 0; group < 16; group += 1) {
+    if ((mask & (1 << group)) !== 0) {
+      groups.push(group)
+    }
+  }
+
+  return groups.length > 0 ? groups : null
 }
 
 function collectRapierDebugLines(

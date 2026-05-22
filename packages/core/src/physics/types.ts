@@ -87,6 +87,8 @@ export interface PhysicsProviderBodyState {
   ccdEnabled?: boolean | null
   linearVelocity?: [number, number, number] | null
   angularVelocity?: [number, number, number] | null
+  material?: PhysicsBodyMaterialSnapshot | null
+  filter?: PhysicsBodyFilterSnapshot | null
 }
 
 export interface PhysicsProviderStepMetrics {
@@ -273,6 +275,8 @@ export interface PhysicsBodyProviderStateSnapshot {
   ccdEnabled: boolean | null
   linearVelocity: [number, number, number] | null
   angularVelocity: [number, number, number] | null
+  material: PhysicsBodyMaterialSnapshot | null
+  filter: PhysicsBodyFilterSnapshot | null
   backendId: string
   stepCount: number
 }

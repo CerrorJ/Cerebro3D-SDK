@@ -10,6 +10,7 @@ import type {
   PhysicsBackendLifecycleContext,
   PhysicsProvider,
   PhysicsProviderBodyContext,
+  PhysicsProviderBodyState,
   PhysicsProviderStepResult,
   PhysicsProviderStepContext,
   PhysicsProviderWorldContext,
@@ -2377,10 +2378,146 @@ export class PhysicsManager implements LifecycleParticipant {
           update.angularVelocity,
           'angularVelocity'
         ),
+        material: this.toProviderBodyStateMaterial(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          update.material
+        ),
+        filter: this.toProviderBodyStateFilter(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          update.filter
+        ),
         backendId: backend.backendId,
         stepCount,
       }
     }
+  }
+
+  private toProviderBodyStateMaterial(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    material: PhysicsProviderBodyState['material']
+  ): PhysicsBodyMaterialSnapshot | null {
+    if (material === undefined || material === null) {
+      return null
+    }
+
+    const friction = material.friction ?? null
+    const restitution = material.restitution ?? null
+    const density = material.density ?? null
+
+    if (
+      !isNullableFiniteNumber(friction) ||
+      !isNullableFiniteNumber(restitution) ||
+      !isNullableFiniteNumber(density)
+    ) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" contains an invalid body state material snapshot.`
+      )
+    }
+
+    return {
+      friction,
+      restitution,
+      density,
+    }
+  }
+
+  private toProviderBodyStateFilter(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    filter: PhysicsProviderBodyState['filter']
+  ): PhysicsBodyFilterSnapshot | null {
+    if (filter === undefined || filter === null) {
+      return null
+    }
+
+    return {
+      collisionMemberships: this.toProviderBodyStateFilterGroups(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        filter.collisionMemberships,
+        'collisionMemberships'
+      ),
+      collisionFilters: this.toProviderBodyStateFilterGroups(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        filter.collisionFilters,
+        'collisionFilters'
+      ),
+      solverMemberships: this.toProviderBodyStateFilterGroups(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        filter.solverMemberships,
+        'solverMemberships'
+      ),
+      solverFilters: this.toProviderBodyStateFilterGroups(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        filter.solverFilters,
+        'solverFilters'
+      ),
+    }
+  }
+
+  private toProviderBodyStateFilterGroups(
+    world: InternalPhysicsWorldEntry,
+    activeBackend: RenderBackendState,
+    stepCount: number,
+    deltaSeconds: number,
+    backend: PhysicsWorldBackendBindingSnapshot,
+    groups: number[] | null | undefined,
+    field: string
+  ): number[] | null {
+    if (groups === undefined || groups === null) {
+      return null
+    }
+
+    if (
+      !Array.isArray(groups) ||
+      groups.some((group) => !Number.isInteger(group) || group < 0 || group > 15)
+    ) {
+      this.throwInvalidProviderStepResult(
+        world,
+        activeBackend,
+        stepCount,
+        deltaSeconds,
+        backend,
+        `Physics provider step result for backend "${backend.backendId}" contains an invalid body state filter ${field} snapshot.`
+      )
+    }
+
+    return [...groups]
   }
 
   private toProviderBodyStateBoolean(
@@ -3228,6 +3365,10 @@ export class PhysicsManager implements LifecycleParticipant {
 
 function toBodyFilterGroupSnapshot(groups: number[] | null | undefined): number[] | null {
   return Array.isArray(groups) ? [...groups] : null
+}
+
+function isNullableFiniteNumber(value: number | null): boolean {
+  return value === null || Number.isFinite(value)
 }
 
 function createPhysicsSupportState(
