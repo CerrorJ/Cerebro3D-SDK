@@ -42,6 +42,7 @@
     "missingRequiredSteps",
     "failedSteps",
     "blockedSteps",
+    "observabilitySummary",
     "ok",
     "suggestedExitCode",
     "reasons"

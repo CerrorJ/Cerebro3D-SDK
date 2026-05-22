@@ -1524,3 +1524,36 @@
 - 当前推荐下一步：
   - 提交 G1.2 批次；
   - 继续 G1.3 provider state observability，把 contact pair summary 沉淀到 smoke output。
+
+## 77. 2026-05-22 Phase G G1.3 Physics Observability Summary
+
+- 本轮推进 G1.3 provider state observability：
+  - `run-phase-g-physics-hardening-browser-smoke.mjs` summary 新增 `observabilitySummary`
+  - manifest summary fields 新增 `observabilitySummary`
+- 当前 `observabilitySummary` 输出：
+  - `providerMode`
+  - `runtimeLabel`
+  - `contactEvents`
+  - `bodyStates`
+  - `materialSnapshots`
+  - `filterSnapshots`
+  - `debugLines`
+  - `stepMetrics`
+  - `cleanup`
+- 已验证：
+  - `pnpm --filter playground run build`
+  - `node --check apps/playground/scripts/run-phase-g-physics-hardening-browser-smoke.mjs`
+  - `pnpm --filter playground run smoke:physics-hardening-browser:serve`
+  - `git diff --check`
+- 当前真实 browser summary：
+  - `10 passed / 0 blocked / 0 failed`
+  - `contactEvents=1`
+  - `bodyStates=1`
+  - `materialSnapshots=1`
+  - `filterSnapshots=1`
+  - `debugLines=30`
+  - `stepMetrics=true`
+- 当前推荐下一步：
+  - 提交 G1.3 批次；
+  - 继续 G1.4 joint / sensor contract proposal；
+  - 或先把 G1.1-G1.3 合并整理为 G1 alpha complete 文档口径。

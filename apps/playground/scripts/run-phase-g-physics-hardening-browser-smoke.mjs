@@ -268,6 +268,10 @@ function evaluatePhysicsHardeningReport(report) {
   const blockedSteps = steps
     .filter((step) => step.outcome === 'blocked')
     .map((step) => step.label)
+  const observabilitySummary = resolvePhysicsHardeningObservabilitySummary(
+    report,
+    steps
+  )
   const scenarioMatched = currentScenario?.scenarioId === SCENARIO_ID
   const hardeningReady =
     scenarioMatched &&
@@ -300,6 +304,7 @@ function evaluatePhysicsHardeningReport(report) {
     missingRequiredSteps,
     failedSteps,
     blockedSteps,
+    observabilitySummary,
     hardeningReady,
     summary: hardeningReady
       ? `Physics hardening is automation-ready: ${currentScenario.counts.passed} passed / 0 blocked / 0 failed.`
@@ -345,6 +350,44 @@ function resolvePhysicsHardeningRunOutcome(evaluation) {
   }
 }
 
+function resolvePhysicsHardeningObservabilitySummary(report, steps) {
+  const detailsByLabel = Object.fromEntries(
+    steps.map((step) => [step.label, step.detail ?? ''])
+  )
+
+  return {
+    providerMode: report?.runtimeContext?.providers?.physics ?? '-',
+    runtimeLabel: report?.runtimeContext?.runtimes?.physics ?? '-',
+    contactEvents: readFirstCount(
+      detailsByLabel['Physics hardening contact report']
+    ),
+    bodyStates: readFirstCount(
+      detailsByLabel['Physics hardening body state']
+    ),
+    materialSnapshots: readFirstCount(
+      detailsByLabel['Physics hardening material snapshot']
+    ),
+    filterSnapshots: readFirstCount(
+      detailsByLabel['Physics hardening filter snapshot']
+    ),
+    debugLines: readFirstCount(
+      detailsByLabel['Physics hardening debug lines']
+    ),
+    stepMetrics: Boolean(detailsByLabel['Physics hardening step metrics']),
+    cleanup: detailsByLabel['Physics hardening cleanup'] ?? null,
+  }
+}
+
+function readFirstCount(detail) {
+  if (typeof detail !== 'string') {
+    return 0
+  }
+
+  const match = detail.match(/\b(\d+)\b/)
+
+  return match ? Number(match[1]) : 0
+}
+
 function createSummaryOutput(output) {
   const evaluation = output.evaluation
 
@@ -366,6 +409,7 @@ function createSummaryOutput(output) {
     missingRequiredSteps: evaluation.missingRequiredSteps,
     failedSteps: evaluation.failedSteps,
     blockedSteps: evaluation.blockedSteps,
+    observabilitySummary: evaluation.observabilitySummary,
     ok: output.ok,
     suggestedExitCode: output.suggestedExitCode,
     reasons: output.reasons,

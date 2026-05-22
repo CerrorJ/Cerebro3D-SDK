@@ -99,8 +99,16 @@ G1.2 collision / material / filter 深测：
 
 G1.3 provider state observability：
 
-- 保持 step metrics / body state / debug lines 稳定输出。
-- 增加 contact pair summary。
+- 状态：smoke summary ready。
+- 已保持 step metrics / body state / debug lines 稳定输出。
+- 已在 `smoke:physics-hardening-browser:serve` summary 中增加 `observabilitySummary`：
+  - `contactEvents`
+  - `bodyStates`
+  - `materialSnapshots`
+  - `filterSnapshots`
+  - `debugLines`
+  - `stepMetrics`
+- 当前真实 browser summary：`contactEvents=1`、`bodyStates=1`、`materialSnapshots=1`、`filterSnapshots=1`、`debugLines=30`、`stepMetrics=true`。
 - 不暴露 Rapier world / body / collider 实例。
 
 G1.4 joint / sensor 评估：
