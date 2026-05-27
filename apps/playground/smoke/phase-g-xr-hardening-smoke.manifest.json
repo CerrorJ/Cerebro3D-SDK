@@ -42,6 +42,13 @@
     "observabilitySummary.xrApiAvailable",
     "observabilitySummary.providerBacked",
     "observabilitySummary.runtimeKind",
+    "realDevicePreflight",
+    "realDevicePreflight.status",
+    "realDevicePreflight.readyToAttempt",
+    "realDevicePreflight.coverageStatus",
+    "realDevicePreflight.deviceAvailability",
+    "realDevicePreflight.permissionGrant",
+    "realDevicePreflight.renderLoop",
     "ok",
     "suggestedExitCode",
     "reasons"

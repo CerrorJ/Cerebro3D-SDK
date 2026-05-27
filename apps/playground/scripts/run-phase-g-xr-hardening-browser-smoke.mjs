@@ -54,7 +54,7 @@ async function main() {
     try {
       const result = await runXRHardeningInPage(client, options, smokeUrl)
       const evaluation = evaluateXRHardeningReport(result.report)
-      const runOutcome = resolveXRHardeningRunOutcome(evaluation)
+      const runOutcome = resolveXRHardeningRunOutcome(evaluation, options)
       const output = {
         url: smokeUrl,
         requestedBackend: options.backend ?? null,
@@ -225,6 +225,7 @@ function evaluateXRHardeningReport(report) {
   const failedSteps = steps.filter((step) => step.outcome === 'failed').map((step) => step.label)
   const blockedSteps = steps.filter((step) => step.outcome === 'blocked').map((step) => step.label)
   const observabilitySummary = resolveXRHardeningObservabilitySummary(report, steps)
+  const realDevicePreflight = resolveXRRealDevicePreflight(observabilitySummary)
   const scenarioMatched = currentScenario?.scenarioId === SCENARIO_ID
   const hardeningReady =
     scenarioMatched &&
@@ -265,6 +266,7 @@ function evaluateXRHardeningReport(report) {
     failedSteps,
     blockedSteps,
     observabilitySummary,
+    realDevicePreflight,
     hardeningReady,
     expectedBlocked,
     summary: hardeningReady
@@ -282,27 +284,43 @@ function evaluateXRHardeningReport(report) {
   }
 }
 
-function resolveXRHardeningRunOutcome(evaluation) {
-  if (evaluation.hardeningReady || evaluation.expectedBlocked) {
-    return {
-      ok: true,
-      suggestedExitCode: 0,
-      reasons: evaluation.expectedBlocked ? ['expected-blocked'] : [],
-    }
-  }
-
+function resolveXRHardeningRunOutcome(evaluation, options = {}) {
   if (!evaluation.scenarioMatched) {
     return { ok: false, suggestedExitCode: 2, reasons: ['scenario-not-matched'] }
   }
 
+  const smokePassed = evaluation.hardeningReady || evaluation.expectedBlocked
+
+  if (!smokePassed) {
+    return {
+      ok: false,
+      suggestedExitCode: 1,
+      reasons: [
+        evaluation.missingRequiredSteps.length > 0 ? 'missing-required-steps' : null,
+        evaluation.failedSteps.length > 0 ? 'failed-steps' : null,
+        evaluation.blockedSteps.length > 0 ? 'blocked-steps' : null,
+      ].filter((reason) => reason !== null),
+    }
+  }
+
+  if (
+    options.requireRealDevicePreflight &&
+    !evaluation.realDevicePreflight.readyToAttempt
+  ) {
+    return {
+      ok: false,
+      suggestedExitCode: 1,
+      reasons: [
+        'real-device-preflight-blocked',
+        ...evaluation.realDevicePreflight.missingPreconditions,
+      ],
+    }
+  }
+
   return {
-    ok: false,
-    suggestedExitCode: 1,
-    reasons: [
-      evaluation.missingRequiredSteps.length > 0 ? 'missing-required-steps' : null,
-      evaluation.failedSteps.length > 0 ? 'failed-steps' : null,
-      evaluation.blockedSteps.length > 0 ? 'blocked-steps' : null,
-    ].filter((reason) => reason !== null),
+    ok: true,
+    suggestedExitCode: 0,
+    reasons: evaluation.expectedBlocked ? ['expected-blocked'] : [],
   }
 }
 
@@ -329,6 +347,40 @@ function resolveXRHardeningObservabilitySummary(report, steps) {
     contractDetail,
     startDetail,
     metricsDetail,
+  }
+}
+
+function resolveXRRealDevicePreflight(observabilitySummary) {
+  const missingPreconditions = [
+    observabilitySummary.secureContext === true ? null : 'secure-context',
+    observabilitySummary.xrApiAvailable === true ? null : 'webxr-api',
+  ].filter((reason) => reason !== null)
+  const readyToAttempt = missingPreconditions.length === 0
+  const uncoveredCoverage = [
+    observabilitySummary.runtimeKind === 'provider-smoke'
+      ? 'real-webxr-runtime-provider'
+      : null,
+    'headset-device-availability',
+    'permission-grant',
+    'device-render-loop',
+  ].filter((item) => item !== null)
+
+  return {
+    status: readyToAttempt ? 'ready-to-attempt' : 'blocked',
+    readyToAttempt,
+    missingPreconditions,
+    coverageStatus: uncoveredCoverage.length === 0 ? 'covered' : 'not-covered',
+    uncoveredCoverage,
+    secureContext: observabilitySummary.secureContext,
+    xrApiAvailable: observabilitySummary.xrApiAvailable,
+    providerBacked: observabilitySummary.providerBacked,
+    runtimeKind: observabilitySummary.runtimeKind,
+    deviceAvailability: 'not-checked',
+    permissionGrant: 'not-checked',
+    renderLoop: 'not-checked',
+    summary: readyToAttempt
+      ? 'Real-device XR smoke can be attempted, but provider-backed smoke does not prove headset permission, device availability, or render-loop coverage.'
+      : `Real-device XR smoke preflight is blocked: ${missingPreconditions.join(', ')}.`,
   }
 }
 
@@ -383,6 +435,7 @@ function createSummaryOutput(output) {
     failedSteps: evaluation.failedSteps,
     blockedSteps: evaluation.blockedSteps,
     observabilitySummary: evaluation.observabilitySummary,
+    realDevicePreflight: evaluation.realDevicePreflight,
     ok: output.ok,
     suggestedExitCode: output.suggestedExitCode,
     reasons: output.reasons,
@@ -559,6 +612,7 @@ function parseArgs(args) {
     output: null,
     summaryOutput: null,
     summaryOnly: false,
+    requireRealDevicePreflight: false,
   }
 
   for (let index = 0; index < args.length; index += 1) {
@@ -577,6 +631,7 @@ function parseArgs(args) {
     else if (arg === '--output') options.output = resolve(readArgValue(args, (index += 1), arg))
     else if (arg === '--summary-output') options.summaryOutput = resolve(readArgValue(args, (index += 1), arg))
     else if (arg === '--summary-only') options.summaryOnly = true
+    else if (arg === '--require-real-device-preflight') options.requireRealDevicePreflight = true
     else if (arg === '--help' || arg === '-h') {
       printHelp()
       process.exit(0)
@@ -695,12 +750,15 @@ Options:
   --output <path>          Write full report/evaluation JSON.
   --summary-output <path>  Write compact summary JSON.
   --summary-only           Print compact evaluation JSON to stdout; --output still writes full JSON.
+  --require-real-device-preflight
+                          Fail when secure context or WebXR API preflight is missing.
 `)
 }
 
 export {
   evaluateXRHardeningReport,
   resolveXRHardeningRunOutcome,
+  resolveXRRealDevicePreflight,
   createSummaryOutput,
   createBrowserLaunchArgs,
 }

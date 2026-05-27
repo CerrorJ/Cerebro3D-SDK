@@ -1959,3 +1959,22 @@
   - 验证 `node --check`、playground build、XR hardening browser smoke 与 CI-adjacent 聚合；
   - 通过后提交 G5 XR environment observability 批次；
   - 后续继续补真实设备 smoke 条件文档或开展设备路径自动化。
+
+## 94. 2026-05-27 Phase G G5 XR Real Device Preflight
+
+- 本轮继续把 G5 XR 真机 smoke 条件前移到自动化摘要：
+  - `run-phase-g-xr-hardening-browser-smoke.mjs` 新增 `realDevicePreflight`。
+  - compact summary 会输出 `readyToAttempt`、`missingPreconditions`、`coverageStatus`、`uncoveredCoverage`、`deviceAvailability`、`permissionGrant`、`renderLoop`。
+  - 默认 XR hardening browser smoke 仍只验证 provider-backed path，不因没有真机而失败。
+  - 新增 `--require-real-device-preflight`，用于显式要求 secure context 与 WebXR API 前置条件。
+- 新增 package scripts：
+  - `smoke:xr-hardening-browser:selftest`
+  - `smoke:xr-hardening-browser:real-device-preflight`
+- manifest contract 已把 `realDevicePreflight.*` 纳入 summary field 校验。
+- 语义边界：
+  - `realDevicePreflight.readyToAttempt=true` 只表示可以尝试真机 smoke。
+  - `coverageStatus=not-covered` 仍表示 headset device availability、permission grant、device render loop 尚未被当前自动化覆盖。
+- 下一步建议：
+  - 验证 XR runner selftest、XR browser smoke、CI-adjacent 聚合；
+  - 通过后提交 G5 XR real-device preflight 批次；
+  - 后续可继续做真实 WebXR runtime provider wiring 或真机手工/设备 smoke 文档。
