@@ -4,6 +4,10 @@ import {
 } from './phase-e-scenarios'
 
 export type PhaseEDogfoodReportFormat = 'json' | 'text' | 'markdown'
+export type PhaseEDogfoodXRRuntimeKind =
+  | 'provider-smoke'
+  | 'webxr-api'
+  | 'unknown'
 
 interface PhaseEDogfoodReportExportPayload {
   content: string
@@ -30,6 +34,12 @@ export interface PhaseEDogfoodReportRuntimeContext {
     webgpuPostfx: string
     xr: string
     physics: string
+  }
+  xrEnvironment: {
+    secureContext: boolean
+    xrApiAvailable: boolean
+    providerBacked: boolean
+    runtimeKind: PhaseEDogfoodXRRuntimeKind
   }
   diagnostics: {
     recentIssueCount: number
@@ -138,6 +148,9 @@ const formatMarkdownDogfoodReport = (
   lines.push(`- XR Provider: ${snapshot.runtimeContext.providers.xr}`)
   lines.push(`- Physics Provider: ${snapshot.runtimeContext.providers.physics}`)
   lines.push(
+    `- XR Environment: secure=${snapshot.runtimeContext.xrEnvironment.secureContext} / api=${snapshot.runtimeContext.xrEnvironment.xrApiAvailable} / provider=${snapshot.runtimeContext.xrEnvironment.providerBacked} / runtime=${snapshot.runtimeContext.xrEnvironment.runtimeKind}`
+  )
+  lines.push(
     `- Diagnostics: ${snapshot.runtimeContext.diagnostics.recentIssueCount} issues / ${snapshot.runtimeContext.diagnostics.recentEventCount} events`
   )
 
@@ -195,6 +208,7 @@ export function serializePhaseEDogfoodReport(
     `WebGPU PostFX Provider: ${snapshot.runtimeContext.providers.webgpuPostfx}`,
     `XR Provider: ${snapshot.runtimeContext.providers.xr}`,
     `Physics Provider: ${snapshot.runtimeContext.providers.physics}`,
+    `XR Environment: secure=${snapshot.runtimeContext.xrEnvironment.secureContext} / api=${snapshot.runtimeContext.xrEnvironment.xrApiAvailable} / provider=${snapshot.runtimeContext.xrEnvironment.providerBacked} / runtime=${snapshot.runtimeContext.xrEnvironment.runtimeKind}`,
     `Diagnostics: ${snapshot.runtimeContext.diagnostics.recentIssueCount} issues / ${snapshot.runtimeContext.diagnostics.recentEventCount} events`,
     snapshot.runtimeContext.diagnostics.latestIssueTitle
       ? `Latest Issue: ${snapshot.runtimeContext.diagnostics.latestIssueTitle}`
@@ -249,6 +263,12 @@ export function createPhaseEDogfoodReportFileName(
           webgpuPostfx: '-',
           xr: '-',
           physics: '-',
+        },
+        xrEnvironment: {
+          secureContext: false,
+          xrApiAvailable: false,
+          providerBacked: false,
+          runtimeKind: 'unknown',
         },
         diagnostics: {
           recentIssueCount: 0,

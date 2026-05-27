@@ -35,7 +35,7 @@
 | G2 Compute Hardening | in progress | 已启动 multi-dispatch contract，并接入 playground/browser hardening smoke |
 | G3 TSL Hardening | pending | 接真实 Three.js node material graph adapter path |
 | G4 WebGPU PostFX Hardening | started | 已启动 multi-pass contract 与 browser hardening smoke |
-| G5 XR Hardening | started | 已启动 session start/result browser hardening smoke |
+| G5 XR Hardening | started | 已启动 session start/result browser hardening smoke，并补充 XR environment summary |
 | G6 Automation / CI-adjacent | in progress | 已新增 F6 / G1 smoke CI-adjacent workflow manifest、selftest 与 manifest-driven summary validation |
 
 ## 4. 推荐落地顺序
@@ -223,8 +223,10 @@ G1.4 joint / sensor 评估：
 - 状态：session start/result browser hardening smoke started。
 - playground 已新增 `phase-g-xr-hardening` scenario，验证 provider attachment、session/capability contract、start result、metrics summary 与 cleanup。
 - 已新增 `apps/playground/scripts/run-phase-g-xr-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-xr-hardening-smoke.manifest.json`。
+- dogfood report / browser summary 已新增 XR environment summary，可读取 `secureContext`、`xrApiAvailable`、`providerBacked` 与 `runtimeKind`。
 - G6 CI-adjacent workflow 已串联 F6 / G3 / G5 / G4 / G2 / G1 六条 smoke。
 - 当前默认 XR browser smoke 结果：`5 passed / 0 blocked / 0 failed`，`hardeningReady=true`，并可读取 `capabilityBindingCount=2`、`runtimeBindingCount=2`、`resolvedRuntimeBindingCount=2`。
+- 当前 smoke 明确属于 `providerBacked=true` / `runtimeKind=provider-smoke` 覆盖，不等同于真实 headset permission、device availability 或设备 render loop 覆盖。
 
 ## 10. G6 Automation / CI-adjacent
 
@@ -243,6 +245,7 @@ G1.4 joint / sensor 评估：
 - 已新增 `pnpm --filter playground run smoke:ci-adjacent:selftest`。
 - 已新增 `pnpm --filter playground run smoke:ci-adjacent`，可顺序执行 F6 / G1 smoke 并产出统一 summary。
 - aggregate runner 已读取子 smoke manifest 的 summary field contract，并把缺失字段标记为 `summary-field-missing`，避免缺字段 summary 被误判为通过。
+- aggregate runner 的 summary field contract 已支持 `observabilitySummary.runtimeKind` 这类嵌套字段路径，G5 XR environment summary 已纳入聚合字段校验。
 - 当前 aggregate workflow 结果：`6 passed / 0 failed / 6 total`，`ok=true`。
 - 默认本地环境可跑出稳定 expected blocked / passed 结果。
 

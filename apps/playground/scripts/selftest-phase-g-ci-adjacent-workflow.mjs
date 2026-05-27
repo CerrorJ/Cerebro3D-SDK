@@ -106,6 +106,31 @@ assertEqual(
   'Expected summary field validation to report missing required fields.'
 )
 
+const missingNestedFields = resolveMissingSummaryFields(
+  {
+    observabilitySummary: {
+      runtimeKind: 'provider-smoke',
+    },
+  },
+  [
+    'observabilitySummary.runtimeKind',
+    'observabilitySummary.providerBacked',
+  ],
+  []
+)
+
+assertEqual(
+  missingNestedFields.includes('observabilitySummary.providerBacked'),
+  true,
+  'Expected summary field validation to report missing nested fields.'
+)
+
+assertEqual(
+  missingNestedFields.includes('observabilitySummary.runtimeKind'),
+  false,
+  'Expected summary field validation to accept present nested fields.'
+)
+
 const completeRequiredFields = resolveMissingSummaryFields(
   {
     outputSchemaVersion: workflowManifest.outputSchemaVersion,

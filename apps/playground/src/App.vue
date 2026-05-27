@@ -63,6 +63,7 @@ import {
   serializePhaseEDogfoodReport,
   type PhaseEDogfoodReportFormat,
   type PhaseEDogfoodReportSnapshot,
+  type PhaseEDogfoodXRRuntimeKind,
 } from './phase-e-report'
 import {
   buildCurrentPhaseEDogfoodReport,
@@ -1726,8 +1727,21 @@ const phaseEScenarioHistoryEntries = computed<PhaseEScenarioHistoryEntry[]>(() =
   }))
 )
 
-const phaseEDogfoodRuntimeContext = computed(() =>
-  createPhaseEDogfoodRuntimeContext({
+const phaseEDogfoodRuntimeContext = computed(() => {
+  const xrState = engineRef.value?.xr.state ?? null
+  const sampleXRSession =
+    xrState?.sessions.find((session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession) ??
+    null
+  const providerBacked = sampleXRSession?.providerAttached === true
+  const xrApiAvailable = xrState?.xrApiAvailable === true
+  const secureContext = window.isSecureContext === true
+  const runtimeKind: PhaseEDogfoodXRRuntimeKind = providerBacked
+    ? 'provider-smoke'
+    : xrApiAvailable
+      ? 'webxr-api'
+      : 'unknown'
+
+  return createPhaseEDogfoodRuntimeContext({
     backend: backendLabel.value,
     features: featureLabel.value,
     scene: sceneLabel.value,
@@ -1747,6 +1761,12 @@ const phaseEDogfoodRuntimeContext = computed(() =>
       xr: xrProviderLabel.value,
       physics: physicsProviderLabel.value,
     },
+    xrEnvironment: {
+      secureContext,
+      xrApiAvailable,
+      providerBacked,
+      runtimeKind,
+    },
     diagnostics: {
       recentIssueCount: phaseERecentIssueEntries.value.length,
       recentEventCount: phaseERecentEventEntries.value.length,
@@ -1754,7 +1774,7 @@ const phaseEDogfoodRuntimeContext = computed(() =>
       latestEventTitle: phaseERecentEventEntries.value[0]?.title ?? null,
     },
   })
-)
+})
 
 const phaseEDogfoodReportSnapshot = computed(() =>
   buildCurrentPhaseEDogfoodReport(

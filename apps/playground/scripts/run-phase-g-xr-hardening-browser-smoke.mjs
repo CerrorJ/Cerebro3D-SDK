@@ -312,10 +312,15 @@ function resolveXRHardeningObservabilitySummary(report, steps) {
   const startDetail = detailsByLabel['XR hardening start result'] ?? ''
   const metricsDetail = detailsByLabel['XR hardening metrics summary'] ?? ''
   const metrics = readXRMetricsSummary(metricsDetail)
+  const xrEnvironment = report?.runtimeContext?.xrEnvironment ?? null
 
   return {
     providerMode: report?.runtimeContext?.providers?.xr ?? '-',
     runtimeLabel: report?.runtimeContext?.runtimes?.xr ?? '-',
+    secureContext: xrEnvironment?.secureContext ?? null,
+    xrApiAvailable: xrEnvironment?.xrApiAvailable ?? null,
+    providerBacked: xrEnvironment?.providerBacked ?? null,
+    runtimeKind: xrEnvironment?.runtimeKind ?? 'unknown',
     capabilityBindingCount: Math.max(readNamedCount(contractDetail, 'capability binding'), metrics.capabilityBindingCount),
     runtimeBindingCount: Math.max(readNamedCount(contractDetail, 'runtime binding'), metrics.runtimeBindingCount),
     resolvedRuntimeBindingCount: metrics.resolvedRuntimeBindingCount,

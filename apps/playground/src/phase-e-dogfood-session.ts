@@ -37,6 +37,7 @@ export interface PhaseEDogfoodRuntimeContextSource {
     xr: string
     physics: string
   }
+  xrEnvironment: PhaseEDogfoodReportRuntimeContext['xrEnvironment']
   diagnostics: {
     recentIssueCount: number
     recentEventCount: number
@@ -88,6 +89,12 @@ export function createPhaseEDogfoodRuntimeContext(
       webgpuPostfx: source.providers.webgpuPostfx,
       xr: source.providers.xr,
       physics: source.providers.physics,
+    },
+    xrEnvironment: {
+      secureContext: source.xrEnvironment.secureContext,
+      xrApiAvailable: source.xrEnvironment.xrApiAvailable,
+      providerBacked: source.xrEnvironment.providerBacked,
+      runtimeKind: source.xrEnvironment.runtimeKind,
     },
     diagnostics: {
       recentIssueCount: source.diagnostics.recentIssueCount,

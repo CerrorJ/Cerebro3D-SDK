@@ -38,6 +38,10 @@
     "failedSteps",
     "blockedSteps",
     "observabilitySummary",
+    "observabilitySummary.secureContext",
+    "observabilitySummary.xrApiAvailable",
+    "observabilitySummary.providerBacked",
+    "observabilitySummary.runtimeKind",
     "ok",
     "suggestedExitCode",
     "reasons"

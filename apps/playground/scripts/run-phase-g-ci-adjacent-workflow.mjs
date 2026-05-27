@@ -116,7 +116,25 @@ export function resolveMissingSummaryFields(summary, summaryFields, requiredFiel
     ...(Array.isArray(requiredFields) ? requiredFields : []),
   ])
 
-  return [...declaredFields].filter((field) => !Object.hasOwn(summary, field))
+  return [...declaredFields].filter((field) => !hasSummaryField(summary, field))
+}
+
+function hasSummaryField(summary, field) {
+  if (!summary || typeof summary !== 'object' || typeof field !== 'string') {
+    return false
+  }
+
+  let value = summary
+
+  for (const segment of field.split('.')) {
+    if (!value || typeof value !== 'object' || !Object.hasOwn(value, segment)) {
+      return false
+    }
+
+    value = value[segment]
+  }
+
+  return true
 }
 
 function runNode(args) {

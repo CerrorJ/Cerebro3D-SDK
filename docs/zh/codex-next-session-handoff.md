@@ -1944,3 +1944,18 @@
     - F6 / G3 / G5 / G4 / G2 / G1 子 smoke 均 `missingSummaryFields=[]`
   - 下一步建议提交 G5 XR browser hardening start 批次；
   - 之后继续 G5 secure context / permission / device availability 文档与真实设备 smoke 条件。
+
+## 93. 2026-05-27 Phase G G5 XR Environment Observability
+
+- 本轮继续收口 G5 XR hardening 的环境可观测性：
+  - `PhaseEDogfoodReportRuntimeContext` 新增 `xrEnvironment`。
+  - playground dogfood report 会输出 `secureContext`、`xrApiAvailable`、`providerBacked`、`runtimeKind`。
+  - `run-phase-g-xr-hardening-browser-smoke.mjs` 的 `observabilitySummary` 同步读取这些字段。
+- 当前语义边界：
+  - `providerBacked=true` / `runtimeKind=provider-smoke` 表示 provider-backed browser smoke 覆盖已成立。
+  - `xrApiAvailable=true` 仅表示浏览器 WebXR API 可见。
+  - 真实 headset permission、device availability 与设备 render loop 覆盖仍不是当前 smoke 的通过条件。
+- 下一步建议：
+  - 验证 `node --check`、playground build、XR hardening browser smoke 与 CI-adjacent 聚合；
+  - 通过后提交 G5 XR environment observability 批次；
+  - 后续继续补真实设备 smoke 条件文档或开展设备路径自动化。
