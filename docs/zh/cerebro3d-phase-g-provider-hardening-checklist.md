@@ -228,6 +228,7 @@ G1.4 joint / sensor 评估：
 - `realDevicePreflight` 已细分 `sessionStartSignal` 与 `blockingSignal`，可区分 `provider-smoke-runtime`、`user-activation`、`hit-test-feature`、`permission`、`device-availability` 等阻塞来源。
 - 已新增 `smoke:xr-hardening-browser:selftest` 与 `smoke:xr-hardening-browser:real-device-preflight`；默认 CI-adjacent 不要求真机，显式 preflight gate 只校验 secure context 与 WebXR API 前置条件。
 - 已新增 `--require-real-device-coverage` 与 `smoke:xr-hardening-browser:real-device-coverage`；该入口显式要求真实 WebXR runtime、click user activation、permission/device availability 与 device render-loop 覆盖，适合真机/设备 smoke，不进入默认 CI-adjacent。
+- 已新增 `docs/zh/cerebro3d-phase-g-xr-real-device-smoke-guide.md`，沉淀真机 / 设备 smoke 的前置条件、命令入口、预期失败、通过标准与 artifact 建议。
 - playground 已新增显式 `?xr-runtime=webxr` opt-in wiring，G5 runner 已新增 `--xr-runtime webxr` 与 `smoke:xr-hardening-browser:webxr`；默认仍为 `provider-smoke`，不影响 CI-adjacent 稳定路径。
 - G5 runner 已新增显式 `--user-activation evaluate|click`，compact summary 输出 `requestedUserActivation`，用于区分默认 CDP evaluate 路径与真实用户手势 click 路径。
 - 已新增 `smoke:xr-hardening-browser:webxr-click`，通过 CDP 注入按钮并 dispatch 鼠标点击，在用户手势中触发现有 `runXRHardening()` automation bridge。

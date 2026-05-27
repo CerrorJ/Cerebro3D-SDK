@@ -2068,3 +2068,20 @@
   - 验证新 gate 自测、预期失败输出、默认 smoke、CI-adjacent 聚合；
   - 通过后提交 real-device coverage gate 批次；
   - 后续可以补真机执行文档，或继续实现设备 render-loop result summary。
+
+## 99. 2026-05-27 Phase G G5 XR Real-device Smoke Guide
+
+- 本轮继续补 G5 真机 / 设备 smoke 执行说明：
+  - 新增 `docs/zh/cerebro3d-phase-g-xr-real-device-smoke-guide.md`。
+  - 文档区分默认 provider-backed automation、WebXR opt-in、WebXR click activation 与 strict real-device coverage gate。
+  - 明确 `smoke:xr-hardening-browser:real-device-coverage` 是真机 / 设备验证入口，不进入默认 CI-adjacent。
+  - 明确本地 headless 环境下 real-device coverage gate 预期失败，失败原因应保留结构化 reasons。
+  - 补充 artifact 保存建议和关键字段检查清单。
+- 语义边界：
+  - guide 明确 browser bridge 仍只返回 report / evaluation / summary。
+  - 不暴露原生 `XRSession`、`XRReferenceSpace`、`XRHitTestSource`。
+  - 真机 coverage gate 是显式开启项，不改变默认 CI-adjacent 判定。
+- 下一步建议：
+  - 验证文档 diff / markdown 内容；
+  - 通过后提交 G5 XR real-device smoke guide 批次；
+  - 后续继续推进 device render-loop result summary 或回到 G6 release hardening。
