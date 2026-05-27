@@ -3,6 +3,7 @@ import {
   createBasicTSLProvider,
   createBasicWebGPUPostFXProvider,
   createBasicXRRuntimeProvider,
+  createWebXRRuntimeProvider,
   createRapierPhysicsProvider,
   type CerebroEngine,
   type ComputeState,
@@ -10,6 +11,7 @@ import {
   type SelectionSnapshot,
   type TSLState,
   type WebGPUPostFXState,
+  type WebXRRuntime,
   type XRState,
 } from '@cerebro3d/core'
 
@@ -39,6 +41,12 @@ export const PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES = {
   bodyB: 'phase-g-physics-contact-b',
 } as const
 
+export type PhaseEDogfoodXRRuntimeMode = 'provider-smoke' | 'webxr'
+
+export interface PhaseEDogfoodRegistrationOptions {
+  xrRuntimeMode?: PhaseEDogfoodXRRuntimeMode
+}
+
 const PHASE_E_DOGFOOD_COMPUTE_PROVIDER = createBasicComputeProvider()
 const PHASE_E_DOGFOOD_TSL_PROVIDER = createBasicTSLProvider()
 const PHASE_E_DOGFOOD_POSTFX_PROVIDER = createBasicWebGPUPostFXProvider({
@@ -61,12 +69,15 @@ const PHASE_E_DOGFOOD_POSTFX_PROVIDER = createBasicWebGPUPostFXProvider({
     },
   }),
 })
-const PHASE_E_DOGFOOD_XR_PROVIDER = createBasicXRRuntimeProvider()
 const PHASE_E_DOGFOOD_PHYSICS_PROVIDER = createRapierPhysicsProvider()
 
 export function ensurePhaseEDogfoodBaseRegistrations(
-  engine: CerebroEngine
+  engine: CerebroEngine,
+  options: PhaseEDogfoodRegistrationOptions = {}
 ): void {
+  const xrRuntimeMode = options.xrRuntimeMode ?? 'provider-smoke'
+  const xrProvider = createPhaseEDogfoodXRProvider(xrRuntimeMode)
+
   engine.compute.registerResource({
     id: PHASE_E_DOGFOOD_IDS.computeBuffer,
     label: 'Playground Compute Buffer',
@@ -320,7 +331,7 @@ export function ensurePhaseEDogfoodBaseRegistrations(
     id: PHASE_E_DOGFOOD_IDS.xrSession,
     label: 'Playground Inline Session',
     mode: 'inline',
-    provider: PHASE_E_DOGFOOD_XR_PROVIDER,
+    provider: xrProvider,
     capabilityBindings: [
       {
         capabilityId: PHASE_E_DOGFOOD_IDS.xrReferenceSpace,
@@ -382,6 +393,31 @@ export function ensurePhaseEDogfoodBaseRegistrations(
     step: () => undefined,
     stop: () => undefined,
   })
+}
+
+function createPhaseEDogfoodXRProvider(mode: PhaseEDogfoodXRRuntimeMode) {
+  if (mode === 'webxr') {
+    return createWebXRRuntimeProvider({
+      xr: resolveBrowserWebXRRuntime,
+      sessionInit: (context) => ({
+        optionalFeatures: context.capabilityBindings
+          .filter((binding) => binding.capabilityKind === 'hit-test')
+          .map((binding) => binding.capabilityKind ?? 'hit-test'),
+      }),
+    })
+  }
+
+  return createBasicXRRuntimeProvider()
+}
+
+function resolveBrowserWebXRRuntime(): WebXRRuntime | null {
+  const navigatorLike = globalThis.navigator as
+    | (Navigator & {
+        xr?: WebXRRuntime
+      })
+    | undefined
+
+  return navigatorLike?.xr ?? null
 }
 
 export async function preparePhaseEDogfoodTSLGraph(

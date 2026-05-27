@@ -1978,3 +1978,25 @@
   - 验证 XR runner selftest、XR browser smoke、CI-adjacent 聚合；
   - 通过后提交 G5 XR real-device preflight 批次；
   - 后续可继续做真实 WebXR runtime provider wiring 或真机手工/设备 smoke 文档。
+
+## 95. 2026-05-27 Phase G G5 WebXR Runtime Opt-in Wiring
+
+- 本轮继续把 G5 从 provider-backed smoke 往真实 WebXR runtime wiring 推进：
+  - playground dogfood XR session 新增显式 `?xr-runtime=webxr` opt-in。
+  - 默认仍使用 `provider-smoke`，保证本地 CI-adjacent 稳定。
+  - opt-in 时通过 `createWebXRRuntimeProvider()` 从 `navigator.xr` 获取 WebXR runtime，不向业务 facade 暴露原生 WebXR 对象。
+  - `run-phase-g-xr-hardening-browser-smoke.mjs` 新增 `--xr-runtime provider-smoke|webxr`。
+  - compact summary 新增 `requestedXRRuntime`。
+  - 新增 package script `smoke:xr-hardening-browser:webxr`。
+- 语义边界：
+  - `requestedXRRuntime=provider-smoke` 是默认 provider-backed automation path。
+  - `requestedXRRuntime=webxr` 是浏览器 WebXR provider wiring path，可能在缺真实 runtime/session/precondition 时 expected-blocked。
+  - 真实 headset device availability、permission grant 与 device render loop 仍需要后续设备 smoke 覆盖。
+- 当前实测结果：
+  - 默认 `smoke:xr-hardening-browser:serve` 仍为 `5 passed / 0 blocked / 0 failed`。
+  - 显式 `smoke:xr-hardening-browser:webxr` 为 expected blocked：`2 passed / 3 blocked / 0 failed`。
+  - WebXR opt-in 已走到浏览器 `requestSession`，当前阻塞点是 `The requested session requires user activation`。
+- 下一步建议：
+  - 验证默认 provider-smoke、显式 WebXR opt-in smoke 与 CI-adjacent 聚合；
+  - 通过后提交 G5 WebXR runtime opt-in wiring 批次；
+  - 后续继续做真机设备 smoke 文档或更细的 WebXR session/render-loop result coverage。

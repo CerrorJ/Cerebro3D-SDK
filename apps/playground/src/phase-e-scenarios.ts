@@ -100,20 +100,38 @@ const PHASE_E_EXPECTED_BLOCKED_TOKENS = [
   'requires an active',
   'disabled by',
   'requires webgpu backend',
+  'requires an available xr runtime',
+  'webxrruntimeprovider requires',
   'cannot start webxr sessions',
   'webxr api',
+  'user activation',
   'unsupported',
   'not supported',
   'not available',
   'missing',
 ]
 
-const resolveScenarioErrorMessage = (error: unknown): string =>
-  error instanceof CerebroError
-    ? error.message
-    : error instanceof Error
-      ? error.message
-      : 'Unexpected Error'
+const resolveScenarioErrorMessage = (error: unknown): string => {
+  if (error instanceof CerebroError) {
+    const causeMessage = resolveScenarioErrorCauseMessage(error.payload.cause)
+
+    return causeMessage ? `${error.message}: ${causeMessage}` : error.message
+  }
+
+  return error instanceof Error ? error.message : 'Unexpected Error'
+}
+
+const resolveScenarioErrorCauseMessage = (cause: unknown): string | null => {
+  if (cause instanceof Error) {
+    return cause.message
+  }
+
+  if (typeof cause === 'string') {
+    return cause
+  }
+
+  return null
+}
 
 const isExpectedPhaseEBlockedMessage = (message: string): boolean => {
   const normalized = message.toLowerCase()

@@ -38,6 +38,7 @@ import {
   PHASE_E_DOGFOOD_IDS,
   preparePhaseEDogfoodPhysicsBody,
   preparePhaseEDogfoodTSLGraph,
+  type PhaseEDogfoodXRRuntimeMode,
 } from './phase-e-dogfood'
 import {
   getPhaseEDogfoodActionPlan,
@@ -153,6 +154,7 @@ declare global {
 
 const engineRef = shallowRef<CerebroEngine | null>(null)
 const cleanupCallbacks: Array<() => void> = []
+const requestedXRRuntimeMode = ref<PhaseEDogfoodXRRuntimeMode>('provider-smoke')
 
 const showGrid = ref(true)
 const showAxes = ref(true)
@@ -418,6 +420,7 @@ const bootstrapEngine = async (): Promise<void> => {
 
   try {
     const requestedBackend = resolvePlaygroundRequestedBackend()
+    requestedXRRuntimeMode.value = resolvePlaygroundXRRuntimeMode()
     const engine = await CerebroEngine.create('webgl-container', {
       dracoPath: '/draco/gltf/',
       renderer: {
@@ -426,7 +429,9 @@ const bootstrapEngine = async (): Promise<void> => {
     })
 
     engineRef.value = engine
-    ensurePhaseEDogfoodBaseRegistrations(engine)
+    ensurePhaseEDogfoodBaseRegistrations(engine, {
+      xrRuntimeMode: requestedXRRuntimeMode.value,
+    })
     engine.helpers.setGridVisible(showGrid.value)
     engine.helpers.setAxesVisible(showAxes.value)
     registerEngineSubscriptions(engine)
@@ -1736,7 +1741,9 @@ const phaseEDogfoodRuntimeContext = computed(() => {
   const xrApiAvailable = xrState?.xrApiAvailable === true
   const secureContext = window.isSecureContext === true
   const runtimeKind: PhaseEDogfoodXRRuntimeKind = providerBacked
-    ? 'provider-smoke'
+    ? requestedXRRuntimeMode.value === 'webxr'
+      ? 'webxr-api'
+      : 'provider-smoke'
     : xrApiAvailable
       ? 'webxr-api'
       : 'unknown'
@@ -1969,6 +1976,12 @@ const resolvePlaygroundRequestedBackend = (): PlaygroundRequestedBackend => {
   return value === 'webgl' || value === 'webgpu' || value === 'auto'
     ? value
     : 'auto'
+}
+
+const resolvePlaygroundXRRuntimeMode = (): PhaseEDogfoodXRRuntimeMode => {
+  const value = new URLSearchParams(window.location.search).get('xr-runtime')
+
+  return value === 'webxr' ? 'webxr' : 'provider-smoke'
 }
 
 const copyPhaseEDogfoodReport = async (format: PhaseEDogfoodReportFormat) => {

@@ -79,6 +79,7 @@ assertIncludes(
 const summary = createSummaryOutput({
   url: 'http://127.0.0.1:5173',
   requestedBackend: null,
+  requestedXRRuntime: 'provider-smoke',
   outputSchemaVersion: 1,
   bridgeVersion: 1,
   statusMessage: 'Completed the Phase G XR hardening path',
@@ -111,6 +112,11 @@ assertEqual(
   summary.realDevicePreflight.readyToAttempt,
   true,
   'Expected compact summary to include real-device preflight readiness.'
+)
+assertEqual(
+  summary.requestedXRRuntime,
+  'provider-smoke',
+  'Expected compact summary to preserve requested XR runtime mode.'
 )
 assertEqual(summary.ok, true, 'Expected compact summary to preserve ok flag.')
 

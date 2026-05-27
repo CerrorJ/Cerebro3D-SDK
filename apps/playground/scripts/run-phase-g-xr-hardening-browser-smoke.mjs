@@ -58,6 +58,7 @@ async function main() {
       const output = {
         url: smokeUrl,
         requestedBackend: options.backend ?? null,
+        requestedXRRuntime: options.xrRuntime,
         outputSchemaVersion: OUTPUT_SCHEMA_VERSION,
         bridgeVersion: result.bridgeVersion,
         statusMessage: result.statusMessage,
@@ -418,6 +419,7 @@ function createSummaryOutput(output) {
   return {
     url: output.url,
     requestedBackend: output.requestedBackend,
+    requestedXRRuntime: output.requestedXRRuntime,
     outputSchemaVersion: output.outputSchemaVersion,
     bridgeVersion: output.bridgeVersion,
     statusMessage: output.statusMessage,
@@ -602,6 +604,7 @@ function parseArgs(args) {
   const options = {
     url: DEFAULT_PLAYGROUND_URL,
     backend: null,
+    xrRuntime: 'provider-smoke',
     debuggingUrl: null,
     browser: null,
     debugPort: DEFAULT_DEBUG_PORT,
@@ -628,6 +631,7 @@ function parseArgs(args) {
     else if (arg === '--headed') options.headed = true
     else if (arg === '--serve') options.serve = true
     else if (arg === '--backend') options.backend = readBackend(readArgValue(args, (index += 1), arg))
+    else if (arg === '--xr-runtime') options.xrRuntime = readXRRuntime(readArgValue(args, (index += 1), arg))
     else if (arg === '--output') options.output = resolve(readArgValue(args, (index += 1), arg))
     else if (arg === '--summary-output') options.summaryOutput = resolve(readArgValue(args, (index += 1), arg))
     else if (arg === '--summary-only') options.summaryOnly = true
@@ -644,9 +648,13 @@ function parseArgs(args) {
 }
 
 function resolveSmokeUrl(options) {
-  if (!options.backend) return options.url
   const url = new URL(options.url)
-  url.searchParams.set('backend', options.backend)
+  if (options.backend) {
+    url.searchParams.set('backend', options.backend)
+  }
+  if (options.xrRuntime) {
+    url.searchParams.set('xr-runtime', options.xrRuntime)
+  }
   return url.toString()
 }
 
@@ -659,6 +667,13 @@ function readArgValue(args, index, flag) {
 function readBackend(value) {
   if (value !== 'auto' && value !== 'webgl' && value !== 'webgpu') {
     throw new Error('Expected --backend to be one of: auto, webgl, webgpu.')
+  }
+  return value
+}
+
+function readXRRuntime(value) {
+  if (value !== 'provider-smoke' && value !== 'webxr') {
+    throw new Error('Expected --xr-runtime to be one of: provider-smoke, webxr.')
   }
   return value
 }
@@ -740,6 +755,7 @@ Usage:
 Options:
   --url <url>              Playground URL. Default: ${DEFAULT_PLAYGROUND_URL}
   --backend <backend>      Request auto, webgl, or webgpu through ?backend=. Default: page default.
+  --xr-runtime <runtime>   Request provider-smoke or webxr through ?xr-runtime=. Default: provider-smoke.
   --debugging-url <url>    Existing Chrome/Edge remote debugging URL.
   --browser <path>         Chrome/Edge executable path.
   --debug-port <port>      Remote debugging port when launching. Default: ${DEFAULT_DEBUG_PORT}
