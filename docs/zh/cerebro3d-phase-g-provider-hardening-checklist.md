@@ -32,7 +32,7 @@
 | 主线 | 当前状态 | 建议结论 |
 | --- | --- | --- |
 | G1 Physics Hardening | alpha complete | 已完成 contact pair fixture、collision/material/filter 深测、observability summary 与 joint / sensor contract proposal |
-| G2 Compute Hardening | pending | 补 multi-pass、command reuse、async GPU error reporting |
+| G2 Compute Hardening | started | 已启动 multi-dispatch contract，继续补 command reuse 与 async GPU error reporting |
 | G3 TSL Hardening | pending | 接真实 Three.js node material graph adapter path |
 | G4 WebGPU PostFX Hardening | pending | 补 render graph、multi-pass、pipeline reuse、GPU error scope |
 | G5 XR Hardening | pending | 补真实设备 smoke、session render loop、secure context / permission 口径 |
@@ -128,6 +128,14 @@ G1.4 joint / sensor 评估：
 - 明确 command buffer / bind group reuse 语义。
 - 增强 async GPU error reporting。
 - 保持 resource / runtime binding 由 manager 拥有。
+
+当前进展：
+
+- 状态：multi-dispatch contract started。
+- `ComputeTaskDefinition` 已新增可选 `dispatches`，兼容既有单 `dispatch`。
+- `ComputeProviderDispatchContext` / `ComputeTaskRunContext` / task snapshot 已输出 `dispatches`。
+- provider dispatch metrics 已新增 `dispatchCount`，用于区分 single-dispatch 与 multi-dispatch result signal。
+- `createWebGPUComputeProvider({ autoDispatch: true })` 已可在一个 task 内顺序编码多个 compute dispatch，并输出多个 command buffer。
 
 首批验收：
 

@@ -128,6 +128,7 @@ describe('ComputeManager', () => {
           ],
           boundRuntimeBindingCount: 0,
           boundRuntimeBindings: [],
+          dispatches: [],
           lastDispatchResult: null,
         },
       ],
@@ -237,6 +238,7 @@ describe('ComputeManager', () => {
       backend: 'webgpu',
       attempt: 1,
       dispatch: null,
+      dispatches: [],
       resourceBindings: [
         {
           resourceId: 'cloth-positions',
@@ -466,6 +468,7 @@ describe('ComputeManager', () => {
       taskId: 'simulate-particles',
       attempt: 1,
       dispatch: null,
+      dispatches: [],
       resourceBindings: [resource],
       runtimeBindings: [runtimeBinding],
     })
@@ -473,6 +476,7 @@ describe('ComputeManager', () => {
       backend: 'webgpu',
       attempt: 1,
       dispatch: null,
+      dispatches: [],
       resourceBindings: [resource],
       runtimeBindings: [runtimeBinding],
     })
@@ -568,6 +572,7 @@ describe('ComputeManager', () => {
         metrics: {
           resourceCount: 1,
           runtimeBindingCount: 1,
+          dispatchCount: 0,
           bindGroupCount: null,
           workgroupCount: null,
           submittedCommandBufferCount: null,
@@ -589,6 +594,7 @@ describe('ComputeManager', () => {
         metrics: {
           resourceCount: 1,
           runtimeBindingCount: 1,
+          dispatchCount: null,
           bindGroupCount: 2,
           workgroupCount: [4, 2, 1] as [number, number, number],
           submittedCommandBufferCount: 1,
@@ -637,6 +643,7 @@ describe('ComputeManager', () => {
         metrics: {
           resourceCount: 1,
           runtimeBindingCount: 1,
+          dispatchCount: null,
           bindGroupCount: 2,
           workgroupCount: [4, 2, 1],
           submittedCommandBufferCount: 1,
@@ -1312,6 +1319,159 @@ describe('ComputeManager', () => {
           bindGroupCount: 1,
           workgroupCount: [4, 2, 1],
           submittedCommandBufferCount: 1,
+        }),
+      }),
+    })
+  })
+
+  it('can auto-dispatch multiple WebGPU compute passes from one task', async () => {
+    const { manager } = createComputeManager('webgpu')
+    const buffer = {
+      destroy: vi.fn(),
+    }
+    const shaderModuleA = {}
+    const shaderModuleB = {}
+    const pipelineA = {}
+    const pipelineB = {}
+    const commandBufferA = {}
+    const commandBufferB = {}
+    const computePassA = {
+      setPipeline: vi.fn(),
+      setBindGroup: vi.fn(),
+      dispatchWorkgroups: vi.fn(),
+      end: vi.fn(),
+    }
+    const computePassB = {
+      setPipeline: vi.fn(),
+      setBindGroup: vi.fn(),
+      dispatchWorkgroups: vi.fn(),
+      end: vi.fn(),
+    }
+    const commandEncoderA = {
+      beginComputePass: vi.fn(() => computePassA),
+      finish: vi.fn(() => commandBufferA),
+    }
+    const commandEncoderB = {
+      beginComputePass: vi.fn(() => computePassB),
+      finish: vi.fn(() => commandBufferB),
+    }
+    const queue = {
+      submit: vi.fn(),
+    }
+    const device = {
+      createBuffer: vi.fn(() => buffer),
+      createTexture: vi.fn(),
+      createShaderModule: vi.fn().mockReturnValueOnce(shaderModuleA).mockReturnValueOnce(shaderModuleB),
+      createComputePipeline: vi.fn().mockReturnValueOnce(pipelineA).mockReturnValueOnce(pipelineB),
+      createCommandEncoder: vi.fn().mockReturnValueOnce(commandEncoderA).mockReturnValueOnce(commandEncoderB),
+      queue,
+    }
+    const dispatch = vi.fn(async () => undefined)
+    const run = vi.fn(async () => undefined)
+
+    manager.registerResource({
+      id: 'particles',
+      kind: 'storage-buffer',
+      size: 4096,
+    })
+    manager.registerTask({
+      id: 'simulate-particles',
+      provider: createWebGPUComputeProvider({
+        device,
+        autoDispatch: true,
+        dispatch,
+      }),
+      dispatches: [
+        {
+          label: 'Particle Integrate',
+          shaderCode: '@compute @workgroup_size(64) fn integrate() {}',
+          entryPoint: 'integrate',
+          workgroups: [4, 1, 1],
+        },
+        {
+          label: 'Particle Constrain',
+          shaderCode: '@compute @workgroup_size(64) fn constrain() {}',
+          entryPoint: 'constrain',
+          workgroups: [2, 1, 1],
+        },
+      ],
+      resourceBindings: [
+        {
+          resourceId: 'particles',
+          access: 'read-write',
+        },
+      ],
+      run,
+    })
+
+    await expect(manager.runTask('simulate-particles')).resolves.toBeUndefined()
+
+    expect(device.createShaderModule).toHaveBeenNthCalledWith(1, {
+      label: 'Particle Integrate',
+      code: '@compute @workgroup_size(64) fn integrate() {}',
+    })
+    expect(device.createShaderModule).toHaveBeenNthCalledWith(2, {
+      label: 'Particle Constrain',
+      code: '@compute @workgroup_size(64) fn constrain() {}',
+    })
+    expect(computePassA.setPipeline).toHaveBeenCalledWith(pipelineA)
+    expect(computePassB.setPipeline).toHaveBeenCalledWith(pipelineB)
+    expect(computePassA.dispatchWorkgroups).toHaveBeenCalledWith(4, 1, 1)
+    expect(computePassB.dispatchWorkgroups).toHaveBeenCalledWith(2, 1, 1)
+    expect(queue.submit).toHaveBeenNthCalledWith(1, [commandBufferA])
+    expect(queue.submit).toHaveBeenNthCalledWith(2, [commandBufferB])
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dispatch: null,
+        dispatches: [
+          expect.objectContaining({
+            label: 'Particle Integrate',
+            workgroups: [4, 1, 1],
+          }),
+          expect.objectContaining({
+            label: 'Particle Constrain',
+            workgroups: [2, 1, 1],
+          }),
+        ],
+      }),
+      expect.objectContaining({
+        dispatch: null,
+        dispatches: [
+          expect.objectContaining({ label: 'Particle Integrate' }),
+          expect.objectContaining({ label: 'Particle Constrain' }),
+        ],
+        commandBuffer: commandBufferB,
+        commandBuffers: [commandBufferA, commandBufferB],
+        dispatchRuntimes: [
+          expect.objectContaining({ pipeline: pipelineA }),
+          expect.objectContaining({ pipeline: pipelineB }),
+        ],
+      })
+    )
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dispatch: null,
+        dispatches: [
+          expect.objectContaining({ label: 'Particle Integrate' }),
+          expect.objectContaining({ label: 'Particle Constrain' }),
+        ],
+      })
+    )
+    expect(manager.state.tasks[0]).toMatchObject({
+      id: 'simulate-particles',
+      status: 'completed',
+      dispatch: null,
+      dispatches: [
+        expect.objectContaining({ label: 'Particle Integrate' }),
+        expect.objectContaining({ label: 'Particle Constrain' }),
+      ],
+      lastDispatchResult: expect.objectContaining({
+        status: 'completed',
+        label: 'webgpu-compute-dispatch',
+        metrics: expect.objectContaining({
+          dispatchCount: 2,
+          bindGroupCount: 0,
+          submittedCommandBufferCount: 2,
         }),
       }),
     })
@@ -2057,6 +2217,7 @@ describe('ComputeManager', () => {
           ],
           boundRuntimeBindingCount: 0,
           boundRuntimeBindings: [],
+          dispatches: [],
           lastDispatchResult: null,
         },
       ],

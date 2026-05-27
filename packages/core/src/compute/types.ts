@@ -74,6 +74,7 @@ export interface ComputeProviderDispatchContext {
   taskId: string
   attempt: number
   dispatch: ComputeTaskDispatchSnapshot | null
+  dispatches: ComputeTaskDispatchSnapshot[]
   resourceBindings: ComputeTaskResourceBindingSnapshot[]
   runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
 }
@@ -81,6 +82,7 @@ export interface ComputeProviderDispatchContext {
 export interface ComputeProviderDispatchMetrics {
   resourceCount?: number | null
   runtimeBindingCount?: number | null
+  dispatchCount?: number | null
   bindGroupCount?: number | null
   workgroupCount?: ComputeWorkgroupCount | null
   submittedCommandBufferCount?: number | null
@@ -187,6 +189,7 @@ export interface ComputeTaskRunContext {
   backend: ComputeTaskBackend
   attempt: number
   dispatch: ComputeTaskDispatchSnapshot | null
+  dispatches: ComputeTaskDispatchSnapshot[]
   resourceBindings: ComputeTaskResourceBindingSnapshot[]
   runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
 }
@@ -203,6 +206,7 @@ export interface ComputeTaskDefinition {
   backend?: ComputeTaskBackend
   provider?: ComputeProvider | null
   dispatch?: ComputeTaskDispatchDefinition | null
+  dispatches?: ComputeTaskDispatchDefinition[] | null
   resourceBindings?: ComputeTaskResourceBindingDefinition[]
   runtimeBindings?: ComputeTaskRuntimeBindingDefinition[]
   coordinate?(context: ComputeTaskRuntimeBindingContext): void | Promise<void>
@@ -222,6 +226,7 @@ export interface ComputeTaskSnapshot {
   lastDurationMs: number | null
   lastErrorMessage: string | null
   dispatch: ComputeTaskDispatchSnapshot | null
+  dispatches: ComputeTaskDispatchSnapshot[]
   boundResourceCount: number
   boundResources: ComputeTaskResourceBindingSnapshot[]
   boundRuntimeBindingCount: number
@@ -232,6 +237,7 @@ export interface ComputeTaskSnapshot {
 export interface ComputeProviderDispatchMetricsSnapshot {
   resourceCount: number | null
   runtimeBindingCount: number | null
+  dispatchCount: number | null
   bindGroupCount: number | null
   workgroupCount: ComputeWorkgroupCount | null
   submittedCommandBufferCount: number | null

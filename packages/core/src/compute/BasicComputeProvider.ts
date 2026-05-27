@@ -76,6 +76,7 @@ export function createBasicComputeProvider(
           metrics: {
             resourceCount: context.resourceBindings.length,
             runtimeBindingCount: context.runtimeBindings.length,
+            dispatchCount: context.dispatches.length,
             workgroupCount: context.dispatch?.workgroups ?? null,
           },
         }

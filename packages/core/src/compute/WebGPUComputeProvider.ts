@@ -178,16 +178,28 @@ export interface WebGPUComputeProviderDispatchRuntimeContext {
   resources: WebGPUComputeProviderResourceRuntime[]
   runtimeViews: WebGPUComputeProviderRuntimeView[]
   dispatch: ComputeTaskDispatchSnapshot | null
+  dispatches: ComputeTaskDispatchSnapshot[]
   shaderModule: WebGPUComputeShaderModule | null
   pipelineLayout: WebGPUComputePipelineLayout | null
   pipeline: WebGPUComputePipeline | null
   bindGroupLayout: WebGPUComputeBindGroupLayout | null
   bindGroup: WebGPUComputeBindGroup | null
   bindGroups: WebGPUComputeBindGroupRuntime[]
+  dispatchRuntimes: WebGPUComputeProviderDispatchPipelineRuntime[]
   commandEncoder: WebGPUComputeCommandEncoder | null
   computePass: WebGPUComputePassEncoder | null
   commandBuffer: WebGPUComputeCommandBuffer | null
+  commandBuffers: WebGPUComputeCommandBuffer[]
   submittedWorkDone: Promise<void> | null
+}
+
+export interface WebGPUComputeProviderDispatchPipelineRuntime {
+  shaderModule: WebGPUComputeShaderModule | null
+  pipelineLayout: WebGPUComputePipelineLayout | null
+  pipeline: WebGPUComputePipeline | null
+  bindGroupLayout: WebGPUComputeBindGroupLayout | null
+  bindGroup: WebGPUComputeBindGroup | null
+  bindGroups: WebGPUComputeBindGroupRuntime[]
 }
 
 export interface WebGPUComputeProviderOptions {
@@ -299,6 +311,11 @@ export function createWebGPUComputeProvider(
                 workgroups: [...context.dispatch.workgroups],
               }
             : null,
+          dispatches: context.dispatches.map((dispatch) => ({
+            ...dispatch,
+            workgroups: [...dispatch.workgroups],
+            bindings: dispatch.bindings.map((binding) => ({ ...binding })),
+          })),
           resourceBindings: context.resourceBindings.map(cloneResource),
           runtimeBindings: context.runtimeBindings.map(cloneRuntimeBinding),
         },
@@ -312,9 +329,10 @@ export function createWebGPUComputeProvider(
           metrics: {
             resourceCount: dispatchRuntime.resources.length,
             runtimeBindingCount: dispatchRuntime.runtimeViews.length,
+            dispatchCount: dispatchRuntime.dispatches.length,
             bindGroupCount: dispatchRuntime.bindGroups.length,
             workgroupCount: context.dispatch?.workgroups ?? null,
-            submittedCommandBufferCount: dispatchRuntime.commandBuffer ? 1 : 0,
+            submittedCommandBufferCount: dispatchRuntime.commandBuffers.length,
           },
           messages:
             options.autoDispatch === true
@@ -327,18 +345,12 @@ export function createWebGPUComputeProvider(
 }
 
 function executeDispatchCommands(
-  context: ComputeProviderDispatchContext,
+  _context: ComputeProviderDispatchContext,
   runtime: WebGPUComputeProviderDispatchRuntimeContext,
   options: WebGPUComputeProviderOptions
 ): Promise<void> {
-  if (!context.dispatch) {
+  if (runtime.dispatches.length === 0) {
     return Promise.resolve()
-  }
-
-  if (!runtime.pipeline) {
-    throw new Error(
-      'WebGPUComputeProvider requires a compute pipeline before auto dispatch can run.'
-    )
   }
 
   const device = resolveDevice(options)
@@ -349,27 +361,39 @@ function executeDispatchCommands(
     )
   }
 
-  const commandEncoder = device.createCommandEncoder({
-    label: context.dispatch.label ?? undefined,
-  })
-  const computePass = commandEncoder.beginComputePass({
-    label: context.dispatch.label ?? undefined,
-  })
+  for (let index = 0; index < runtime.dispatches.length; index += 1) {
+    const dispatch = runtime.dispatches[index]
+    const pipelineRuntime = runtime.dispatchRuntimes[index]
 
-  computePass.setPipeline(runtime.pipeline)
+    if (!dispatch || !pipelineRuntime?.pipeline) {
+      throw new Error(
+        'WebGPUComputeProvider requires a compute pipeline before auto dispatch can run.'
+      )
+    }
 
-  for (const bindGroup of runtime.bindGroups) {
-    computePass.setBindGroup(bindGroup.group, bindGroup.bindGroup)
+    const commandEncoder = device.createCommandEncoder({
+      label: dispatch.label ?? undefined,
+    })
+    const computePass = commandEncoder.beginComputePass({
+      label: dispatch.label ?? undefined,
+    })
+
+    computePass.setPipeline(pipelineRuntime.pipeline)
+
+    for (const bindGroup of pipelineRuntime.bindGroups) {
+      computePass.setBindGroup(bindGroup.group, bindGroup.bindGroup)
+    }
+
+    computePass.dispatchWorkgroups(...dispatch.workgroups)
+    computePass.end()
+
+    const commandBuffer = commandEncoder.finish()
+    device.queue.submit([commandBuffer])
+    runtime.commandEncoder = commandEncoder
+    runtime.computePass = computePass
+    runtime.commandBuffer = commandBuffer
+    runtime.commandBuffers.push(commandBuffer)
   }
-
-  computePass.dispatchWorkgroups(...context.dispatch.workgroups)
-  computePass.end()
-
-  const commandBuffer = commandEncoder.finish()
-  device.queue.submit([commandBuffer])
-  runtime.commandEncoder = commandEncoder
-  runtime.computePass = computePass
-  runtime.commandBuffer = commandBuffer
 
   if (device.queue.onSubmittedWorkDone) {
     runtime.submittedWorkDone = device.queue.onSubmittedWorkDone()
@@ -387,39 +411,35 @@ function createDispatchRuntime(
   runtime: WebGPUComputeTaskRuntime,
   options: WebGPUComputeProviderOptions
 ): WebGPUComputeProviderDispatchRuntimeContext {
-  const pipelineRuntime = context.dispatch
-    ? createPipelineRuntime(context.dispatch, runtime, options)
-    : {
-        shaderModule: null,
-        pipelineLayout: null,
-        pipeline: null,
-        bindGroupLayout: null,
-        bindGroup: null,
-        bindGroups: [],
-        commandEncoder: null,
-        computePass: null,
-        commandBuffer: null,
-        submittedWorkDone: null,
-      }
+  const dispatches = context.dispatches.map(cloneDispatch)
+  const dispatchRuntimes = dispatches.map((dispatch) =>
+    createPipelineRuntime(dispatch, runtime, options)
+  )
+  const primaryPipelineRuntime = dispatchRuntimes[0] ?? {
+    shaderModule: null,
+    pipelineLayout: null,
+    pipeline: null,
+    bindGroupLayout: null,
+    bindGroup: null,
+    bindGroups: [],
+  }
 
   return {
     resources: [...runtime.resources.values()],
     runtimeViews: [...runtime.runtimeViews.values()],
-    dispatch: context.dispatch
-      ? {
-          ...context.dispatch,
-          workgroups: [...context.dispatch.workgroups],
-        }
-      : null,
-    shaderModule: pipelineRuntime.shaderModule,
-    pipelineLayout: pipelineRuntime.pipelineLayout,
-    pipeline: pipelineRuntime.pipeline,
-    bindGroupLayout: pipelineRuntime.bindGroupLayout,
-    bindGroup: pipelineRuntime.bindGroup,
-    bindGroups: pipelineRuntime.bindGroups,
+    dispatch: context.dispatch ? cloneDispatch(context.dispatch) : null,
+    dispatches,
+    dispatchRuntimes,
+    shaderModule: primaryPipelineRuntime.shaderModule,
+    pipelineLayout: primaryPipelineRuntime.pipelineLayout,
+    pipeline: primaryPipelineRuntime.pipeline,
+    bindGroupLayout: primaryPipelineRuntime.bindGroupLayout,
+    bindGroup: primaryPipelineRuntime.bindGroup,
+    bindGroups: dispatchRuntimes.flatMap((dispatchRuntime) => dispatchRuntime.bindGroups),
     commandEncoder: null,
     computePass: null,
     commandBuffer: null,
+    commandBuffers: [],
     submittedWorkDone: null,
   }
 }
@@ -784,6 +804,14 @@ function cloneResource(
   return {
     ...resource,
     textureExtent: resource.textureExtent ? [...resource.textureExtent] : null,
+  }
+}
+
+function cloneDispatch(dispatch: ComputeTaskDispatchSnapshot): ComputeTaskDispatchSnapshot {
+  return {
+    ...dispatch,
+    workgroups: [...dispatch.workgroups],
+    bindings: dispatch.bindings.map((binding) => ({ ...binding })),
   }
 }
 

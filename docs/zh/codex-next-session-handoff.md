@@ -1634,3 +1634,22 @@
   - 跑完整 `smoke:ci-adjacent` 聚合验证；
   - 提交当前 G6 validation 批次；
   - 之后继续 artifact retention policy，或进入 G2 Compute Hardening。
+
+## 82. 2026-05-27 Phase G G2 Compute Multi-dispatch Start
+
+- 已提交 G6 summary validation 批次：
+  - `633e829 feat: validate phase g ci adjacent summaries`
+- 本轮开始 G2 Compute Hardening：
+  - `ComputeTaskDefinition` 新增可选 `dispatches`，不破坏既有单 `dispatch`。
+  - `ComputeProviderDispatchContext`、`ComputeTaskRunContext` 与 task snapshot 已输出 `dispatches`。
+  - provider dispatch metrics 新增 `dispatchCount`。
+  - `createBasicComputeProvider()` 默认 result 已输出 `dispatchCount`。
+  - `createWebGPUComputeProvider({ autoDispatch: true })` 已支持一个 task 顺序编码多个 compute dispatch，并在 runtime 中输出 `commandBuffers` / `dispatchRuntimes`。
+- 已新增 compute 单测：
+  - multi-dispatch WebGPU auto-dispatch 会顺序创建 shader module / pipeline / command encoder，并提交多个 command buffer。
+- 已验证：
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+- 下一步建议：
+  - 跑全量 core test 与 playground build；
+  - 继续把 G2 multi-dispatch result 接入 playground/browser smoke，形成可自动化区分的 hardening signal。

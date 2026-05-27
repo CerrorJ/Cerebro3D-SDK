@@ -52,6 +52,7 @@ interface InternalComputeTaskEntry {
   backend: ComputeTaskBackend
   provider: ComputeProvider | null
   dispatch: ComputeTaskDispatchDefinition | null
+  dispatches: ComputeTaskDispatchDefinition[]
   resourceBindings: ComputeTaskResourceBindingDefinition[]
   runtimeBindings: ComputeTaskRuntimeBindingDefinition[]
   coordinate: ComputeTaskDefinition['coordinate']
@@ -202,6 +203,7 @@ export class ComputeManager implements LifecycleParticipant {
       backend: definition.backend ?? 'webgpu',
       provider: definition.provider ?? null,
       dispatch: definition.dispatch ?? null,
+      dispatches: definition.dispatches ?? [],
       resourceBindings: definition.resourceBindings ?? [],
       runtimeBindings: definition.runtimeBindings ?? [],
       coordinate: definition.coordinate,
@@ -411,6 +413,7 @@ export class ComputeManager implements LifecycleParticipant {
         backend: entry.backend,
         attempt,
         dispatch: this.toTaskDispatchSnapshot(entry.dispatch),
+        dispatches: this.toTaskDispatchSnapshots(entry),
         resourceBindings: resolvedBindings.map((binding) => binding.snapshot),
         runtimeBindings: entry.boundRuntimeBindings,
       })
@@ -549,6 +552,7 @@ export class ComputeManager implements LifecycleParticipant {
       lastDurationMs: task.lastDurationMs,
       lastErrorMessage: task.lastErrorMessage,
       dispatch: this.toTaskDispatchSnapshot(task.dispatch),
+      dispatches: this.toTaskDispatchSnapshots(task),
       boundResourceCount: task.resourceBindings.length,
       boundResources: task.resourceBindings.map((binding) =>
         this.toTaskBindingSnapshot(binding)
@@ -630,6 +634,19 @@ export class ComputeManager implements LifecycleParticipant {
         visibility: binding.visibility ?? null,
       })),
     }
+  }
+
+  private toTaskDispatchSnapshots(
+    task: Pick<InternalComputeTaskEntry, 'dispatch' | 'dispatches'>
+  ): ComputeTaskDispatchSnapshot[] {
+    const dispatches =
+      task.dispatches.length > 0
+        ? task.dispatches
+        : task.dispatch
+          ? [task.dispatch]
+          : []
+
+    return dispatches.map((dispatch) => this.toTaskDispatchSnapshot(dispatch)!)
   }
 
   private resolveTaskBindings(
@@ -754,17 +771,22 @@ export class ComputeManager implements LifecycleParticipant {
     attempt: number,
     runtimeBindings: ResolvedComputeTaskRuntimeBinding[]
   ): void {
-    const dispatch = task.dispatch
+    const dispatches =
+      task.dispatches.length > 0
+        ? task.dispatches
+        : task.dispatch
+          ? [task.dispatch]
+          : []
 
-    if (!dispatch) {
+    if (dispatches.length === 0) {
       return
     }
 
-    const fail = (message: string): never => {
+    if (task.dispatch !== null && task.dispatches.length > 0) {
       this.throwStructuredError({
         code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
         level: 'error',
-        message,
+        message: `Compute task "${task.id}" cannot mix dispatch and dispatches metadata.`,
         module: 'ComputeManager',
         phase: 'runtime',
         action: 'runTask',
@@ -772,10 +794,28 @@ export class ComputeManager implements LifecycleParticipant {
           taskId: task.id,
           backend: task.backend,
           attempt,
-          dispatch,
         },
       })
     }
+
+    dispatches.forEach((dispatch, dispatchIndex) => {
+      const fail = (message: string): never => {
+        this.throwStructuredError({
+          code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
+          level: 'error',
+          message,
+          module: 'ComputeManager',
+          phase: 'runtime',
+          action: 'runTask',
+          context: {
+            taskId: task.id,
+            backend: task.backend,
+            attempt,
+            dispatch,
+            dispatchIndex,
+          },
+        })
+      }
 
     if (typeof dispatch.shaderCode !== 'string' || dispatch.shaderCode.trim().length === 0) {
       fail(
@@ -805,16 +845,17 @@ export class ComputeManager implements LifecycleParticipant {
       )
     }
 
-    this.assertValidTaskDispatchBindings(task, attempt, runtimeBindings, fail)
+      this.assertValidTaskDispatchBindings(task, runtimeBindings, dispatch, fail)
+    })
   }
 
   private assertValidTaskDispatchBindings(
     task: InternalComputeTaskEntry,
-    attempt: number,
     runtimeBindings: ResolvedComputeTaskRuntimeBinding[],
+    dispatch: ComputeTaskDispatchDefinition,
     fail: (message: string) => never
   ): void {
-    const bindings = task.dispatch?.bindings
+    const bindings = dispatch.bindings
 
     if (bindings === undefined || bindings === null) {
       return
@@ -831,7 +872,6 @@ export class ComputeManager implements LifecycleParticipant {
     for (const binding of bindings) {
       this.assertValidTaskDispatchBinding(
         task,
-        attempt,
         binding,
         runtimeBindingIds,
         seenRuntimeBindingIds,
@@ -843,7 +883,6 @@ export class ComputeManager implements LifecycleParticipant {
 
   private assertValidTaskDispatchBinding(
     task: InternalComputeTaskEntry,
-    _attempt: number,
     binding: ComputeTaskDispatchBindingDefinition,
     runtimeBindingIds: Set<string>,
     seenRuntimeBindingIds: Set<string>,
@@ -1351,6 +1390,7 @@ export class ComputeManager implements LifecycleParticipant {
         attempt,
         task.id,
         this.toTaskDispatchSnapshot(task.dispatch),
+        this.toTaskDispatchSnapshots(task),
         resources.map((resource) => resource.snapshot),
         runtimeViews.map((binding) => binding.snapshot)
       )
@@ -1610,6 +1650,7 @@ export class ComputeManager implements LifecycleParticipant {
     attempt: number,
     taskId: string,
     dispatch: ComputeTaskDispatchSnapshot | null,
+    dispatches: ComputeTaskDispatchSnapshot[],
     resourceBindings: ComputeTaskResourceBindingSnapshot[],
     runtimeBindings: ComputeTaskRuntimeBindingSnapshot[]
   ): ComputeProviderDispatchContext {
@@ -1618,6 +1659,7 @@ export class ComputeManager implements LifecycleParticipant {
       taskId,
       attempt,
       dispatch,
+      dispatches,
       resourceBindings,
       runtimeBindings,
     }
@@ -1684,6 +1726,7 @@ export class ComputeManager implements LifecycleParticipant {
       return {
         resourceCount: null,
         runtimeBindingCount: null,
+        dispatchCount: null,
         bindGroupCount: null,
         workgroupCount: null,
         submittedCommandBufferCount: null,
@@ -1722,6 +1765,14 @@ export class ComputeManager implements LifecycleParticipant {
         task,
         metrics,
         'runtimeBindingCount',
+        false
+      ),
+      dispatchCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'dispatchCount',
         false
       ),
       bindGroupCount: this.toProviderDispatchMetricValue(
