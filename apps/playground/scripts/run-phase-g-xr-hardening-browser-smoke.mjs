@@ -461,10 +461,49 @@ function resolveXRHardeningRunOutcome(evaluation, options = {}) {
     }
   }
 
+  if (options.requireRealDeviceCoverage) {
+    const realDeviceCoverageGate = resolveXRRealDeviceCoverageGate(
+      evaluation.realDevicePreflight,
+      options
+    )
+
+    if (!realDeviceCoverageGate.passed) {
+      return {
+        ok: false,
+        suggestedExitCode: 1,
+        reasons: realDeviceCoverageGate.reasons,
+      }
+    }
+  }
+
   return {
     ok: true,
     suggestedExitCode: 0,
     reasons: evaluation.expectedBlocked ? ['expected-blocked'] : [],
+  }
+}
+
+function resolveXRRealDeviceCoverageGate(realDevicePreflight, options = {}) {
+  const reasons = [
+    realDevicePreflight.readyToAttempt ? null : 'real-device-preflight-blocked',
+    options.xrRuntime === 'webxr' ? null : 'real-webxr-runtime-required',
+    options.userActivation === 'click' ? null : 'click-user-activation-required',
+    realDevicePreflight.coverageStatus === 'covered'
+      ? null
+      : 'real-device-coverage-incomplete',
+    ...realDevicePreflight.missingPreconditions,
+    ...realDevicePreflight.uncoveredCoverage,
+    realDevicePreflight.blockingSignal
+      ? `blocking-signal:${realDevicePreflight.blockingSignal}`
+      : null,
+    realDevicePreflight.sessionStartSignal
+      ? `session-start:${realDevicePreflight.sessionStartSignal}`
+      : null,
+  ].filter((reason) => reason !== null)
+
+  return {
+    passed: reasons.length === 0,
+    reasons,
   }
 }
 
@@ -890,6 +929,7 @@ function parseArgs(args) {
     summaryOutput: null,
     summaryOnly: false,
     requireRealDevicePreflight: false,
+    requireRealDeviceCoverage: false,
   }
 
   for (let index = 0; index < args.length; index += 1) {
@@ -911,6 +951,7 @@ function parseArgs(args) {
     else if (arg === '--summary-output') options.summaryOutput = resolve(readArgValue(args, (index += 1), arg))
     else if (arg === '--summary-only') options.summaryOnly = true
     else if (arg === '--require-real-device-preflight') options.requireRealDevicePreflight = true
+    else if (arg === '--require-real-device-coverage') options.requireRealDeviceCoverage = true
     else if (arg === '--help' || arg === '-h') {
       printHelp()
       process.exit(0)
@@ -1051,6 +1092,9 @@ Options:
   --summary-only           Print compact evaluation JSON to stdout; --output still writes full JSON.
   --require-real-device-preflight
                           Fail when secure context or WebXR API preflight is missing.
+  --require-real-device-coverage
+                          Fail unless real WebXR, click activation, device permission,
+                          headset availability, and render-loop coverage are all proven.
 `)
 }
 
@@ -1058,6 +1102,7 @@ export {
   evaluateXRHardeningReport,
   resolveXRHardeningRunOutcome,
   resolveXRRealDevicePreflight,
+  resolveXRRealDeviceCoverageGate,
   createSummaryOutput,
   createBrowserLaunchArgs,
 }

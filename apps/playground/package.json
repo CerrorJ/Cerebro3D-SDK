@@ -24,6 +24,7 @@
     "smoke:xr-hardening-browser:selftest": "node scripts/selftest-phase-g-xr-hardening-browser-smoke.mjs",
     "smoke:xr-hardening-browser:serve": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only",
     "smoke:xr-hardening-browser:real-device-preflight": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --require-real-device-preflight",
+    "smoke:xr-hardening-browser:real-device-coverage": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --xr-runtime webxr --user-activation click --require-real-device-coverage",
     "smoke:xr-hardening-browser:webxr": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --xr-runtime webxr",
     "smoke:xr-hardening-browser:webxr-click": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --xr-runtime webxr --user-activation click",
     "smoke:compute-hardening-browser": "node scripts/run-phase-g-compute-hardening-browser-smoke.mjs",

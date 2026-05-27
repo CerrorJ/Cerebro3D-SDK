@@ -2047,3 +2047,24 @@
   - 跑 playground build、XR smoke 三路径与 CI-adjacent 聚合；
   - 通过后提交 XR real-device signal classification 批次；
   - 后续可补真实设备 smoke 操作文档，或继续把 render-loop / frame callback 结果纳入设备路径 summary。
+
+## 98. 2026-05-27 Phase G G5 XR Real-device Coverage Gate
+
+- 本轮继续把 G5 真机/设备验证入口显式化：
+  - `run-phase-g-xr-hardening-browser-smoke.mjs` 新增 `--require-real-device-coverage`。
+  - 新增 package script `smoke:xr-hardening-browser:real-device-coverage`。
+  - 该脚本固定使用 `--xr-runtime webxr --user-activation click`，用于真机/设备 smoke。
+  - 默认 provider-smoke、WebXR opt-in、WebXR click、CI-adjacent 仍不要求真机 coverage。
+- gate 语义：
+  - 必须通过 preflight。
+  - 必须使用真实 WebXR runtime。
+  - 必须使用 click user activation。
+  - 必须证明 permission、device availability 与 device render-loop coverage。
+  - 未满足时 reasons 会保留 `real-device-coverage-incomplete`、`headset-device-availability`、`permission-grant`、`device-render-loop`、`blocking-signal:*`、`session-start:*` 等结构化原因。
+- 当前本地/headless 预期：
+  - `smoke:xr-hardening-browser:real-device-coverage` 应失败。
+  - 这不是回归，而是显式说明当前环境未覆盖真实 headset/device render-loop。
+- 下一步建议：
+  - 验证新 gate 自测、预期失败输出、默认 smoke、CI-adjacent 聚合；
+  - 通过后提交 real-device coverage gate 批次；
+  - 后续可以补真机执行文档，或继续实现设备 render-loop result summary。

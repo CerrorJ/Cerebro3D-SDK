@@ -2,6 +2,7 @@
 
 import {
   createSummaryOutput,
+  resolveXRRealDeviceCoverageGate,
   resolveXRHardeningRunOutcome,
   resolveXRRealDevicePreflight,
 } from './run-phase-g-xr-hardening-browser-smoke.mjs'
@@ -112,6 +113,48 @@ assertIncludes(
   hitTestPreflight.uncoveredCoverage,
   'headset-device-availability',
   'Expected hit-test feature failures to keep headset availability not fully covered.'
+)
+
+const providerSmokeCoverageGate = resolveXRRealDeviceCoverageGate(readyPreflight, {
+  xrRuntime: 'provider-smoke',
+  userActivation: 'evaluate',
+})
+
+assertEqual(
+  providerSmokeCoverageGate.passed,
+  false,
+  'Expected provider-smoke preflight to fail the real-device coverage gate.'
+)
+assertIncludes(
+  providerSmokeCoverageGate.reasons,
+  'real-webxr-runtime-required',
+  'Expected provider-smoke coverage gate to require a real WebXR runtime.'
+)
+assertIncludes(
+  providerSmokeCoverageGate.reasons,
+  'click-user-activation-required',
+  'Expected provider-smoke coverage gate to require click user activation.'
+)
+
+const hitTestCoverageGate = resolveXRRealDeviceCoverageGate(hitTestPreflight, {
+  xrRuntime: 'webxr',
+  userActivation: 'click',
+})
+
+assertEqual(
+  hitTestCoverageGate.passed,
+  false,
+  'Expected hit-test feature failures to fail the real-device coverage gate.'
+)
+assertIncludes(
+  hitTestCoverageGate.reasons,
+  'blocking-signal:hit-test-feature',
+  'Expected hit-test coverage gate to preserve the blocking signal.'
+)
+assertIncludes(
+  hitTestCoverageGate.reasons,
+  'device-render-loop',
+  'Expected hit-test coverage gate to require device render-loop coverage.'
 )
 
 const strictOutcome = resolveXRHardeningRunOutcome(
