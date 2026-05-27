@@ -84,6 +84,7 @@
     "outputSchemaVersion",
     "bridgeVersion",
     "statusMessage",
+    "sceneSerializationSummary",
     "scenarioMatched",
     "automationReady",
     "status",

@@ -29,6 +29,23 @@ const smokeOutput = {
   outputSchemaVersion: 1,
   bridgeVersion: 1,
   statusMessage: 'Completed the Phase F provider smoke path with expected blocked paths',
+  sceneSerialization: {
+    schemaVersion: 1,
+    sdkVersion: '1.0.0-test',
+    generatedAt: 123,
+    summary: {
+      rootChildren: 1,
+      totalObjects: 2,
+      loadedModelCount: 1,
+      loadedModelNames: ['PhaseFProviderSmokeFixture'],
+    },
+    objects: [
+      {
+        id: 'fixture-root',
+        name: 'PhaseFProviderSmokeFixture',
+      },
+    ],
+  },
   providerResultCoverage: {
     covered: 5,
     missing: 0,
@@ -76,6 +93,21 @@ assertEqual(
 assertEqual(summary.counts.passed, 22, 'Expected summary to preserve passed count.')
 assertEqual(summary.providerResultCoverage.covered, 5, 'Expected summary to preserve coverage.')
 assertEqual(
+  summary.sceneSerializationSummary.available,
+  true,
+  'Expected summary to report scene serialization availability.'
+)
+assertEqual(
+  summary.sceneSerializationSummary.schemaVersion,
+  1,
+  'Expected summary to preserve scene serialization schema version.'
+)
+assertEqual(
+  summary.sceneSerializationSummary.loadedModelCount,
+  1,
+  'Expected summary to preserve serialized loaded model count.'
+)
+assertEqual(
   summary.providerResultCoverageGate.passed,
   true,
   'Expected summary to preserve coverage gate.'
@@ -94,7 +126,10 @@ assertEqual(
 assertEqual(
   Array.isArray(PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields) &&
     PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes('ok') &&
-    PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes('reasons'),
+    PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes('reasons') &&
+    PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes(
+      'sceneSerializationSummary'
+    ),
   true,
   'Expected manifest to declare browser summary fields.'
 )

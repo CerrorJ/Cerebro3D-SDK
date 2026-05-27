@@ -64,6 +64,10 @@ async function main() {
         outputSchemaVersion: PHASE_F_PROVIDER_SMOKE_CONTRACT.outputSchemaVersion,
         bridgeVersion: result.bridgeVersion,
         statusMessage: result.statusMessage,
+        sceneSerialization: result.sceneSerialization ?? null,
+        sceneSerializationSummary: createSceneSerializationSummary(
+          result.sceneSerialization
+        ),
         providerResultCoverage: evaluation.providerResultCoverage,
         providerResultCoverageGate: coverageGate,
         evaluation,
@@ -597,6 +601,8 @@ export function createSummaryOutput(output) {
     ),
     bridgeVersion: output.bridgeVersion,
     statusMessage: output.statusMessage,
+    sceneSerializationSummary: output.sceneSerializationSummary ??
+      createSceneSerializationSummary(output.sceneSerialization),
     scenarioMatched: Boolean(evaluation.scenarioMatched),
     automationReady: Boolean(evaluation.automationReady),
     status: evaluation.status ?? 'not-run',
@@ -615,6 +621,34 @@ export function createSummaryOutput(output) {
     ok: Boolean(ok),
     suggestedExitCode: Number(suggestedExitCode),
     reasons: Array.isArray(output.reasons) ? output.reasons : fallbackOutcome.reasons,
+  }
+}
+
+function createSceneSerializationSummary(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') {
+    return {
+      available: false,
+      schemaVersion: null,
+      sdkVersion: null,
+      rootChildren: 0,
+      totalObjects: 0,
+      loadedModelCount: 0,
+      objectCount: 0,
+    }
+  }
+
+  const summary = snapshot.summary && typeof snapshot.summary === 'object'
+    ? snapshot.summary
+    : {}
+
+  return {
+    available: true,
+    schemaVersion: Number(snapshot.schemaVersion ?? 0),
+    sdkVersion: typeof snapshot.sdkVersion === 'string' ? snapshot.sdkVersion : null,
+    rootChildren: Number(summary.rootChildren ?? 0),
+    totalObjects: Number(summary.totalObjects ?? 0),
+    loadedModelCount: Number(summary.loadedModelCount ?? 0),
+    objectCount: Array.isArray(snapshot.objects) ? snapshot.objects.length : 0,
   }
 }
 

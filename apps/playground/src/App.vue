@@ -25,6 +25,7 @@ import {
   type PostProcessingToneMapping,
   type PostProcessingVisualStyle,
   type PostProcessingViewMode,
+  type SceneSerializationSnapshot,
   type SupportedModelExtension,
   type TextureChannel,
 } from '@cerebro3d/core'
@@ -108,6 +109,7 @@ interface PlaygroundAutomationSnapshot {
   engineReady: boolean
   statusMessage: string
   report: PhaseEDogfoodReportSnapshot
+  sceneSerialization: SceneSerializationSnapshot | null
   providerSmokeEvaluation: PhaseFProviderSmokeEvaluation
 }
 
@@ -130,6 +132,7 @@ interface PlaygroundAutomationPhysicsHardeningOptions {
 interface PlaygroundAutomationBridge {
   version: 1
   getSnapshot: () => PlaygroundAutomationSnapshot
+  getSceneSerializationSnapshot: () => SceneSerializationSnapshot | null
   runProviderSmoke: (
     options?: PlaygroundAutomationProviderSmokeOptions
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
@@ -1799,11 +1802,22 @@ const phaseEDogfoodReportPreview = computed(() =>
   serializePhaseEDogfoodReport(phaseEDogfoodReportSnapshot.value, 'json').content
 )
 
+const createSceneSerializationSnapshot = (): SceneSerializationSnapshot | null => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return null
+  }
+
+  return engine.scene.serialize()
+}
+
 const createPlaygroundAutomationSnapshot = (): PlaygroundAutomationSnapshot => ({
   bridgeVersion: 1,
   engineReady: engineRef.value !== null,
   statusMessage: statusMessage.value,
   report: phaseEDogfoodReportSnapshot.value,
+  sceneSerialization: createSceneSerializationSnapshot(),
   providerSmokeEvaluation: phaseFProviderSmokeEvaluation.value,
 })
 
@@ -1811,6 +1825,7 @@ const publishPlaygroundAutomationBridge = () => {
   window.__CEREBRO3D_PLAYGROUND_AUTOMATION__ = {
     version: 1,
     getSnapshot: createPlaygroundAutomationSnapshot,
+    getSceneSerializationSnapshot: createSceneSerializationSnapshot,
     runProviderSmoke: async (options = {}) => {
       if (!engineRef.value) {
         return {
@@ -2030,6 +2045,30 @@ const downloadPhaseEDogfoodReport = (format: PhaseEDogfoodReportFormat) => {
       : format === 'markdown'
         ? 'Downloaded Phase E dogfood report markdown'
         : 'Downloaded Phase E dogfood report summary'
+}
+
+const downloadSceneSerializationSnapshot = () => {
+  const snapshot = createSceneSerializationSnapshot()
+
+  if (!snapshot) {
+    statusMessage.value = 'Engine is not ready yet'
+    return
+  }
+
+  const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  const timestamp = new Date(snapshot.generatedAt).toISOString().replace(/[:.]/g, '-')
+
+  link.href = url
+  link.download = `cerebro3d-scene-snapshot-${timestamp}.json`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+  statusMessage.value = `Downloaded scene snapshot JSON (${snapshot.summary.totalObjects} objects)`
 }
 
 const executePhaseEDogfoodAction = async (actionId: PhaseEDogfoodActionId) => {
@@ -3227,6 +3266,25 @@ const resolveErrorMessage = (error: unknown): string => {
             </article>
           </div>
           <pre class="phase-e-scenario-report-preview">{{ phaseEDogfoodReportPreview }}</pre>
+        </article>
+        <div class="subsection-title">Scene Snapshot</div>
+        <article class="phase-e-scenario-action-card">
+          <div class="phase-e-scenario-action-title-row">
+            <div class="phase-e-scenario-action-title">Scene Serialization JSON</div>
+            <span class="phase-e-scenario-action-badge" data-tone="neutral">
+              P2
+            </span>
+          </div>
+          <p class="phase-e-scenario-action-detail">
+            Export the current scene tree as a stable JSON snapshot with transforms, geometry summaries, material summaries, and sanitized userData.
+          </p>
+          <button
+            class="secondary-button"
+            type="button"
+            @click="downloadSceneSerializationSnapshot"
+          >
+            Download Scene Snapshot JSON
+          </button>
         </article>
         <div class="subsection-title">Example Artifacts</div>
         <p class="subsection-description">
