@@ -171,6 +171,10 @@ G1.4 joint / sensor 评估：
 - `TSLProviderActivationMetrics` / snapshot 已新增 `graphNodeCount`。
 - `BasicTSLProvider` runtime snapshot 已保存并克隆 `graphNodes`。
 - playground dogfood TSL graph 已声明 3 个 graph nodes，Phase F provider smoke 的 TSL activation result detail 会输出 graph node count。
+- playground 已新增 `phase-g-tsl-hardening` scenario，自动化加载 fixture 并选择对象后验证 graph node contract / activation result / cleanup。
+- 已新增 `apps/playground/scripts/run-phase-g-tsl-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-tsl-hardening-smoke.manifest.json`。
+- G6 CI-adjacent workflow 已串联 F6 / G3 / G2 / G1 四条 smoke。
+- 当前默认 TSL browser smoke 结果为 expected blocked：`3 passed / 2 blocked / 0 failed`，`ok=true`，并可读取 `graphNodeCount=3`。
 - core 单测已覆盖 graph node snapshot、provider context 与 activation metrics。
 
 ## 8. G4 WebGPU PostFX Hardening

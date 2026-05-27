@@ -1,0 +1,55 @@
+{
+  "id": "phase-g-tsl-hardening-smoke",
+  "version": 1,
+  "outputSchemaVersion": 1,
+  "scenarioId": "phase-g-tsl-hardening",
+  "workflowId": "tsl-graph-detail-hardening",
+  "description": "Browser smoke contract for Phase G G3 TSL graph detail hardening.",
+  "fixtureModelUrl": "/fixtures/phase-f-provider-smoke.obj",
+  "fixtureSelectionName": "PhaseFProviderSmokeFixture",
+  "requiredStepLabels": [
+    "TSL hardening fixture selection",
+    "TSL hardening provider attachment",
+    "TSL hardening graph node contract",
+    "TSL hardening activation result",
+    "TSL hardening cleanup"
+  ],
+  "outputFields": [
+    "url",
+    "requestedBackend",
+    "outputSchemaVersion",
+    "bridgeVersion",
+    "statusMessage",
+    "evaluation",
+    "report",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ],
+  "summaryFields": [
+    "url",
+    "requestedBackend",
+    "outputSchemaVersion",
+    "bridgeVersion",
+    "statusMessage",
+    "scenarioMatched",
+    "hardeningReady",
+    "expectedBlocked",
+    "status",
+    "counts",
+    "missingRequiredSteps",
+    "failedSteps",
+    "blockedSteps",
+    "observabilitySummary",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ],
+  "runOutcomeReasons": [
+    "scenario-not-matched",
+    "missing-required-steps",
+    "failed-steps",
+    "blocked-steps",
+    "expected-blocked"
+  ]
+}

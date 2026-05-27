@@ -1776,3 +1776,36 @@
 - 下一步建议：
   - 提交当前 G3 graph detail snapshot 批次；
   - 继续做一个不依赖手动 selection 的 G3 TSL browser hardening scenario，让 graph detail summary 进入 CI-adjacent 自动化。
+
+## 87. 2026-05-27 Phase G G3 TSL Browser Hardening Smoke
+
+- 已提交 G3 graph detail snapshot 批次：
+  - `5f23d8e feat: start phase g tsl graph hardening`
+- 本轮继续收口 G3 browser automation：
+  - 新增 `phase-g-tsl-hardening` scenario。
+  - automation bridge 新增 `runTSLHardening()`，支持加载 fixture、选择对象并运行 TSL hardening scenario。
+  - 新增 package scripts：
+    - `smoke:tsl-hardening-browser`
+    - `smoke:tsl-hardening-browser:serve`
+  - 新增 `apps/playground/scripts/run-phase-g-tsl-hardening-browser-smoke.mjs`。
+  - 新增 `apps/playground/smoke/phase-g-tsl-hardening-smoke.manifest.json`。
+  - G6 CI-adjacent workflow 新增 G3 TSL hardening browser smoke，当前聚合为 F6 / G3 / G2 / G1 四条 smoke。
+- 当前 TSL smoke 默认 fixture：
+  - model: `/fixtures/phase-f-provider-smoke.obj`
+  - selected object: `PhaseFProviderSmokeFixture`
+- 已验证：
+  - `node --check apps/playground/scripts/run-phase-g-tsl-hardening-browser-smoke.mjs`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter playground run build`
+  - `pnpm --filter playground run smoke:tsl-hardening-browser:serve`
+    - `3 passed / 2 blocked / 0 failed`
+    - `expectedBlocked=true`
+    - `ok=true`
+    - `observabilitySummary.graphNodeCount=3`
+  - `pnpm --filter playground run smoke:ci-adjacent -- --artifact-dir smoke/artifacts/phase-g-ci-adjacent-latest --summary-output smoke/artifacts/phase-g-ci-adjacent-latest/summary.json`
+    - `4 passed / 0 failed / 4 total`
+    - G3 TSL hardening smoke `missingSummaryFields=[]`
+- 已清理 ignored smoke artifact 目录。
+- 下一步建议：
+  - 提交当前 G3 TSL browser hardening smoke 批次；
+  - 继续 G3 真实 Three.js node material adapter path，或开始 G4 WebGPU PostFX hardening。

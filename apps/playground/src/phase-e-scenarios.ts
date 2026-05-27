@@ -74,6 +74,7 @@ export interface PhaseEScenarioDefinition {
 export type PhaseEScenarioId =
   | 'phase-e-suite'
   | 'provider-smoke-suite'
+  | 'phase-g-tsl-hardening'
   | 'phase-g-compute-hardening'
   | 'phase-g-physics-hardening'
   | 'unsupported-sweep'
@@ -1180,6 +1181,129 @@ function formatComputeDiagnosticsSummary(
   ].join(', ')
 }
 
+export async function runPhaseGTSLHardeningScenario(
+  engine: CerebroEngine
+): Promise<PhaseEScenarioRunResult> {
+  const scenario = createScenarioAccumulator(
+    'phase g tsl hardening running',
+    'This hardening path verifies that a provider-backed TSL graph exposes stable graph node detail and activation result metrics through the facade.'
+  )
+  const selection = engine.selection.current
+
+  if (!selection) {
+    pushScenarioStep(
+      scenario,
+      'TSL hardening fixture selection',
+      'blocked',
+      'Select or load the TSL hardening fixture before running this scenario.',
+      'Browser automation should load the provider smoke fixture and select it before activation.'
+    )
+
+    return buildScenarioResult(
+      scenario,
+      'phase g tsl hardening',
+      'Completed the Phase G TSL hardening path'
+    )
+  }
+
+  pushScenarioStep(
+    scenario,
+    'TSL hardening fixture selection',
+    'passed',
+    `TSL hardening fixture is selected: ${selection.name ?? selection.objectId}.`,
+    'Browser automation should load the provider smoke fixture and select it before activation.'
+  )
+
+  const preparedGraph = await preparePhaseEDogfoodTSLGraph(engine, selection)
+  const graph = engine.tsl.state.graphs.find(
+    (entry) => entry.id === PHASE_E_DOGFOOD_IDS.tslGraph
+  )
+
+  pushScenarioStep(
+    scenario,
+    'TSL hardening provider attachment',
+    preparedGraph && graph?.providerAttached ? 'passed' : 'failed',
+    preparedGraph && graph?.providerAttached
+      ? 'TSL hardening graph is registered with a provider adapter.'
+      : 'TSL hardening graph could not be prepared with a provider adapter.',
+    'The G3 hardening path expects a provider-backed TSL graph before activation.'
+  )
+
+  pushScenarioStep(
+    scenario,
+    'TSL hardening graph node contract',
+    (graph?.graphNodeCount ?? 0) >= 3 ? 'passed' : 'failed',
+    graph
+      ? `TSL hardening graph exposes ${graph.graphNodeCount} graph nodes.`
+      : 'TSL hardening graph is missing graph node snapshots.',
+    'The G3 hardening path expects stable graph node snapshots without exposing raw TSL runtime objects.'
+  )
+
+  if (!preparedGraph) {
+    return buildScenarioResult(
+      scenario,
+      'phase g tsl hardening',
+      'Completed the Phase G TSL hardening path'
+    )
+  }
+
+  try {
+    await engine.tsl.activateGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+    const activatedGraph = engine.tsl.state.graphs.find(
+      (entry) => entry.id === PHASE_E_DOGFOOD_IDS.tslGraph
+    )
+    const activationResult = activatedGraph?.lastActivationResult ?? null
+    const graphNodeCount =
+      activationResult?.metrics.graphNodeCount ?? activatedGraph?.graphNodeCount ?? 0
+
+    pushScenarioStep(
+      scenario,
+      'TSL hardening activation result',
+      activationResult && graphNodeCount >= 3 ? 'passed' : 'failed',
+      activationResult
+        ? `Provider reported ${activationResult.status} activation result with graphNodeCount=${graphNodeCount}.`
+        : 'TSL hardening activation completed without provider activation result metrics.',
+      'The G3 hardening smoke expects activation metrics to include graphNodeCount.'
+    )
+  } catch (error) {
+    const message = resolveScenarioErrorMessage(error)
+    pushScenarioStep(
+      scenario,
+      'TSL hardening activation result',
+      resolvePhaseEScenarioOutcome(message),
+      message,
+      'A blocked result is acceptable when TSL is unsupported; failed indicates a provider activation result regression.'
+    )
+  }
+
+  try {
+    const deactivated = await engine.tsl.deactivateGraph(PHASE_E_DOGFOOD_IDS.tslGraph)
+    pushScenarioStep(
+      scenario,
+      'TSL hardening cleanup',
+      deactivated ? 'passed' : 'blocked',
+      deactivated
+        ? 'Deactivated provider-backed TSL hardening graph cleanly.'
+        : 'Provider-backed TSL hardening graph was already idle.',
+      'Cleanup should release provider graph runtime and manager-owned graph bindings.'
+    )
+  } catch (error) {
+    pushScenarioStep(
+      scenario,
+      'TSL hardening cleanup',
+      'failed',
+      resolveScenarioErrorMessage(error),
+      'Unexpected: TSL hardening cleanup should not surface an unclassified failure.'
+    )
+  }
+
+  return buildScenarioResult(
+    scenario,
+    'phase g tsl hardening',
+    'Completed the Phase G TSL hardening path'
+  )
+}
+
 export async function runPhaseGPhysicsHardeningScenario(
   engine: CerebroEngine
 ): Promise<PhaseEScenarioRunResult> {
@@ -1375,6 +1499,18 @@ const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
     runningExpectation:
       'This smoke path exercises provider-backed samples across Phase F. Expected blocked results remain acceptable when backend, browser API, or selection preconditions are missing; unexpected failures indicate provider adapter regressions.',
     run: runPhaseFProviderSmokeScenario,
+  },
+  {
+    id: 'phase-g-tsl-hardening',
+    title: 'Phase G TSL Hardening',
+    buttonLabel: 'Run TSL Hardening',
+    description:
+      'Exercise the provider-backed TSL graph against a prepared graph detail fixture.',
+    recommended: true,
+    runningLabel: 'phase g tsl hardening running',
+    runningExpectation:
+      'This hardening path expects a selected fixture object and WebGPU TSL support. Blocked is acceptable when the runtime backend cannot activate TSL; failed indicates a graph detail or provider result regression.',
+    run: runPhaseGTSLHardeningScenario,
   },
   {
     id: 'phase-g-compute-hardening',

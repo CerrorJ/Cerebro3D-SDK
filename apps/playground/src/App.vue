@@ -134,6 +134,9 @@ interface PlaygroundAutomationBridge {
   runPhysicsHardening: (
     options?: PlaygroundAutomationPhysicsHardeningOptions
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
+  runTSLHardening: (
+    options?: PlaygroundAutomationProviderSmokeOptions
+  ) => Promise<PlaygroundAutomationProviderSmokeResult>
   runComputeHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
 }
 
@@ -1856,6 +1859,46 @@ const publishPlaygroundAutomationBridge = () => {
       }
 
       await runPhaseEScenario('phase-g-compute-hardening')
+      await nextTick()
+
+      return {
+        ok: true,
+        ...createPlaygroundAutomationSnapshot(),
+      }
+    },
+    runTSLHardening: async (options = {}) => {
+      if (!engineRef.value) {
+        return {
+          ok: false,
+          ...createPlaygroundAutomationSnapshot(),
+        }
+      }
+
+      const loadModelUrl = options.loadModelUrl?.trim()
+
+      if (loadModelUrl) {
+        await engineRef.value.assets.loadModelFromURL(
+          loadModelUrl,
+          options.loadModelExtension ?? undefined
+        )
+        statusMessage.value = `Loaded TSL hardening model ${loadModelUrl}`
+        syncRuntimeSnapshot(engineRef.value)
+        await nextTick()
+      }
+
+      const prepareSelectionName = options.prepareSelectionName?.trim()
+
+      if (prepareSelectionName) {
+        const selected = engineRef.value.selection.selectByName(prepareSelectionName)
+
+        if (selected) {
+          statusMessage.value = `Prepared TSL hardening selection ${prepareSelectionName}`
+          syncRuntimeSnapshot(engineRef.value)
+          await nextTick()
+        }
+      }
+
+      await runPhaseEScenario('phase-g-tsl-hardening')
       await nextTick()
 
       return {

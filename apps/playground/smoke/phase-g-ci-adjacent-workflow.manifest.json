@@ -30,6 +30,21 @@
       "successField": "ok"
     },
     {
+      "id": "phase-g-tsl-hardening-browser-smoke",
+      "kind": "browser-smoke",
+      "required": true,
+      "packageScript": "smoke:tsl-hardening-browser:serve",
+      "recommendedArgs": [],
+      "runnerArgs": [
+        "--serve",
+        "--summary-only"
+      ],
+      "runner": "scripts/run-phase-g-tsl-hardening-browser-smoke.mjs",
+      "manifest": "smoke/phase-g-tsl-hardening-smoke.manifest.json",
+      "summaryFields": "summaryFields",
+      "successField": "ok"
+    },
+    {
       "id": "phase-g-compute-hardening-browser-smoke",
       "kind": "browser-smoke",
       "required": true,
