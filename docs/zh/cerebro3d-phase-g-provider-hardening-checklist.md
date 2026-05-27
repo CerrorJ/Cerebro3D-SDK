@@ -141,12 +141,13 @@ G1.4 joint / sensor 评估：
 - playground 已新增 `phase-g-compute-hardening` scenario，验证 multi-dispatch task registration / contract / result。
 - 已新增 `apps/playground/scripts/run-phase-g-compute-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-compute-hardening-smoke.manifest.json`。
 - G6 CI-adjacent workflow 已串联 F6 provider smoke、G2 compute hardening smoke 与 G1 physics hardening smoke。
-- 当前默认 browser smoke 结果为 expected blocked：`2 passed / 1 blocked / 0 failed`，`ok=true`，用于表达 WebGL 默认 runtime 下 compute hardening 前提不足但契约完整。
+- playground compute hardening scenario 已新增 diagnostics summary step，browser smoke summary 可读取 `created/reused pipeline`、`created/reused bind group/layout` 与 `gpuErrorCount`。
+- 当前默认 browser smoke 结果为 expected blocked：`2 passed / 2 blocked / 0 failed`，`ok=true`，用于表达 WebGL 默认 runtime 下 compute hardening前提不足但契约完整。
 
 首批验收：
 
 - browser smoke 能区分 single-pass 与 multi-pass result signal。
-- coverage gate / CI-adjacent summary 可读取 compute hardening signal。
+- coverage gate / CI-adjacent summary 可读取 compute hardening result 与 diagnostics signal。
 - core 单测已覆盖 compute provider reuse metrics 与 awaited GPU error scope failure path。
 
 ## 7. G3 TSL Hardening

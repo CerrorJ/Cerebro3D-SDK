@@ -19,6 +19,7 @@ const REQUIRED_STEP_LABELS = [
   'Compute hardening task registration',
   'Compute hardening dispatch contract',
   'Compute hardening multi-dispatch result',
+  'Compute hardening diagnostics summary',
 ]
 
 async function main() {
@@ -112,7 +113,7 @@ async function launchPlaygroundServer(options) {
   return {
     state,
     cleanup: async () => {
-      child.kill()
+      await terminateChildProcess(child, state)
     },
   }
 }
@@ -151,7 +152,7 @@ async function launchBrowser(options) {
     debuggingUrl,
     state,
     cleanup: async () => {
-      child.kill()
+      await terminateChildProcess(child, state)
       await rm(userDataDir, { recursive: true, force: true })
     },
   }
@@ -316,13 +317,37 @@ function resolveComputeHardeningRunOutcome(evaluation) {
 function resolveComputeHardeningObservabilitySummary(report, steps) {
   const detailsByLabel = Object.fromEntries(steps.map((step) => [step.label, step.detail ?? '']))
   const dispatchDetail = detailsByLabel['Compute hardening multi-dispatch result'] ?? ''
+  const diagnosticsDetail = detailsByLabel['Compute hardening diagnostics summary'] ?? ''
 
   return {
     providerMode: report?.runtimeContext?.providers?.compute ?? '-',
     runtimeLabel: report?.runtimeContext?.runtimes?.compute ?? '-',
     dispatchCount: readFirstCount(dispatchDetail),
+    diagnostics: readComputeDiagnosticsSummary(diagnosticsDetail),
     dispatchDetail,
+    diagnosticsDetail,
   }
+}
+
+function readComputeDiagnosticsSummary(detail) {
+  return {
+    createdPipelineCount: readNamedCount(detail, 'createdPipelines'),
+    reusedPipelineCount: readNamedCount(detail, 'reusedPipelines'),
+    createdBindGroupLayoutCount: readNamedCount(detail, 'createdBindGroupLayouts'),
+    reusedBindGroupLayoutCount: readNamedCount(detail, 'reusedBindGroupLayouts'),
+    createdBindGroupCount: readNamedCount(detail, 'createdBindGroups'),
+    reusedBindGroupCount: readNamedCount(detail, 'reusedBindGroups'),
+    gpuErrorCount: readNamedCount(detail, 'gpuErrors'),
+  }
+}
+
+function readNamedCount(detail, name) {
+  if (typeof detail !== 'string') {
+    return 0
+  }
+
+  const match = detail.match(new RegExp(`${name}=(\\d+)`))
+  return match ? Number(match[1]) : 0
 }
 
 function readFirstCount(detail) {
@@ -583,6 +608,28 @@ function createChildProcessState(child) {
     state.signal = signal
   })
   return state
+}
+
+async function terminateChildProcess(child, state) {
+  if (!child.killed && !state.exited) {
+    child.kill()
+  }
+
+  await Promise.race([
+    waitForChildExit(child, state),
+    wait(2_000),
+  ])
+  child.unref?.()
+}
+
+function waitForChildExit(child, state) {
+  if (state.exited) {
+    return Promise.resolve()
+  }
+
+  return new Promise((resolvePromise) => {
+    child.once('exit', resolvePromise)
+  })
 }
 
 function formatExitedProcessError(label, state) {

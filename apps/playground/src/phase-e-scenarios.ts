@@ -1,4 +1,8 @@
-import { CerebroError, type CerebroEngine } from '@cerebro3d/core'
+import {
+  CerebroError,
+  type CerebroEngine,
+  type ComputeProviderDispatchMetricsSnapshot,
+} from '@cerebro3d/core'
 import {
   PHASE_E_DOGFOOD_IDS,
   preparePhaseEDogfoodPhysicsBody,
@@ -1113,6 +1117,9 @@ export async function runPhaseGComputeHardeningScenario(
     )
     const dispatchCount =
       dispatchedTask?.lastDispatchResult?.metrics.dispatchCount ?? 0
+    const diagnosticsSummary = formatComputeDiagnosticsSummary(
+      dispatchedTask?.lastDispatchResult?.metrics ?? null
+    )
 
     pushScenarioStep(
       scenario,
@@ -1123,6 +1130,13 @@ export async function runPhaseGComputeHardeningScenario(
         : 'Compute hardening task completed without a provider dispatch result snapshot.',
       'The G2 hardening smoke expects provider result metrics to distinguish single-dispatch from multi-dispatch execution.'
     )
+    pushScenarioStep(
+      scenario,
+      'Compute hardening diagnostics summary',
+      dispatchedTask?.lastDispatchResult ? 'passed' : 'failed',
+      diagnosticsSummary,
+      'The G2 hardening smoke expects provider diagnostics metrics for reuse and GPU error scope observability.'
+    )
   } catch (error) {
     const message = resolveScenarioErrorMessage(error)
     pushScenarioStep(
@@ -1132,6 +1146,13 @@ export async function runPhaseGComputeHardeningScenario(
       message,
       'A blocked result is acceptable on non-WebGPU runtimes or when compute prerequisites are unavailable; failed indicates a provider result regression.'
     )
+    pushScenarioStep(
+      scenario,
+      'Compute hardening diagnostics summary',
+      resolvePhaseEScenarioOutcome(message),
+      'Provider diagnostics metrics are unavailable because the compute task did not dispatch on this runtime.',
+      'The G2 hardening smoke still requires a diagnostics step so expected-blocked runtimes preserve the full automation contract.'
+    )
   }
 
   return buildScenarioResult(
@@ -1139,6 +1160,24 @@ export async function runPhaseGComputeHardeningScenario(
     'phase g compute hardening',
     'Completed the Phase G compute hardening path'
   )
+}
+
+function formatComputeDiagnosticsSummary(
+  metrics: ComputeProviderDispatchMetricsSnapshot | null
+): string {
+  if (!metrics) {
+    return 'No provider diagnostics metrics were reported.'
+  }
+
+  return [
+    `createdPipelines=${metrics.createdPipelineCount ?? 0}`,
+    `reusedPipelines=${metrics.reusedPipelineCount ?? 0}`,
+    `createdBindGroupLayouts=${metrics.createdBindGroupLayoutCount ?? 0}`,
+    `reusedBindGroupLayouts=${metrics.reusedBindGroupLayoutCount ?? 0}`,
+    `createdBindGroups=${metrics.createdBindGroupCount ?? 0}`,
+    `reusedBindGroups=${metrics.reusedBindGroupCount ?? 0}`,
+    `gpuErrors=${metrics.gpuErrorCount ?? 0}`,
+  ].join(', ')
 }
 
 export async function runPhaseGPhysicsHardeningScenario(

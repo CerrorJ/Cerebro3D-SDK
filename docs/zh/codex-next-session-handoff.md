@@ -1713,3 +1713,35 @@
   - 跑 core typecheck / full core test / playground build；
   - 提交当前 G2 diagnostics / reuse 批次；
   - 继续 G2 browser smoke summary 扩展，或转入 G3 / G4 hardening。
+
+## 85. 2026-05-27 Phase G G2 Compute Diagnostics Browser Summary
+
+- 已提交 G2 diagnostics / reuse 批次：
+  - `350a706 feat: harden phase g compute diagnostics`
+- 本轮继续收口 G2 browser automation：
+  - `phase-g-compute-hardening` scenario 新增 `Compute hardening diagnostics summary` step。
+  - expected-blocked runtime 下也会输出 diagnostics step，避免 manifest required step 缺失。
+  - `run-phase-g-compute-hardening-browser-smoke.mjs` 会解析 diagnostics detail：
+    - `createdPipelineCount`
+    - `reusedPipelineCount`
+    - `createdBindGroupLayoutCount`
+    - `reusedBindGroupLayoutCount`
+    - `createdBindGroupCount`
+    - `reusedBindGroupCount`
+    - `gpuErrorCount`
+  - smoke runner 清理逻辑新增 child process termination wait / unref，避免 Vite/Chrome 子进程在超时或清理阶段拖住命令退出。
+  - `phase-g-compute-hardening-smoke.manifest.json` 已把 diagnostics step 加入 required step labels。
+- 已验证：
+  - `node --check apps/playground/scripts/run-phase-g-compute-hardening-browser-smoke.mjs`
+  - `pnpm --filter playground run build`
+  - `node apps/playground/scripts/run-phase-g-compute-hardening-browser-smoke.mjs --serve --summary-only --timeout-ms 30000`
+    - `2 passed / 2 blocked / 0 failed`
+    - `expectedBlocked=true`
+    - `ok=true`
+  - `pnpm --filter playground run smoke:ci-adjacent -- --artifact-dir smoke/artifacts/phase-g-ci-adjacent-latest --summary-output smoke/artifacts/phase-g-ci-adjacent-latest/summary.json`
+    - `3 passed / 0 failed / 3 total`
+    - G2 compute hardening smoke `missingSummaryFields=[]`
+- 已清理 ignored smoke artifact 目录。
+- 下一步建议：
+  - 提交当前 G2 diagnostics browser summary 批次；
+  - 继续 G2 WebGPU runtime/browser path 或切入 G3 TSL hardening。
