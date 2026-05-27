@@ -194,7 +194,8 @@ G1.4 joint / sensor 评估：
 
 - 状态：multi-pass browser hardening smoke started。
 - playground 已新增 `phase-g-postfx-hardening` scenario，验证 provider attachment、compute/render multi-pass contract、apply result 与 metrics summary。
-- playground G4 hardening effect 绑定 1 个 compute pipeline 与 1 个 render pipeline，apply metrics 可读取 `pipelineCount`、`computePipelineCount`、`renderPipelineCount`、`submittedCommandBufferCount` 与 `gpuErrorCount`。
+- playground G4 hardening effect 绑定 1 个 compute pipeline 与 1 个 render pipeline，apply metrics 可读取 `pipelineCount`、`computePipelineCount`、`renderPipelineCount`、`createdPipelineCount`、`reusedPipelineCount`、`submittedCommandBufferCount` 与 `gpuErrorCount`。
+- core WebGPU PostFX provider 已新增 opt-in `reusePipelines` 与 `created/reused pipeline` metrics，用于区分 pipeline 创建与复用。
 - 已新增 `apps/playground/scripts/run-phase-g-postfx-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-postfx-hardening-smoke.manifest.json`。
 - G6 CI-adjacent workflow 已串联 F6 / G3 / G4 / G2 / G1 五条 smoke。
 - 当前默认 PostFX browser smoke 结果为 expected blocked：`2 passed / 3 blocked / 0 failed`，`ok=true`，并可读取 `pipelineCount=2`、`computePipelineCount=1`、`renderPipelineCount=1`。

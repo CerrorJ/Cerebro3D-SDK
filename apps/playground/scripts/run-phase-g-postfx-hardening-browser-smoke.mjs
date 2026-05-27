@@ -331,6 +331,8 @@ function resolvePostFXHardeningObservabilitySummary(report, steps) {
     computePipelineCount: Math.max(readNamedCount(contractDetail, 'compute'), metrics.computePipelineCount),
     renderPipelineCount: Math.max(readNamedCount(contractDetail, 'render'), metrics.renderPipelineCount),
     postProcessingBindingCount: metrics.postProcessingBindingCount,
+    createdPipelineCount: metrics.createdPipelineCount,
+    reusedPipelineCount: metrics.reusedPipelineCount,
     submittedCommandBufferCount: metrics.submittedCommandBufferCount,
     gpuErrorCount: metrics.gpuErrorCount,
     contractDetail,
@@ -345,6 +347,8 @@ function readPostFXMetricsSummary(detail) {
     postProcessingBindingCount: readNamedCount(detail, 'postProcessingBindings'),
     computePipelineCount: readNamedCount(detail, 'computePipelines'),
     renderPipelineCount: readNamedCount(detail, 'renderPipelines'),
+    createdPipelineCount: readNamedCount(detail, 'createdPipelines'),
+    reusedPipelineCount: readNamedCount(detail, 'reusedPipelines'),
     submittedCommandBufferCount: readNamedCount(detail, 'commandBuffers'),
     gpuErrorCount: readNamedCount(detail, 'gpuErrors'),
   }

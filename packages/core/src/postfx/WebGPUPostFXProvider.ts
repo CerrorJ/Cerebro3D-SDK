@@ -136,6 +136,8 @@ export interface WebGPUPostFXProviderPipelineRuntime {
   shaderModule: WebGPUPostFXShaderModule | null
   computePipeline: WebGPUPostFXComputePipeline | null
   renderPipeline: WebGPUPostFXRenderPipeline | null
+  createdPipeline: boolean
+  reusedPipeline: boolean
   commandEncoder: WebGPUPostFXCommandEncoder | null
   computePass: WebGPUPostFXComputePassEncoder | null
   renderPass: WebGPUPostFXRenderPassEncoder | null
@@ -155,6 +157,7 @@ export interface WebGPUPostFXProviderOptions {
   defaultColorFormat?: string
   autoDispatch?: boolean
   autoRender?: boolean
+  reusePipelines?: boolean
   awaitSubmittedWorkDone?: boolean
   errorScope?: WebGPUPostFXErrorScopeFilter | null
   awaitErrorScope?: boolean
@@ -190,15 +193,22 @@ interface WebGPUPostFXProviderEffectRuntimeEntry {
   pipelines: Map<string, WebGPUPostFXProviderPipelineRuntime>
 }
 
+interface WebGPUPostFXProviderPipelineCacheEntry {
+  shaderModule: WebGPUPostFXShaderModule | null
+  computePipeline: WebGPUPostFXComputePipeline | null
+  renderPipeline: WebGPUPostFXRenderPipeline | null
+}
+
 export function createWebGPUPostFXProvider(
   options: WebGPUPostFXProviderOptions
 ): WebGPUPostFXProviderContract {
   const effects = new Map<string, WebGPUPostFXProviderEffectRuntimeEntry>()
+  const pipelineCache = new Map<string, WebGPUPostFXProviderPipelineCacheEntry>()
 
   return {
     async createPipeline(context: WebGPUPostFXProviderPipelineContext): Promise<void> {
       const effectRuntime = getOrCreateEffectRuntime(effects, context)
-      const runtime = createPipelineRuntime(context, options)
+      const runtime = createPipelineRuntime(context, options, pipelineCache)
       effectRuntime.pipelines.set(context.pipeline.pipelineId, runtime)
       await options.createPipeline?.(clonePipelineContext(context), runtime)
     },
@@ -235,6 +245,12 @@ export function createWebGPUPostFXProvider(
             renderPipelineCount: pipelines.filter(
               (pipeline) => pipeline.renderPipeline !== null
             ).length,
+            createdPipelineCount: pipelines.filter(
+              (pipeline) => pipeline.createdPipeline
+            ).length,
+            reusedPipelineCount: pipelines.filter(
+              (pipeline) => pipeline.reusedPipeline
+            ).length,
             submittedCommandBufferCount: pipelines.filter(
               (pipeline) => pipeline.commandBuffer !== null
             ).length,
@@ -269,7 +285,8 @@ export function createWebGPUPostFXProvider(
 
 function createPipelineRuntime(
   context: WebGPUPostFXProviderPipelineContext,
-  options: WebGPUPostFXProviderOptions
+  options: WebGPUPostFXProviderOptions,
+  pipelineCache: Map<string, WebGPUPostFXProviderPipelineCacheEntry>
 ): WebGPUPostFXProviderPipelineRuntime {
   const descriptor = context.pipeline.providerDescriptor
 
@@ -282,6 +299,8 @@ function createPipelineRuntime(
       commandEncoder: null,
       computePass: null,
       renderPass: null,
+      createdPipeline: false,
+      reusedPipeline: false,
       commandBuffer: null,
       submittedWorkDone: null,
       gpuErrorScope: null,
@@ -291,6 +310,29 @@ function createPipelineRuntime(
   }
 
   const device = resolveDevice(options)
+  const reusableRuntime =
+    options.reusePipelines === true
+      ? pipelineCache.get(toPipelineCacheKey(context.pipeline)) ?? null
+      : null
+
+  if (reusableRuntime) {
+    return {
+      pipeline: clonePipelineBinding(context.pipeline),
+      shaderModule: reusableRuntime.shaderModule,
+      computePipeline: reusableRuntime.computePipeline,
+      renderPipeline: reusableRuntime.renderPipeline,
+      commandEncoder: null,
+      computePass: null,
+      renderPass: null,
+      createdPipeline: false,
+      reusedPipeline: true,
+      commandBuffer: null,
+      submittedWorkDone: null,
+      gpuErrorScope: null,
+      gpuError: null,
+      acquired: false,
+    }
+  }
 
   if (!device.createShaderModule) {
     throw new Error(
@@ -311,6 +353,14 @@ function createPipelineRuntime(
       ? createRenderPipeline(context, shaderModule, device, options)
       : null
 
+  if (options.reusePipelines === true) {
+    pipelineCache.set(toPipelineCacheKey(context.pipeline), {
+      shaderModule,
+      computePipeline,
+      renderPipeline,
+    })
+  }
+
   return {
     pipeline: clonePipelineBinding(context.pipeline),
     shaderModule,
@@ -319,12 +369,30 @@ function createPipelineRuntime(
     commandEncoder: null,
     computePass: null,
     renderPass: null,
+    createdPipeline: computePipeline !== null || renderPipeline !== null,
+    reusedPipeline: false,
     commandBuffer: null,
     submittedWorkDone: null,
     gpuErrorScope: null,
     gpuError: null,
     acquired: false,
   }
+}
+
+function toPipelineCacheKey(pipeline: WebGPUPostFXEffectPipelineBindingSnapshot): string {
+  const descriptor = pipeline.providerDescriptor
+
+  return JSON.stringify({
+    pipelineKind: pipeline.pipelineKind,
+    stage: pipeline.stage,
+    label: descriptor?.label ?? null,
+    shaderCode: descriptor?.shaderCode ?? null,
+    entryPoint: descriptor?.entryPoint ?? null,
+    workgroups: descriptor?.workgroups ?? null,
+    colorFormat: descriptor?.colorFormat ?? null,
+    depthFormat: descriptor?.depthFormat ?? null,
+    blendMode: descriptor?.blendMode ?? null,
+  })
 }
 
 async function executeEffectCommands(

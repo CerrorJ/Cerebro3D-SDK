@@ -1838,3 +1838,23 @@
     - F6 / G3 / G4 / G2 / G1 子 smoke 均 `missingSummaryFields=[]`
   - 下一步建议提交 G4 browser hardening start 批次；
   - 之后继续 G4 provider runtime path 的真实 WebGPU command submission / pipeline reuse hardening，或切入 G5 XR hardening。
+
+## 89. 2026-05-27 Phase G G4 WebGPU PostFX Pipeline Reuse Metrics
+
+- 本轮继续推进 G4 provider runtime hardening：
+  - `WebGPUPostFXProviderApplyMetrics` / snapshot 新增：
+    - `createdPipelineCount`
+    - `reusedPipelineCount`
+  - `createWebGPUPostFXProvider()` 新增 opt-in `reusePipelines`。
+  - provider 会按稳定 pipeline descriptor 复用 shader / compute / render pipeline runtime。
+  - 默认 apply result metrics 会输出 created / reused pipeline count。
+  - playground G4 hardening metrics summary 已读取 `createdPipelines` / `reusedPipelines`。
+- 已新增 core 单测：
+  - `reports webgpu post-fx pipeline reuse metrics`
+  - 验证两个不同 pipeline id、相同 provider descriptor 时只创建一次 GPU pipeline，第二个 runtime 计为 reused。
+- 已验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+- 下一步建议：
+  - 跑 core typecheck / playground build / G4 browser smoke；
+  - 通过后提交 G4 pipeline reuse metrics 批次；
+  - 之后继续 PostFX browser summary 的 command submission path，或开始 G5 XR hardening。

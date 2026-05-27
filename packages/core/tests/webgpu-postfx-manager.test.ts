@@ -1224,6 +1224,115 @@ describe('WebGPUPostFXManager', () => {
     )
   })
 
+  it('reports webgpu post-fx pipeline reuse metrics', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    const shaderModule = {}
+    const computePipeline = {}
+    const commandBuffers = [{}, {}]
+    const computePasses = [
+      {
+        setPipeline: vi.fn(),
+        dispatchWorkgroups: vi.fn(),
+        end: vi.fn(),
+      },
+      {
+        setPipeline: vi.fn(),
+        dispatchWorkgroups: vi.fn(),
+        end: vi.fn(),
+      },
+    ]
+    const commandEncoders = [
+      {
+        beginComputePass: vi.fn(() => computePasses[0]),
+        finish: vi.fn(() => commandBuffers[0]),
+      },
+      {
+        beginComputePass: vi.fn(() => computePasses[1]),
+        finish: vi.fn(() => commandBuffers[1]),
+      },
+    ]
+    const queue = {
+      submit: vi.fn(),
+    }
+    const createShaderModule = vi.fn(() => shaderModule)
+    const createComputePipeline = vi.fn(() => computePipeline)
+    const createCommandEncoder = vi
+      .fn()
+      .mockReturnValueOnce(commandEncoders[0])
+      .mockReturnValueOnce(commandEncoders[1])
+    const provider = createWebGPUPostFXProvider({
+      device: {
+        createShaderModule,
+        createComputePipeline,
+        createCommandEncoder,
+        queue,
+      },
+      autoDispatch: true,
+      reusePipelines: true,
+    })
+
+    manager.registerPipeline({
+      id: 'bloom-setup-a',
+      kind: 'compute',
+      stage: 'setup',
+      providerDescriptor: {
+        label: 'Bloom Setup Compute',
+        shaderCode: '@compute @workgroup_size(1) fn main() {}',
+        entryPoint: 'main',
+        workgroups: [1, 1, 1],
+      },
+    })
+    manager.registerPipeline({
+      id: 'bloom-setup-b',
+      kind: 'compute',
+      stage: 'setup',
+      providerDescriptor: {
+        label: 'Bloom Setup Compute',
+        shaderCode: '@compute @workgroup_size(1) fn main() {}',
+        entryPoint: 'main',
+        workgroups: [1, 1, 1],
+      },
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      provider,
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-setup-a',
+          stage: 'setup',
+          alias: 'first-pass',
+        },
+        {
+          pipelineId: 'bloom-setup-b',
+          stage: 'setup',
+          alias: 'second-pass',
+        },
+      ],
+      enable: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).resolves.toBeUndefined()
+
+    expect(createShaderModule).toHaveBeenCalledOnce()
+    expect(createComputePipeline).toHaveBeenCalledOnce()
+    expect(createCommandEncoder).toHaveBeenCalledTimes(2)
+    expect(queue.submit).toHaveBeenCalledWith([commandBuffers[0]])
+    expect(queue.submit).toHaveBeenCalledWith([commandBuffers[1]])
+    expect(computePasses[0].setPipeline).toHaveBeenCalledWith(computePipeline)
+    expect(computePasses[1].setPipeline).toHaveBeenCalledWith(computePipeline)
+    expect(manager.state.effects[0]?.lastApplyResult).toMatchObject({
+      metrics: {
+        pipelineCount: 2,
+        computePipelineCount: 2,
+        renderPipelineCount: 0,
+        createdPipelineCount: 1,
+        reusedPipelineCount: 1,
+        submittedCommandBufferCount: 2,
+        gpuErrorCount: 0,
+      },
+    })
+  })
+
   it('rolls back provider runtime when webgpu post-fx provider apply fails', async () => {
     const { manager, diagnosticsManager, postProcessingCoordinator } =
       createWebGPUPostFXManager('webgpu')

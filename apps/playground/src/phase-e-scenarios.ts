@@ -1311,6 +1311,8 @@ function formatPostFXHardeningMetricsSummary(
     `postProcessingBindings=${metrics.postProcessingBindingCount ?? 0}`,
     `computePipelines=${metrics.computePipelineCount ?? 0}`,
     `renderPipelines=${metrics.renderPipelineCount ?? 0}`,
+    `createdPipelines=${metrics.createdPipelineCount ?? 0}`,
+    `reusedPipelines=${metrics.reusedPipelineCount ?? 0}`,
     `commandBuffers=${metrics.submittedCommandBufferCount ?? 0}`,
     `gpuErrors=${metrics.gpuErrorCount ?? 0}`,
   ].join(', ')

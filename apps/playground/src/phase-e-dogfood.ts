@@ -54,6 +54,8 @@ const PHASE_E_DOGFOOD_POSTFX_PROVIDER = createBasicWebGPUPostFXProvider({
       renderPipelineCount: context.pipelineBindings.filter(
         (pipeline) => pipeline.pipelineKind === 'render'
       ).length,
+      createdPipelineCount: context.pipelineBindings.length,
+      reusedPipelineCount: 0,
       submittedCommandBufferCount: 0,
       gpuErrorCount: 0,
     },

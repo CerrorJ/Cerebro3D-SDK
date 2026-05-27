@@ -1578,6 +1578,8 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
           metrics.postProcessingBindingCount ?? postProcessingBindingCount,
         computePipelineCount: metrics.computePipelineCount,
         renderPipelineCount: metrics.renderPipelineCount,
+        createdPipelineCount: metrics.createdPipelineCount,
+        reusedPipelineCount: metrics.reusedPipelineCount,
         submittedCommandBufferCount: metrics.submittedCommandBufferCount,
         gpuErrorCount: metrics.gpuErrorCount,
         durationMs: metrics.durationMs ?? durationMs,
@@ -1599,6 +1601,8 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
         postProcessingBindingCount: null,
         computePipelineCount: null,
         renderPipelineCount: null,
+        createdPipelineCount: null,
+        reusedPipelineCount: null,
         submittedCommandBufferCount: null,
         gpuErrorCount: null,
         durationMs: null,
@@ -1648,6 +1652,20 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
         enableCount,
         metrics,
         'renderPipelineCount',
+        false
+      ),
+      createdPipelineCount: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'createdPipelineCount',
+        false
+      ),
+      reusedPipelineCount: this.toProviderApplyMetricValue(
+        effect,
+        enableCount,
+        metrics,
+        'reusedPipelineCount',
         false
       ),
       submittedCommandBufferCount: this.toProviderApplyMetricValue(

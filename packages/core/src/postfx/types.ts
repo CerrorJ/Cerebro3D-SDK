@@ -134,6 +134,8 @@ export interface WebGPUPostFXProviderApplyMetrics {
   postProcessingBindingCount?: number | null
   computePipelineCount?: number | null
   renderPipelineCount?: number | null
+  createdPipelineCount?: number | null
+  reusedPipelineCount?: number | null
   submittedCommandBufferCount?: number | null
   gpuErrorCount?: number | null
   durationMs?: number | null
@@ -225,6 +227,8 @@ export interface WebGPUPostFXProviderApplyMetricsSnapshot {
   postProcessingBindingCount: number | null
   computePipelineCount: number | null
   renderPipelineCount: number | null
+  createdPipelineCount: number | null
+  reusedPipelineCount: number | null
   submittedCommandBufferCount: number | null
   gpuErrorCount: number | null
   durationMs: number | null
