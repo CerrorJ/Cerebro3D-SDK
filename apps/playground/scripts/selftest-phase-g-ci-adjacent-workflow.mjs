@@ -4,7 +4,10 @@ import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { resolveMissingSummaryFields } from './run-phase-g-ci-adjacent-workflow.mjs'
+import {
+  resolveMissingSummaryFields,
+  resolveWorkflowStepResult,
+} from './run-phase-g-ci-adjacent-workflow.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const playgroundRoot = resolve(scriptDir, '..')
@@ -146,6 +149,110 @@ assertEqual(
   completeRequiredFields.length,
   0,
   'Expected complete summary payload to satisfy required fields.'
+)
+
+const sampleWorkflowManifest = {
+  artifactPolicy: {
+    requiredFields: ['outputSchemaVersion', 'ok', 'suggestedExitCode', 'reasons'],
+  },
+}
+const sampleStep = {
+  id: 'sample-step',
+  required: true,
+  runner: 'scripts/sample-runner.mjs',
+  manifest: 'smoke/sample-manifest.json',
+  summaryFields: 'summaryFields',
+  successField: 'ok',
+}
+const failedSummaryStep = resolveWorkflowStepResult({
+  workflowManifest: sampleWorkflowManifest,
+  step: sampleStep,
+  childResult: {
+    exitCode: 1,
+  },
+  summaryResult: {
+    ok: false,
+    value: null,
+    error: 'ENOENT: summary missing',
+  },
+  childManifestResult: {
+    ok: true,
+    value: {
+      summaryFields: ['outputSchemaVersion', 'ok', 'suggestedExitCode', 'reasons'],
+    },
+    error: null,
+  },
+  durationMs: 12,
+  fullOutput: '/tmp/sample.full.json',
+  summaryOutput: '/tmp/sample.summary.json',
+})
+
+assertEqual(
+  failedSummaryStep.ok,
+  false,
+  'Expected missing summary output to produce a structured failed step.'
+)
+assertEqual(
+  failedSummaryStep.reasons.includes('summary-read-failed'),
+  true,
+  'Expected missing summary output to expose summary-read-failed.'
+)
+assertEqual(
+  failedSummaryStep.reasons.includes('runner-exit-code'),
+  true,
+  'Expected non-zero runner exit code to be preserved.'
+)
+assertEqual(
+  failedSummaryStep.readErrors.summary,
+  'ENOENT: summary missing',
+  'Expected summary read errors to be preserved for diagnostics.'
+)
+
+const failedManifestStep = resolveWorkflowStepResult({
+  workflowManifest: sampleWorkflowManifest,
+  step: sampleStep,
+  childResult: {
+    exitCode: 0,
+  },
+  summaryResult: {
+    ok: true,
+    value: {
+      outputSchemaVersion: 1,
+      ok: true,
+      suggestedExitCode: 0,
+      reasons: [],
+    },
+    error: null,
+  },
+  childManifestResult: {
+    ok: false,
+    value: null,
+    error: 'Unexpected token',
+  },
+  durationMs: 8,
+  fullOutput: '/tmp/sample.full.json',
+  summaryOutput: '/tmp/sample.summary.json',
+})
+
+assertEqual(
+  failedManifestStep.ok,
+  false,
+  'Expected unreadable child manifests to produce a structured failed step.'
+)
+assertEqual(
+  failedManifestStep.suggestedExitCode,
+  1,
+  'Expected structured manifest failures to suggest a non-zero exit code.'
+)
+assertEqual(
+  failedManifestStep.reasons.includes('manifest-read-failed'),
+  true,
+  'Expected unreadable child manifests to expose manifest-read-failed.'
+)
+assertEqual(
+  failedManifestStep.reasons.includes('summary-field-missing'),
+  false,
+  'Expected manifest read failures not to invent child summary field failures.'
 )
 
 console.log('Phase G CI-adjacent workflow selftest passed.')

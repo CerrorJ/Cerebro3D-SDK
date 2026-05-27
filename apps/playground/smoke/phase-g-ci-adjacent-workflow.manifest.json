@@ -121,6 +121,10 @@
     "manifest-missing",
     "runner-missing",
     "package-script-missing",
-    "summary-field-missing"
+    "summary-field-missing",
+    "summary-read-failed",
+    "manifest-read-failed",
+    "runner-exit-code",
+    "workflow-step-failed"
   ]
 }

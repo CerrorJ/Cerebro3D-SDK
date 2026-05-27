@@ -76,18 +76,52 @@ async function runWorkflowStep(workflowManifest, step, fullOutput, summaryOutput
   ]
   const startedAt = Date.now()
   const childResult = await runNode(args)
-  const summary = await readJson(summaryOutput)
-  const childManifest = await readJson(resolve(playgroundRoot, step.manifest))
-  const summaryFields = childManifest[step.summaryFields] ?? []
+  const summaryResult = await readJsonResult(summaryOutput)
+  const childManifestResult = await readJsonResult(resolve(playgroundRoot, step.manifest))
+  const durationMs = Date.now() - startedAt
+
+  return resolveWorkflowStepResult({
+    workflowManifest,
+    step,
+    childResult,
+    summaryResult,
+    childManifestResult,
+    durationMs,
+    fullOutput,
+    summaryOutput,
+  })
+}
+
+export function resolveWorkflowStepResult({
+  workflowManifest,
+  step,
+  childResult,
+  summaryResult,
+  childManifestResult,
+  durationMs,
+  fullOutput,
+  summaryOutput,
+}) {
+  const summary = summaryResult.ok ? summaryResult.value : null
+  const childManifest = childManifestResult.ok ? childManifestResult.value : null
+  const summaryFields = childManifest?.[step.summaryFields] ?? []
   const missingSummaryFields = resolveMissingSummaryFields(
     summary,
     summaryFields,
     workflowManifest.artifactPolicy.requiredFields
   )
+  const summarySucceeded =
+    summary !== null &&
+    typeof summary === 'object' &&
+    Boolean(summary[step.successField])
   const stepOk =
-    Boolean(summary[step.successField]) &&
+    summarySucceeded &&
     childResult.exitCode === 0 &&
+    childManifestResult.ok &&
     missingSummaryFields.length === 0
+  const suggestedExitCode = stepOk
+    ? 0
+    : Math.max(1, Number(summary?.suggestedExitCode ?? childResult.exitCode ?? 1))
 
   return {
     id: step.id,
@@ -95,14 +129,20 @@ async function runWorkflowStep(workflowManifest, step, fullOutput, summaryOutput
     runner: step.runner,
     manifest: step.manifest,
     ok: stepOk,
-    suggestedExitCode: Number(summary.suggestedExitCode ?? childResult.exitCode),
+    suggestedExitCode,
     reasons: [
-      ...(Array.isArray(summary.reasons) ? summary.reasons : []),
+      ...(Array.isArray(summary?.reasons) ? summary.reasons : []),
       ...(childResult.exitCode === 0 ? [] : ['runner-exit-code']),
+      ...(summaryResult.ok ? [] : ['summary-read-failed']),
+      ...(childManifestResult.ok ? [] : ['manifest-read-failed']),
       ...(missingSummaryFields.length > 0 ? ['summary-field-missing'] : []),
     ],
     missingSummaryFields,
-    durationMs: Date.now() - startedAt,
+    readErrors: {
+      summary: summaryResult.ok ? null : summaryResult.error,
+      manifest: childManifestResult.ok ? null : childManifestResult.error,
+    },
+    durationMs,
     fullOutput,
     summaryOutput,
     summary,
@@ -206,6 +246,22 @@ function readArgValue(args, index, flag) {
 
 async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'))
+}
+
+async function readJsonResult(path) {
+  try {
+    return {
+      ok: true,
+      value: await readJson(path),
+      error: null,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      value: null,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
 }
 
 async function writeJsonArtifact(outputPath, payload) {
