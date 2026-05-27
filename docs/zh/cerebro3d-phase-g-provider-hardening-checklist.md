@@ -198,6 +198,9 @@ G1.4 joint / sensor 评估：
 - core WebGPU PostFX provider 已新增 opt-in `reusePipelines` 与 `created/reused pipeline` metrics，用于区分 pipeline 创建与复用。
 - core 单测已覆盖同一个 PostFX effect 内 compute pass -> render pass 的顺序 command submission，metrics 可区分 1 个 compute pipeline、1 个 render pipeline 与 2 个 command buffer。
 - 已新增 `apps/playground/scripts/run-phase-g-postfx-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-postfx-hardening-smoke.manifest.json`。
+- PostFX hardening browser runner 已新增 WebGPU 专用启动路径：显式 `--backend webgpu` 时使用 `--enable-unsafe-webgpu`，不再带 `--disable-gpu`。
+- 已新增 `smoke:postfx-hardening-browser:selftest` 与 `smoke:postfx-hardening-browser:webgpu`，用于区分默认 expected-blocked smoke 与显式 WebGPU smoke。
+- 当前显式 WebGPU browser smoke 结果：`5 passed / 0 blocked / 0 failed`，`hardeningReady=true`，并可读取 `pipelineCount=2`、`computePipelineCount=1`、`renderPipelineCount=1`、`createdPipelineCount=2`、`reusedPipelineCount=0`。
 - G6 CI-adjacent workflow 已串联 F6 / G3 / G4 / G2 / G1 五条 smoke。
 - 当前默认 PostFX browser smoke 结果为 expected blocked：`2 passed / 3 blocked / 0 failed`，`ok=true`，并可读取 `pipelineCount=2`、`computePipelineCount=1`、`renderPipelineCount=1`。
 

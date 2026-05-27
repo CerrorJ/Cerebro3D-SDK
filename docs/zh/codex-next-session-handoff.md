@@ -1881,3 +1881,32 @@
   - 跑 core typecheck / playground build / G4 browser smoke / CI-adjacent 聚合；
   - 通过后提交 mixed command submission 批次；
   - 之后继续把 G4 browser hardening 往真实 WebGPU backend `--backend webgpu` 专用路径推进，或切入 G5 XR hardening。
+
+## 91. 2026-05-27 Phase G G4 WebGPU Browser Launch Path
+
+- 已提交 mixed command submission 批次：
+  - `8e6247b test: cover mixed postfx command submission`
+- 本轮继续推进 G4 browser automation 的真实 WebGPU 启动路径：
+  - `run-phase-g-postfx-hardening-browser-smoke.mjs` 新增 `createBrowserLaunchArgs(...)`。
+  - 默认 smoke 仍保留 `--disable-gpu`，维持 WebGL expected-blocked 稳定路径。
+  - 显式 `--backend webgpu` 时改为使用 `--enable-unsafe-webgpu`，且不再传 `--disable-gpu`。
+  - 新增 `apps/playground/scripts/selftest-phase-g-postfx-hardening-browser-smoke.mjs`。
+  - 新增 package scripts：
+    - `smoke:postfx-hardening-browser:selftest`
+    - `smoke:postfx-hardening-browser:webgpu`
+- 当前推荐下一步：
+  - 已验证 selftest / node check / playground build。
+  - 已验证默认 `smoke:postfx-hardening-browser:serve` 保持 expected-blocked 稳定：
+    - `2 passed / 3 blocked / 0 failed`
+    - `expectedBlocked=true`
+    - `ok=true`
+  - 已验证显式 WebGPU 路径 `smoke:postfx-hardening-browser:webgpu`：
+    - `5 passed / 0 blocked / 0 failed`
+    - `hardeningReady=true`
+    - `pipelineCount=2`
+    - `computePipelineCount=1`
+    - `renderPipelineCount=1`
+    - `createdPipelineCount=2`
+    - `reusedPipelineCount=0`
+  - 下一步建议跑默认 CI-adjacent 聚合；
+  - 通过后提交 G4 WebGPU browser launch path 批次。

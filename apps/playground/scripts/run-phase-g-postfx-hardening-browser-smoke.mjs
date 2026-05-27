@@ -128,18 +128,7 @@ async function launchBrowser(options) {
 
   const userDataDir = await mkdtemp(join(tmpdir(), 'cerebro3d-postfx-smoke-'))
   const debuggingUrl = `http://127.0.0.1:${options.debugPort}`
-  const args = [
-    `--remote-debugging-port=${options.debugPort}`,
-    `--user-data-dir=${userDataDir}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-gpu',
-    'about:blank',
-  ]
-
-  if (!options.headed) {
-    args.splice(args.length - 1, 0, '--headless=new')
-  }
+  const args = createBrowserLaunchArgs(options, userDataDir)
 
   const child = spawn(browserPath, args, {
     stdio: ['ignore', 'ignore', 'pipe'],
@@ -407,6 +396,28 @@ function parseBrowserJsonResult(value) {
   }
 
   return JSON.parse(value)
+}
+
+function createBrowserLaunchArgs(options, userDataDir) {
+  const args = [
+    `--remote-debugging-port=${options.debugPort}`,
+    `--user-data-dir=${userDataDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+  ]
+
+  if (options.backend === 'webgpu') {
+    args.push('--enable-unsafe-webgpu')
+  } else {
+    args.push('--disable-gpu')
+  }
+
+  if (!options.headed) {
+    args.push('--headless=new')
+  }
+
+  args.push('about:blank')
+  return args
 }
 
 async function waitForCdp(debuggingUrl, timeoutMs, browserState) {
@@ -692,6 +703,7 @@ export {
   evaluatePostFXHardeningReport,
   resolvePostFXHardeningRunOutcome,
   createSummaryOutput,
+  createBrowserLaunchArgs,
 }
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
