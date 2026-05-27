@@ -1809,3 +1809,32 @@
 - 下一步建议：
   - 提交当前 G3 TSL browser hardening smoke 批次；
   - 继续 G3 真实 Three.js node material adapter path，或开始 G4 WebGPU PostFX hardening。
+
+## 88. 2026-05-27 Phase G G4 WebGPU PostFX Browser Hardening Start
+
+- 已提交 G3 TSL browser hardening smoke 批次：
+  - `aebbf97 feat: add phase g tsl hardening smoke`
+- 本轮开始 G4 WebGPU PostFX Hardening：
+  - playground 新增 `phase-g-postfx-hardening` scenario。
+  - playground G4 hardening effect 绑定 1 个 compute pipeline 与 1 个 render pipeline。
+  - `BasicWebGPUPostFXProvider` dogfood apply result 会输出 compute/render pipeline metrics。
+  - automation bridge 新增 `runPostFXHardening()`。
+  - 新增 `apps/playground/scripts/run-phase-g-postfx-hardening-browser-smoke.mjs`。
+  - 新增 `apps/playground/smoke/phase-g-postfx-hardening-smoke.manifest.json`。
+  - `apps/playground/package.json` 新增：
+    - `smoke:postfx-hardening-browser`
+    - `smoke:postfx-hardening-browser:serve`
+  - G6 CI-adjacent workflow 已串联 F6 / G3 / G4 / G2 / G1 五条 smoke。
+- 当前推荐下一步：
+  - 已验证 G4 runner 语法、core typecheck、playground build；
+  - 已验证 `pnpm --filter playground run smoke:postfx-hardening-browser:serve`：
+    - `2 passed / 3 blocked / 0 failed`
+    - `expectedBlocked=true`
+    - `ok=true`
+    - `pipelineCount=2`、`computePipelineCount=1`、`renderPipelineCount=1`
+  - 已验证完整 `smoke:ci-adjacent` 聚合：
+    - `5 passed / 0 failed / 5 total`
+    - `ok=true`
+    - F6 / G3 / G4 / G2 / G1 子 smoke 均 `missingSummaryFields=[]`
+  - 下一步建议提交 G4 browser hardening start 批次；
+  - 之后继续 G4 provider runtime path 的真实 WebGPU command submission / pipeline reuse hardening，或切入 G5 XR hardening。

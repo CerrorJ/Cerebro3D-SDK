@@ -20,7 +20,10 @@ export const PHASE_E_DOGFOOD_IDS = {
   computeHardeningTask: 'playground-phase-g-compute-hardening-task',
   tslGraph: 'playground-phase-e-graph',
   webgpuPipeline: 'playground-phase-e-postfx-pipeline',
+  webgpuHardeningComputePipeline: 'playground-phase-g-postfx-compute-pipeline',
+  webgpuHardeningRenderPipeline: 'playground-phase-g-postfx-render-pipeline',
   webgpuEffect: 'playground-phase-e-postfx-effect',
+  webgpuHardeningEffect: 'playground-phase-g-postfx-hardening-effect',
   xrReferenceSpace: 'playground-phase-e-xr-reference-space',
   xrHitTest: 'playground-phase-e-xr-hit-test',
   xrSession: 'playground-phase-e-xr-session',
@@ -38,7 +41,24 @@ export const PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES = {
 
 const PHASE_E_DOGFOOD_COMPUTE_PROVIDER = createBasicComputeProvider()
 const PHASE_E_DOGFOOD_TSL_PROVIDER = createBasicTSLProvider()
-const PHASE_E_DOGFOOD_POSTFX_PROVIDER = createBasicWebGPUPostFXProvider()
+const PHASE_E_DOGFOOD_POSTFX_PROVIDER = createBasicWebGPUPostFXProvider({
+  applyEffect: (context) => ({
+    status: 'applied',
+    label: context.effectLabel ?? context.effectId,
+    metrics: {
+      pipelineCount: context.pipelineBindings.length,
+      postProcessingBindingCount: context.postProcessingBindings.length,
+      computePipelineCount: context.pipelineBindings.filter(
+        (pipeline) => pipeline.pipelineKind === 'compute'
+      ).length,
+      renderPipelineCount: context.pipelineBindings.filter(
+        (pipeline) => pipeline.pipelineKind === 'render'
+      ).length,
+      submittedCommandBufferCount: 0,
+      gpuErrorCount: 0,
+    },
+  }),
+})
 const PHASE_E_DOGFOOD_XR_PROVIDER = createBasicXRRuntimeProvider()
 const PHASE_E_DOGFOOD_PHYSICS_PROVIDER = createRapierPhysicsProvider()
 
@@ -203,6 +223,79 @@ export function ensurePhaseEDogfoodBaseRegistrations(
         kind: 'output-style',
         alias: 'output-style',
         value: 'filmic',
+      },
+    ],
+    enable: () => undefined,
+    disable: () => undefined,
+  })
+
+  engine.webgpuPostfx.registerPipeline({
+    id: PHASE_E_DOGFOOD_IDS.webgpuHardeningComputePipeline,
+    label: 'Playground PostFX Compute Hardening Pipeline',
+    kind: 'compute',
+    stage: 'setup',
+    providerDescriptor: {
+      label: 'Playground PostFX Luminance Compute Pass',
+      shaderCode: '@compute @workgroup_size(8, 8, 1) fn main() {}',
+      entryPoint: 'main',
+      workgroups: [2, 2, 1],
+    },
+  })
+
+  engine.webgpuPostfx.registerPipeline({
+    id: PHASE_E_DOGFOOD_IDS.webgpuHardeningRenderPipeline,
+    label: 'Playground PostFX Render Hardening Pipeline',
+    kind: 'render',
+    stage: 'composite',
+    providerDescriptor: {
+      label: 'Playground PostFX Tonemap Render Pass',
+      shaderCode: '@fragment fn main() {}',
+      entryPoint: 'main',
+      colorFormat: 'rgba16float',
+      blendMode: 'alpha',
+    },
+  })
+
+  engine.webgpuPostfx.registerEffect({
+    id: PHASE_E_DOGFOOD_IDS.webgpuHardeningEffect,
+    label: 'Playground PostFX Multi-pass Hardening Effect',
+    provider: PHASE_E_DOGFOOD_POSTFX_PROVIDER,
+    pipelineBindings: [
+      {
+        pipelineId: PHASE_E_DOGFOOD_IDS.webgpuHardeningComputePipeline,
+        stage: 'setup',
+        alias: 'luminance-compute',
+      },
+      {
+        pipelineId: PHASE_E_DOGFOOD_IDS.webgpuHardeningRenderPipeline,
+        stage: 'composite',
+        alias: 'tonemap-render',
+      },
+    ],
+    postProcessingBindings: [
+      {
+        id: 'postfx-hardening-enabled',
+        kind: 'enabled',
+        alias: 'postfx-hardening-enabled',
+        value: true,
+      },
+      {
+        id: 'postfx-hardening-quality',
+        kind: 'quality-profile',
+        alias: 'quality-profile',
+        value: 'quality',
+      },
+      {
+        id: 'postfx-hardening-resolution-scale',
+        kind: 'resolution-scale',
+        alias: 'resolution-scale',
+        value: 1,
+      },
+      {
+        id: 'postfx-hardening-tone-mapping',
+        kind: 'tone-mapping',
+        alias: 'tone-mapping',
+        value: 'aces',
       },
     ],
     enable: () => undefined,

@@ -1,0 +1,44 @@
+{
+  "id": "phase-g-postfx-hardening-smoke",
+  "version": 1,
+  "outputSchemaVersion": 1,
+  "scenarioId": "phase-g-postfx-hardening",
+  "workflowId": "webgpu-postfx-multipass-hardening",
+  "description": "Browser smoke contract for Phase G G4 WebGPU PostFX multi-pass hardening.",
+  "requiredStepLabels": [
+    "PostFX hardening provider attachment",
+    "PostFX hardening multi-pass contract",
+    "PostFX hardening apply result",
+    "PostFX hardening metrics summary",
+    "PostFX hardening cleanup"
+  ],
+  "expectedBlockedStepLabels": [
+    "PostFX hardening apply result",
+    "PostFX hardening metrics summary"
+  ],
+  "failureStepLabels": [
+    "PostFX hardening provider attachment",
+    "PostFX hardening multi-pass contract"
+  ],
+  "artifactPolicy": {
+    "fullOutputFlag": "--output",
+    "summaryOutputFlag": "--summary-output",
+    "summaryOnlyFlag": "--summary-only",
+    "recommendedDirectory": "smoke/artifacts"
+  },
+  "summaryFields": [
+    "outputSchemaVersion",
+    "scenarioMatched",
+    "hardeningReady",
+    "expectedBlocked",
+    "status",
+    "counts",
+    "missingRequiredSteps",
+    "failedSteps",
+    "blockedSteps",
+    "observabilitySummary",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ]
+}

@@ -138,6 +138,7 @@ interface PlaygroundAutomationBridge {
     options?: PlaygroundAutomationProviderSmokeOptions
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
   runComputeHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
+  runPostFXHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
 }
 
 type PlaygroundRequestedBackend = 'auto' | 'webgl' | 'webgpu'
@@ -1859,6 +1860,22 @@ const publishPlaygroundAutomationBridge = () => {
       }
 
       await runPhaseEScenario('phase-g-compute-hardening')
+      await nextTick()
+
+      return {
+        ok: true,
+        ...createPlaygroundAutomationSnapshot(),
+      }
+    },
+    runPostFXHardening: async () => {
+      if (!engineRef.value) {
+        return {
+          ok: false,
+          ...createPlaygroundAutomationSnapshot(),
+        }
+      }
+
+      await runPhaseEScenario('phase-g-postfx-hardening')
       await nextTick()
 
       return {

@@ -2,6 +2,7 @@ import {
   CerebroError,
   type CerebroEngine,
   type ComputeProviderDispatchMetricsSnapshot,
+  type WebGPUPostFXProviderApplyMetricsSnapshot,
 } from '@cerebro3d/core'
 import {
   PHASE_E_DOGFOOD_IDS,
@@ -74,6 +75,7 @@ export interface PhaseEScenarioDefinition {
 export type PhaseEScenarioId =
   | 'phase-e-suite'
   | 'provider-smoke-suite'
+  | 'phase-g-postfx-hardening'
   | 'phase-g-tsl-hardening'
   | 'phase-g-compute-hardening'
   | 'phase-g-physics-hardening'
@@ -1181,6 +1183,139 @@ function formatComputeDiagnosticsSummary(
   ].join(', ')
 }
 
+export async function runPhaseGPostFXHardeningScenario(
+  engine: CerebroEngine
+): Promise<PhaseEScenarioRunResult> {
+  const scenario = createScenarioAccumulator(
+    'phase g postfx hardening running',
+    'This hardening path verifies that a provider-backed WebGPU PostFX effect exposes multi-pass pipeline metrics through the stable facade.'
+  )
+  const postfxEffect = engine.webgpuPostfx.state.effects.find(
+    (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuHardeningEffect
+  )
+
+  pushScenarioStep(
+    scenario,
+    'PostFX hardening provider attachment',
+    postfxEffect?.providerAttached ? 'passed' : 'failed',
+    postfxEffect?.providerAttached
+      ? 'PostFX hardening effect is registered with a provider adapter.'
+      : 'PostFX hardening effect is missing its provider adapter.',
+    'The G4 hardening path expects a provider-backed effect before enable.'
+  )
+
+  if (!postfxEffect?.providerAttached) {
+    return buildScenarioResult(
+      scenario,
+      'phase g postfx hardening',
+      'Completed the Phase G WebGPU PostFX hardening path'
+    )
+  }
+
+  const computePipelineCount = postfxEffect.boundPipelines.filter(
+    (pipeline) => pipeline.pipelineKind === 'compute'
+  ).length
+  const renderPipelineCount = postfxEffect.boundPipelines.filter(
+    (pipeline) => pipeline.pipelineKind === 'render'
+  ).length
+  const pipelineBindingCount = postfxEffect.boundPipelines.length
+
+  pushScenarioStep(
+    scenario,
+    'PostFX hardening multi-pass contract',
+    computePipelineCount >= 1 && renderPipelineCount >= 1 ? 'passed' : 'failed',
+    computePipelineCount >= 1 && renderPipelineCount >= 1
+      ? `PostFX hardening effect declares ${pipelineBindingCount} pipeline passes with compute=${computePipelineCount}, render=${renderPipelineCount}.`
+      : 'PostFX hardening effect does not declare both compute and render pipeline passes.',
+    'The G4 alpha path requires a visible multi-pass contract before runtime enable.'
+  )
+
+  try {
+    await engine.webgpuPostfx.enableEffect(PHASE_E_DOGFOOD_IDS.webgpuHardeningEffect)
+    const enabledEffect = engine.webgpuPostfx.state.effects.find(
+      (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuHardeningEffect
+    )
+    const metrics = enabledEffect?.lastApplyResult?.metrics ?? null
+
+    pushScenarioStep(
+      scenario,
+      'PostFX hardening apply result',
+      enabledEffect?.lastApplyResult ? 'passed' : 'failed',
+      enabledEffect?.lastApplyResult
+        ? `Provider reported ${enabledEffect.lastApplyResult.status} apply result for enable ${enabledEffect.lastApplyResult.enableCount}.`
+        : 'PostFX hardening effect completed without a provider apply result snapshot.',
+      'The G4 hardening smoke expects provider apply result observability.'
+    )
+    pushScenarioStep(
+      scenario,
+      'PostFX hardening metrics summary',
+      metrics &&
+        (metrics.pipelineCount ?? 0) >= 2 &&
+        (metrics.computePipelineCount ?? 0) >= 1 &&
+        (metrics.renderPipelineCount ?? 0) >= 1
+        ? 'passed'
+        : 'failed',
+      formatPostFXHardeningMetricsSummary(metrics),
+      'The G4 hardening smoke expects metrics that distinguish compute pipeline, render pipeline, command buffer, and GPU error counts.'
+    )
+
+    await engine.webgpuPostfx.disableEffect(PHASE_E_DOGFOOD_IDS.webgpuHardeningEffect)
+    pushScenarioStep(
+      scenario,
+      'PostFX hardening cleanup',
+      'passed',
+      'Disabled provider-backed PostFX hardening effect cleanly.',
+      'Cleanup should release provider pipeline runtime and post-processing bindings.'
+    )
+  } catch (error) {
+    const message = resolveScenarioErrorMessage(error)
+    pushScenarioStep(
+      scenario,
+      'PostFX hardening apply result',
+      resolvePhaseEScenarioOutcome(message),
+      message,
+      'A blocked result is acceptable on non-WebGPU runtimes or when PostFX prerequisites are unavailable; failed indicates a provider result regression.'
+    )
+    pushScenarioStep(
+      scenario,
+      'PostFX hardening metrics summary',
+      resolvePhaseEScenarioOutcome(message),
+      'Provider apply metrics are unavailable because the PostFX effect did not enable on this runtime.',
+      'The G4 hardening smoke still requires a metrics step so expected-blocked runtimes preserve the full automation contract.'
+    )
+    pushScenarioStep(
+      scenario,
+      'PostFX hardening cleanup',
+      resolvePhaseEScenarioOutcome(message),
+      'Provider-backed PostFX hardening effect was not enabled, so cleanup had no runtime to release.',
+      'Cleanup remains part of the G4 smoke contract even when enable is expected-blocked.'
+    )
+  }
+
+  return buildScenarioResult(
+    scenario,
+    'phase g postfx hardening',
+    'Completed the Phase G WebGPU PostFX hardening path'
+  )
+}
+
+function formatPostFXHardeningMetricsSummary(
+  metrics: WebGPUPostFXProviderApplyMetricsSnapshot | null
+): string {
+  if (!metrics) {
+    return 'No provider apply metrics were reported.'
+  }
+
+  return [
+    `pipelines=${metrics.pipelineCount ?? 0}`,
+    `postProcessingBindings=${metrics.postProcessingBindingCount ?? 0}`,
+    `computePipelines=${metrics.computePipelineCount ?? 0}`,
+    `renderPipelines=${metrics.renderPipelineCount ?? 0}`,
+    `commandBuffers=${metrics.submittedCommandBufferCount ?? 0}`,
+    `gpuErrors=${metrics.gpuErrorCount ?? 0}`,
+  ].join(', ')
+}
+
 export async function runPhaseGTSLHardeningScenario(
   engine: CerebroEngine
 ): Promise<PhaseEScenarioRunResult> {
@@ -1499,6 +1634,18 @@ const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
     runningExpectation:
       'This smoke path exercises provider-backed samples across Phase F. Expected blocked results remain acceptable when backend, browser API, or selection preconditions are missing; unexpected failures indicate provider adapter regressions.',
     run: runPhaseFProviderSmokeScenario,
+  },
+  {
+    id: 'phase-g-postfx-hardening',
+    title: 'Phase G PostFX Hardening',
+    buttonLabel: 'Run PostFX Hardening',
+    description:
+      'Exercise the WebGPU PostFX provider against a multi-pass hardening effect.',
+    recommended: true,
+    runningLabel: 'phase g postfx hardening running',
+    runningExpectation:
+      'This hardening path expects WebGPU PostFX support. Blocked is acceptable when the runtime backend cannot enable PostFX; failed indicates a multi-pass provider result regression.',
+    run: runPhaseGPostFXHardeningScenario,
   },
   {
     id: 'phase-g-tsl-hardening',

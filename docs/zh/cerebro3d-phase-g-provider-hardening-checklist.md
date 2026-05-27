@@ -34,7 +34,7 @@
 | G1 Physics Hardening | alpha complete | 已完成 contact pair fixture、collision/material/filter 深测、observability summary 与 joint / sensor contract proposal |
 | G2 Compute Hardening | in progress | 已启动 multi-dispatch contract，并接入 playground/browser hardening smoke |
 | G3 TSL Hardening | pending | 接真实 Three.js node material graph adapter path |
-| G4 WebGPU PostFX Hardening | pending | 补 render graph、multi-pass、pipeline reuse、GPU error scope |
+| G4 WebGPU PostFX Hardening | started | 已启动 multi-pass contract 与 browser hardening smoke |
 | G5 XR Hardening | pending | 补真实设备 smoke、session render loop、secure context / permission 口径 |
 | G6 Automation / CI-adjacent | in progress | 已新增 F6 / G1 smoke CI-adjacent workflow manifest、selftest 与 manifest-driven summary validation |
 
@@ -190,6 +190,15 @@ G1.4 joint / sensor 评估：
 - browser smoke 能验证 multi-pass postfx result。
 - apply result metrics 能区分 render pipeline / compute pipeline / command buffer。
 
+当前进展：
+
+- 状态：multi-pass browser hardening smoke started。
+- playground 已新增 `phase-g-postfx-hardening` scenario，验证 provider attachment、compute/render multi-pass contract、apply result 与 metrics summary。
+- playground G4 hardening effect 绑定 1 个 compute pipeline 与 1 个 render pipeline，apply metrics 可读取 `pipelineCount`、`computePipelineCount`、`renderPipelineCount`、`submittedCommandBufferCount` 与 `gpuErrorCount`。
+- 已新增 `apps/playground/scripts/run-phase-g-postfx-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-postfx-hardening-smoke.manifest.json`。
+- G6 CI-adjacent workflow 已串联 F6 / G3 / G4 / G2 / G1 五条 smoke。
+- 当前默认 PostFX browser smoke 结果为 expected blocked：`2 passed / 3 blocked / 0 failed`，`ok=true`，并可读取 `pipelineCount=2`、`computePipelineCount=1`、`renderPipelineCount=1`。
+
 ## 9. G5 XR Hardening
 
 目标：
@@ -217,11 +226,11 @@ G1.4 joint / sensor 评估：
 - 状态：aggregate workflow ready。
 - 已生成 G 阶段 smoke manifest。
 - hardening smoke 支持 `outputSchemaVersion`、`ok`、`suggestedExitCode`、`reasons`。
-- 已新增 `apps/playground/smoke/phase-g-ci-adjacent-workflow.manifest.json`，串联 F6 provider browser smoke 与 G1 physics hardening browser smoke。
+- 已新增 `apps/playground/smoke/phase-g-ci-adjacent-workflow.manifest.json`，串联 F6 provider browser smoke 与 G1/G2/G3/G4 hardening browser smoke。
 - 已新增 `pnpm --filter playground run smoke:ci-adjacent:selftest`。
 - 已新增 `pnpm --filter playground run smoke:ci-adjacent`，可顺序执行 F6 / G1 smoke 并产出统一 summary。
 - aggregate runner 已读取子 smoke manifest 的 summary field contract，并把缺失字段标记为 `summary-field-missing`，避免缺字段 summary 被误判为通过。
-- 当前 aggregate workflow 结果：`2 passed / 0 failed / 2 total`，`ok=true`。
+- 当前 aggregate workflow 结果：`5 passed / 0 failed / 5 total`，`ok=true`。
 - 默认本地环境可跑出稳定 expected blocked / passed 结果。
 
 ## 11. 阶段 G 验收口径
