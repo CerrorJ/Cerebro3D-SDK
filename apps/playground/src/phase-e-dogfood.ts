@@ -313,6 +313,23 @@ export async function preparePhaseEDogfoodTSLGraph(
     id: PHASE_E_DOGFOOD_IDS.tslGraph,
     label: 'Playground Selection Graph',
     provider: PHASE_E_DOGFOOD_TSL_PROVIDER,
+    nodes: [
+      {
+        id: 'selection-color',
+        label: 'Selection Color',
+        kind: 'input',
+      },
+      {
+        id: 'selection-material',
+        label: 'Selection Material',
+        kind: 'material',
+      },
+      {
+        id: 'selection-output',
+        label: 'Selection Output',
+        kind: 'output',
+      },
+    ],
     materialBindings: [
       {
         objectId: selection.objectId,

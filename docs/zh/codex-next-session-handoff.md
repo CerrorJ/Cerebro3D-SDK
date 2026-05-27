@@ -1745,3 +1745,34 @@
 - 下一步建议：
   - 提交当前 G2 diagnostics browser summary 批次；
   - 继续 G2 WebGPU runtime/browser path 或切入 G3 TSL hardening。
+
+## 86. 2026-05-27 Phase G G3 TSL Graph Detail Snapshot
+
+- 本轮开始 G3 TSL Hardening：
+  - `TSLGraphDefinition` 新增可选 `nodes`。
+  - 新增稳定 facade 类型：
+    - `TSLGraphNodeKind`
+    - `TSLGraphNodeDefinition`
+    - `TSLGraphNodeSnapshot`
+  - `TSLGraphSnapshot` 新增：
+    - `graphNodeCount`
+    - `graphNodes`
+  - `TSLProviderGraphContext` 新增 `graphNodes`，provider 可读取稳定 graph detail，但不会拿到真实 Three.js node material / graph runtime object。
+  - `TSLProviderActivationMetrics` / snapshot 新增 `graphNodeCount`。
+  - `BasicTSLProvider` runtime snapshot 已保存并克隆 `graphNodes`。
+  - public exports 已补新增 TSL graph node 类型。
+  - playground dogfood TSL graph 已声明 3 个 graph nodes。
+  - Phase F provider smoke 的 TSL activation result detail 现在会输出 graph node count。
+- 已新增 / 更新测试：
+  - `packages/core/tests/tsl-manager.test.ts` 覆盖 graph node snapshot、provider context、BasicTSLProvider snapshot、activation metrics。
+- 已验证：
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/tsl-manager.test.ts`
+  - `pnpm --filter @cerebro3d/core test`
+  - `pnpm --filter playground run build`
+  - `pnpm --filter playground run smoke:provider-browser:serve`
+    - 当前默认无 selection，因此 TSL provider 仍 expected-blocked；
+    - smoke 本身 `ok=true`。
+- 下一步建议：
+  - 提交当前 G3 graph detail snapshot 批次；
+  - 继续做一个不依赖手动 selection 的 G3 TSL browser hardening scenario，让 graph detail summary 进入 CI-adjacent 自动化。

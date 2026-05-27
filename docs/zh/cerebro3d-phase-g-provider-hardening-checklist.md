@@ -163,6 +163,16 @@ G1.4 joint / sensor 评估：
 - playground fixture 能验证真实 node material apply / cleanup。
 - smoke 输出 `activation:<status>` 之外的 graph detail summary。
 
+当前进展：
+
+- 状态：graph detail snapshot started。
+- `TSLGraphDefinition` 已新增可选 `nodes`，通过 `TSLGraphNodeSnapshot` 暴露稳定 graph detail。
+- `TSLProviderGraphContext` 已向 provider 传入 `graphNodes`，仍不暴露真实 node material / graph runtime object。
+- `TSLProviderActivationMetrics` / snapshot 已新增 `graphNodeCount`。
+- `BasicTSLProvider` runtime snapshot 已保存并克隆 `graphNodes`。
+- playground dogfood TSL graph 已声明 3 个 graph nodes，Phase F provider smoke 的 TSL activation result detail 会输出 graph node count。
+- core 单测已覆盖 graph node snapshot、provider context 与 activation metrics。
+
 ## 8. G4 WebGPU PostFX Hardening
 
 目标：

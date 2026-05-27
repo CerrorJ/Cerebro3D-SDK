@@ -9,6 +9,8 @@ import type { ObjectManager } from '../scene/ObjectManager'
 import type {
   TSLGraphBackend,
   TSLGraphDefinition,
+  TSLGraphNodeDefinition,
+  TSLGraphNodeSnapshot,
   TSLGraphRuntimeBindingContext,
   TSLGraphRuntimeBindingDefinition,
   TSLGraphRuntimeBindingSnapshot,
@@ -53,6 +55,7 @@ interface InternalTSLGraphEntry {
   label: string | null
   backend: TSLGraphBackend
   provider: TSLProvider | null
+  nodes: TSLGraphNodeSnapshot[]
   materialBindings: TSLMaterialBindingDefinition[]
   runtimeBindings: TSLGraphRuntimeBindingDefinition[]
   coordinate: TSLGraphDefinition['coordinate']
@@ -140,6 +143,7 @@ export class TSLManager implements LifecycleParticipant {
       label: definition.label?.trim() || null,
       backend: definition.backend ?? 'webgpu',
       provider: definition.provider ?? null,
+      nodes: this.toGraphNodeSnapshots(id, definition.nodes ?? []),
       materialBindings: definition.materialBindings ?? [],
       runtimeBindings: definition.runtimeBindings ?? [],
       coordinate: definition.coordinate,
@@ -168,6 +172,7 @@ export class TSLManager implements LifecycleParticipant {
         graphId: id,
         backend: entry.backend,
         providerAttached: Boolean(entry.provider),
+        graphNodeCount: entry.nodes.length,
         materialBindingCount: entry.materialBindings.length,
         runtimeBindingCount: entry.runtimeBindings.length,
       },
@@ -334,6 +339,7 @@ export class TSLManager implements LifecycleParticipant {
         providerActivation,
         entry.lastDurationMs,
         resolvedMaterialBindings.length,
+        entry.nodes.length,
         resolvedRuntimeBindings.length
       )
 
@@ -501,6 +507,8 @@ export class TSLManager implements LifecycleParticipant {
       lastDeactivatedAt: graph.lastDeactivatedAt,
       lastDurationMs: graph.lastDurationMs,
       lastErrorMessage: graph.lastErrorMessage,
+      graphNodeCount: graph.nodes.length,
+      graphNodes: graph.nodes.map((node) => ({ ...node })),
       boundObjectCount: graph.boundObjects.length,
       boundObjects: graph.boundObjects.map((boundObject) => this.toBoundObjectSnapshot(boundObject)),
       boundRuntimeBindingCount: graph.boundRuntimeBindings.length,
@@ -592,6 +600,7 @@ export class TSLManager implements LifecycleParticipant {
     progress: TSLProviderActivationProgress | null,
     durationMs: number,
     materialBindingCount: number,
+    graphNodeCount: number,
     runtimeBindingCount: number
   ): TSLProviderActivationResultSnapshot | null {
     if (!entry.provider || !progress) {
@@ -615,6 +624,7 @@ export class TSLManager implements LifecycleParticipant {
           ? 'applied'
           : snapshot.status,
       metrics: {
+        graphNodeCount: snapshot.metrics.graphNodeCount ?? graphNodeCount,
         materialBindingCount:
           snapshot.metrics.materialBindingCount ?? materialBindingCount,
         runtimeBindingCount:
@@ -688,6 +698,7 @@ export class TSLManager implements LifecycleParticipant {
         materialBindingCount: null,
         runtimeBindingCount: null,
         materialOverrideCount: null,
+        graphNodeCount: null,
         appliedObjectCount: null,
         durationMs: null,
       }
@@ -710,6 +721,13 @@ export class TSLManager implements LifecycleParticipant {
     }
 
     return {
+      graphNodeCount: this.toProviderActivationMetricValue(
+        entry,
+        activation,
+        metrics,
+        'graphNodeCount',
+        false
+      ),
       materialBindingCount: this.toProviderActivationMetricValue(
         entry,
         activation,
@@ -872,6 +890,7 @@ export class TSLManager implements LifecycleParticipant {
       graphId: entry.id,
       graphLabel: entry.label,
       activation,
+      graphNodes: entry.nodes.map((node) => ({ ...node })),
       materialBindings: materialBindings.map((binding) =>
         this.toBoundObjectSnapshot(binding)
       ),
@@ -1344,6 +1363,56 @@ export class TSLManager implements LifecycleParticipant {
       activation,
       runtimeBindings,
     }
+  }
+
+  private toGraphNodeSnapshots(
+    graphId: string,
+    nodes: TSLGraphNodeDefinition[]
+  ): TSLGraphNodeSnapshot[] {
+    const snapshots: TSLGraphNodeSnapshot[] = []
+    const nodeIds = new Set<string>()
+
+    for (const node of nodes) {
+      const id = node.id.trim()
+
+      if (id.length === 0) {
+        this.throwStructuredError({
+          code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+          level: 'error',
+          message: `TSL graph "${graphId}" contains an empty graph node id.`,
+          module: 'TSLManager',
+          phase: 'runtime',
+          action: 'registerGraph',
+          context: {
+            graphId,
+          },
+        })
+      }
+
+      if (nodeIds.has(id)) {
+        this.throwStructuredError({
+          code: TSL_ERROR_CODES.GRAPH_BINDING_FAILED,
+          level: 'error',
+          message: `TSL graph "${graphId}" contains a duplicated graph node id "${id}".`,
+          module: 'TSLManager',
+          phase: 'runtime',
+          action: 'registerGraph',
+          context: {
+            graphId,
+            nodeId: id,
+          },
+        })
+      }
+
+      nodeIds.add(id)
+      snapshots.push({
+        id,
+        label: node.label?.trim() || null,
+        kind: node.kind,
+      })
+    }
+
+    return snapshots
   }
 
   private toObjectTransformSnapshot(object: {

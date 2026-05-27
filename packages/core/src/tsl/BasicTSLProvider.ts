@@ -1,5 +1,6 @@
 import type {
   TSLGraphRuntimeBindingSnapshot,
+  TSLGraphNodeSnapshot,
   TSLMaterialBindingSnapshot,
   TSLObjectTransformSnapshot,
   TSLProvider,
@@ -25,6 +26,7 @@ export interface BasicTSLProviderGraphSnapshot {
   graphId: string
   graphLabel: string | null
   activation: number
+  graphNodes: TSLGraphNodeSnapshot[]
   materialBindings: TSLMaterialBindingSnapshot[]
   runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
   materialOverrideCount: number
@@ -44,6 +46,7 @@ interface BasicTSLProviderGraphRuntime {
   graphId: string
   graphLabel: string | null
   activation: number
+  graphNodes: TSLGraphNodeSnapshot[]
   materialBindings: TSLMaterialBindingSnapshot[]
   runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
   materialOverrideCount: number
@@ -63,6 +66,7 @@ export function createBasicTSLProvider(
         graphId: context.graphId,
         graphLabel: context.graphLabel,
         activation: context.activation,
+        graphNodes: context.graphNodes.map(cloneGraphNode),
         materialBindings: context.materialBindings.map(cloneMaterialBinding),
         runtimeBindings: context.runtimeBindings.map(cloneRuntimeBinding),
         materialOverrideCount: 0,
@@ -108,6 +112,7 @@ export function createBasicTSLProvider(
           graphId: graph.graphId,
           graphLabel: graph.graphLabel,
           activation: graph.activation,
+          graphNodes: graph.graphNodes.map(cloneGraphNode),
           materialBindings: graph.materialBindings.map(cloneMaterialBinding),
           runtimeBindings: graph.runtimeBindings.map(cloneRuntimeBinding),
           materialOverrideCount: graph.materialOverrideCount,
@@ -129,6 +134,7 @@ function getOrCreateGraphRuntime(
       graphId: context.graphId,
       graphLabel: context.graphLabel,
       activation: context.activation,
+      graphNodes: context.graphNodes.map(cloneGraphNode),
       materialBindings: context.materialBindings.map(cloneMaterialBinding),
       runtimeBindings: context.runtimeBindings.map(cloneRuntimeBinding),
       materialOverrideCount: 0,
@@ -146,6 +152,7 @@ function toGraphRuntimeKey(context: { graphId: string; activation: number }): st
 function cloneGraphContext(context: TSLProviderGraphContext): TSLProviderGraphContext {
   return {
     ...context,
+    graphNodes: context.graphNodes.map(cloneGraphNode),
     materialBindings: context.materialBindings.map(cloneMaterialBinding),
     runtimeBindings: context.runtimeBindings.map(cloneRuntimeBinding),
   }
@@ -163,6 +170,10 @@ function cloneMaterialOverrideContext(
 
 function cloneApplyContext(context: TSLProviderApplyContext): TSLProviderApplyContext {
   return cloneMaterialOverrideContext(context)
+}
+
+function cloneGraphNode(node: TSLGraphNodeSnapshot): TSLGraphNodeSnapshot {
+  return { ...node }
 }
 
 function cloneMaterialBinding(

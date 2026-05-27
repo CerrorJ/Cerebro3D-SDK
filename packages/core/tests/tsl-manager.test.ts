@@ -118,6 +118,8 @@ describe('TSLManager', () => {
           lastDeactivatedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          graphNodeCount: 0,
+          graphNodes: [],
           boundObjectCount: 0,
           boundObjects: [],
           boundRuntimeBindingCount: 0,
@@ -266,6 +268,17 @@ describe('TSLManager', () => {
       id: 'toon-surface',
       label: 'Toon Surface',
       provider,
+      nodes: [
+        {
+          id: 'base-color',
+          label: 'Base Color',
+          kind: 'input',
+        },
+        {
+          id: 'toon-material',
+          kind: 'material',
+        },
+      ],
       materialBindings: [
         {
           objectName: 'hero',
@@ -308,6 +321,18 @@ describe('TSLManager', () => {
       graphId: 'toon-surface',
       graphLabel: 'Toon Surface',
       activation: 1,
+      graphNodes: [
+        {
+          id: 'base-color',
+          label: 'Base Color',
+          kind: 'input',
+        },
+        {
+          id: 'toon-material',
+          label: null,
+          kind: 'material',
+        },
+      ],
       materialBindings: [materialBinding],
       runtimeBindings: [runtimeBinding],
     })
@@ -333,6 +358,7 @@ describe('TSLManager', () => {
         status: 'applied',
         label: 'Toon Surface',
         metrics: {
+          graphNodeCount: 2,
           materialBindingCount: 1,
           runtimeBindingCount: 1,
           materialOverrideCount: 1,
@@ -397,6 +423,16 @@ describe('TSLManager', () => {
       id: 'basic-toon',
       label: 'Basic Toon',
       provider,
+      nodes: [
+        {
+          id: 'input-color',
+          kind: 'input',
+        },
+        {
+          id: 'output-surface',
+          kind: 'output',
+        },
+      ],
       materialBindings: [
         {
           objectName: 'hero',
@@ -419,6 +455,18 @@ describe('TSLManager', () => {
           graphId: 'basic-toon',
           graphLabel: 'Basic Toon',
           activation: 1,
+          graphNodes: [
+            {
+              id: 'input-color',
+              label: null,
+              kind: 'input',
+            },
+            {
+              id: 'output-surface',
+              label: null,
+              kind: 'output',
+            },
+          ],
           materialOverrideCount: 1,
           appliedObjectIds: [mesh.uuid],
           materialBindings: [
@@ -445,6 +493,7 @@ describe('TSLManager', () => {
         status: 'applied',
         label: 'Basic Toon',
         metrics: {
+          graphNodeCount: 2,
           materialBindingCount: 1,
           runtimeBindingCount: 0,
           materialOverrideCount: 1,
@@ -482,6 +531,7 @@ describe('TSLManager', () => {
         status: 'compiled' as const,
         label: '  Toon Compile  ',
         metrics: {
+          graphNodeCount: 0,
           materialBindingCount: 1,
           runtimeBindingCount: 0,
           durationMs: 0.5,
@@ -842,6 +892,8 @@ describe('TSLManager', () => {
           lastDeactivatedAt: null,
           lastDurationMs: null,
           lastErrorMessage: null,
+          graphNodeCount: 0,
+          graphNodes: [],
           boundObjectCount: 0,
           boundObjects: [],
           boundRuntimeBindingCount: 0,

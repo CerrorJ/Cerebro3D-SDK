@@ -815,7 +815,7 @@ export async function runPhaseFProviderSmokeScenario(
           'TSL provider activation result',
           activatedGraph?.lastActivationResult ? 'passed' : 'blocked',
           activatedGraph?.lastActivationResult
-            ? `Provider reported ${activatedGraph.lastActivationResult.status} activation result for activation ${activatedGraph.lastActivationResult.activation}.`
+            ? `Provider reported ${activatedGraph.lastActivationResult.status} activation result for activation ${activatedGraph.lastActivationResult.activation} with ${activatedGraph.lastActivationResult.metrics.graphNodeCount ?? activatedGraph.graphNodeCount} graph nodes.`
             : 'TSL provider activation completed without a provider activation result snapshot.',
           'Expected from Phase F TSL providers; blocked remains acceptable for older provider adapters that activate successfully without returning observability metadata.'
         )

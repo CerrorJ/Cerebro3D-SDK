@@ -4,6 +4,8 @@ export type TSLGraphBackend = 'webgpu'
 
 export type TSLGraphStatus = 'idle' | 'activating' | 'active' | 'failed'
 
+export type TSLGraphNodeKind = 'input' | 'operator' | 'material' | 'output'
+
 export interface TSLObjectTransformSnapshot {
   position: [number, number, number]
   rotation: [number, number, number]
@@ -40,6 +42,18 @@ export interface TSLGraphRuntimeBindingSnapshot {
   transform: TSLObjectTransformSnapshot
 }
 
+export interface TSLGraphNodeDefinition {
+  id: string
+  label?: string | null
+  kind: TSLGraphNodeKind
+}
+
+export interface TSLGraphNodeSnapshot {
+  id: string
+  label: string | null
+  kind: TSLGraphNodeKind
+}
+
 export interface TSLGraphActivationContext {
   backend: TSLGraphBackend
   activation: number
@@ -65,6 +79,7 @@ export interface TSLProviderGraphContext {
   graphId: string
   graphLabel: string | null
   activation: number
+  graphNodes: TSLGraphNodeSnapshot[]
   materialBindings: TSLMaterialBindingSnapshot[]
   runtimeBindings: TSLGraphRuntimeBindingSnapshot[]
 }
@@ -79,6 +94,7 @@ export interface TSLProviderApplyContext extends TSLProviderMaterialOverrideCont
 export interface TSLProviderDisposeContext extends TSLProviderGraphContext {}
 
 export interface TSLProviderActivationMetrics {
+  graphNodeCount?: number | null
   materialBindingCount?: number | null
   runtimeBindingCount?: number | null
   materialOverrideCount?: number | null
@@ -109,6 +125,7 @@ export interface TSLGraphDefinition {
   label?: string | null
   backend?: TSLGraphBackend
   provider?: TSLProvider | null
+  nodes?: TSLGraphNodeDefinition[] | null
   materialBindings?: TSLMaterialBindingDefinition[]
   runtimeBindings?: TSLGraphRuntimeBindingDefinition[]
   coordinate?(context: TSLGraphRuntimeBindingContext): void | Promise<void>
@@ -128,6 +145,8 @@ export interface TSLGraphSnapshot {
   lastDeactivatedAt: number | null
   lastDurationMs: number | null
   lastErrorMessage: string | null
+  graphNodeCount: number
+  graphNodes: TSLGraphNodeSnapshot[]
   boundObjectCount: number
   boundObjects: TSLMaterialBindingSnapshot[]
   boundRuntimeBindingCount: number
@@ -136,6 +155,7 @@ export interface TSLGraphSnapshot {
 }
 
 export interface TSLProviderActivationMetricsSnapshot {
+  graphNodeCount: number | null
   materialBindingCount: number | null
   runtimeBindingCount: number | null
   materialOverrideCount: number | null
