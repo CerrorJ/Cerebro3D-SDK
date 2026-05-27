@@ -17,6 +17,7 @@ export const PHASE_E_DOGFOOD_IDS = {
   computeBuffer: 'playground-phase-e-buffer',
   computeTexture: 'playground-phase-e-texture',
   computeTask: 'playground-phase-e-task',
+  computeHardeningTask: 'playground-phase-g-compute-hardening-task',
   tslGraph: 'playground-phase-e-graph',
   webgpuPipeline: 'playground-phase-e-postfx-pipeline',
   webgpuEffect: 'playground-phase-e-postfx-effect',
@@ -93,6 +94,59 @@ export function ensurePhaseEDogfoodBaseRegistrations(
         alias: 'selection-region',
         origin: [0, 0, 0],
         size: [8, 8, 1],
+      },
+    ],
+    coordinate: () => undefined,
+    run: () => undefined,
+    decoordinate: () => undefined,
+  })
+
+  engine.compute.registerTask({
+    id: PHASE_E_DOGFOOD_IDS.computeHardeningTask,
+    label: 'Playground Compute Multi-dispatch Hardening Task',
+    provider: PHASE_E_DOGFOOD_COMPUTE_PROVIDER,
+    dispatches: [
+      {
+        label: 'Playground Compute Integrate Pass',
+        shaderCode: '@compute @workgroup_size(64) fn integrate() {}',
+        entryPoint: 'integrate',
+        workgroups: [2, 1, 1],
+      },
+      {
+        label: 'Playground Compute Constrain Pass',
+        shaderCode: '@compute @workgroup_size(64) fn constrain() {}',
+        entryPoint: 'constrain',
+        workgroups: [1, 1, 1],
+      },
+    ],
+    resourceBindings: [
+      {
+        resourceId: PHASE_E_DOGFOOD_IDS.computeBuffer,
+        access: 'read-write',
+        alias: 'buffer',
+      },
+      {
+        resourceId: PHASE_E_DOGFOOD_IDS.computeTexture,
+        access: 'write',
+        alias: 'texture',
+      },
+    ],
+    runtimeBindings: [
+      {
+        id: 'hardening-buffer-range',
+        kind: 'buffer-range',
+        resourceAlias: 'buffer',
+        alias: 'hardening-buffer',
+        byteOffset: 0,
+        byteLength: 1024,
+      },
+      {
+        id: 'hardening-texture-region',
+        kind: 'texture-region',
+        resourceAlias: 'texture',
+        alias: 'hardening-texture',
+        origin: [0, 0, 0],
+        size: [16, 16, 1],
       },
     ],
     coordinate: () => undefined,

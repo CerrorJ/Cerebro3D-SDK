@@ -70,6 +70,7 @@ export interface PhaseEScenarioDefinition {
 export type PhaseEScenarioId =
   | 'phase-e-suite'
   | 'provider-smoke-suite'
+  | 'phase-g-compute-hardening'
   | 'phase-g-physics-hardening'
   | 'unsupported-sweep'
   | 'selection-lifecycle-sweep'
@@ -1066,6 +1067,80 @@ export async function runPhaseFProviderSmokeScenario(
   )
 }
 
+export async function runPhaseGComputeHardeningScenario(
+  engine: CerebroEngine
+): Promise<PhaseEScenarioRunResult> {
+  const scenario = createScenarioAccumulator(
+    'phase g compute hardening running',
+    'This hardening path verifies that the compute provider can report a multi-dispatch result through the stable compute facade.'
+  )
+  const computeTask = engine.compute.state.tasks.find(
+    (task) => task.id === PHASE_E_DOGFOOD_IDS.computeHardeningTask
+  )
+
+  pushScenarioStep(
+    scenario,
+    'Compute hardening task registration',
+    computeTask?.providerAttached ? 'passed' : 'failed',
+    computeTask?.providerAttached
+      ? 'Compute hardening task is registered with a provider adapter.'
+      : 'Compute hardening task is missing its provider adapter.',
+    'The G2 hardening path expects a provider-backed compute task with multi-dispatch metadata.'
+  )
+
+  if (!computeTask?.providerAttached) {
+    return buildScenarioResult(
+      scenario,
+      'phase g compute hardening',
+      'Completed the Phase G compute hardening path'
+    )
+  }
+
+  pushScenarioStep(
+    scenario,
+    'Compute hardening dispatch contract',
+    computeTask.dispatches.length >= 2 ? 'passed' : 'failed',
+    computeTask.dispatches.length >= 2
+      ? `Compute hardening task declares ${computeTask.dispatches.length} dispatch passes.`
+      : 'Compute hardening task does not declare enough dispatch passes.',
+    'The G2 alpha path requires a visible multi-dispatch contract before runtime execution.'
+  )
+
+  try {
+    await engine.compute.runTask(PHASE_E_DOGFOOD_IDS.computeHardeningTask)
+    const dispatchedTask = engine.compute.state.tasks.find(
+      (task) => task.id === PHASE_E_DOGFOOD_IDS.computeHardeningTask
+    )
+    const dispatchCount =
+      dispatchedTask?.lastDispatchResult?.metrics.dispatchCount ?? 0
+
+    pushScenarioStep(
+      scenario,
+      'Compute hardening multi-dispatch result',
+      dispatchCount >= 2 ? 'passed' : 'failed',
+      dispatchedTask?.lastDispatchResult
+        ? `Provider reported ${dispatchCount} dispatch passes with ${dispatchedTask.lastDispatchResult.status} status.`
+        : 'Compute hardening task completed without a provider dispatch result snapshot.',
+      'The G2 hardening smoke expects provider result metrics to distinguish single-dispatch from multi-dispatch execution.'
+    )
+  } catch (error) {
+    const message = resolveScenarioErrorMessage(error)
+    pushScenarioStep(
+      scenario,
+      'Compute hardening multi-dispatch result',
+      resolvePhaseEScenarioOutcome(message),
+      message,
+      'A blocked result is acceptable on non-WebGPU runtimes or when compute prerequisites are unavailable; failed indicates a provider result regression.'
+    )
+  }
+
+  return buildScenarioResult(
+    scenario,
+    'phase g compute hardening',
+    'Completed the Phase G compute hardening path'
+  )
+}
+
 export async function runPhaseGPhysicsHardeningScenario(
   engine: CerebroEngine
 ): Promise<PhaseEScenarioRunResult> {
@@ -1261,6 +1336,18 @@ const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
     runningExpectation:
       'This smoke path exercises provider-backed samples across Phase F. Expected blocked results remain acceptable when backend, browser API, or selection preconditions are missing; unexpected failures indicate provider adapter regressions.',
     run: runPhaseFProviderSmokeScenario,
+  },
+  {
+    id: 'phase-g-compute-hardening',
+    title: 'Phase G Compute Hardening',
+    buttonLabel: 'Run Compute Hardening',
+    description:
+      'Exercise the compute provider against a multi-dispatch hardening task.',
+    recommended: true,
+    runningLabel: 'phase g compute hardening running',
+    runningExpectation:
+      'This hardening path expects WebGPU compute support. Blocked is acceptable when the runtime backend cannot run compute; failed indicates a multi-dispatch provider result regression.',
+    run: runPhaseGComputeHardeningScenario,
   },
   {
     id: 'phase-g-physics-hardening',

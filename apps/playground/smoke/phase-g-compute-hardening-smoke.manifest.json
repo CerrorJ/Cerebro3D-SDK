@@ -1,0 +1,51 @@
+{
+  "id": "phase-g-compute-hardening-smoke",
+  "version": 1,
+  "outputSchemaVersion": 1,
+  "scenarioId": "phase-g-compute-hardening",
+  "workflowId": "compute-multi-dispatch-hardening",
+  "description": "Browser smoke contract for Phase G G2 compute multi-dispatch hardening.",
+  "requiredStepLabels": [
+    "Compute hardening task registration",
+    "Compute hardening dispatch contract",
+    "Compute hardening multi-dispatch result"
+  ],
+  "outputFields": [
+    "url",
+    "requestedBackend",
+    "outputSchemaVersion",
+    "bridgeVersion",
+    "statusMessage",
+    "evaluation",
+    "report",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ],
+  "summaryFields": [
+    "url",
+    "requestedBackend",
+    "outputSchemaVersion",
+    "bridgeVersion",
+    "statusMessage",
+    "scenarioMatched",
+    "hardeningReady",
+    "expectedBlocked",
+    "status",
+    "counts",
+    "missingRequiredSteps",
+    "failedSteps",
+    "blockedSteps",
+    "observabilitySummary",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ],
+  "runOutcomeReasons": [
+    "scenario-not-matched",
+    "missing-required-steps",
+    "failed-steps",
+    "blocked-steps",
+    "expected-blocked"
+  ]
+}

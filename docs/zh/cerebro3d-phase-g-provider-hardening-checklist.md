@@ -32,7 +32,7 @@
 | 主线 | 当前状态 | 建议结论 |
 | --- | --- | --- |
 | G1 Physics Hardening | alpha complete | 已完成 contact pair fixture、collision/material/filter 深测、observability summary 与 joint / sensor contract proposal |
-| G2 Compute Hardening | started | 已启动 multi-dispatch contract，继续补 command reuse 与 async GPU error reporting |
+| G2 Compute Hardening | in progress | 已启动 multi-dispatch contract，并接入 playground/browser hardening smoke |
 | G3 TSL Hardening | pending | 接真实 Three.js node material graph adapter path |
 | G4 WebGPU PostFX Hardening | pending | 补 render graph、multi-pass、pipeline reuse、GPU error scope |
 | G5 XR Hardening | pending | 补真实设备 smoke、session render loop、secure context / permission 口径 |
@@ -136,11 +136,15 @@ G1.4 joint / sensor 评估：
 - `ComputeProviderDispatchContext` / `ComputeTaskRunContext` / task snapshot 已输出 `dispatches`。
 - provider dispatch metrics 已新增 `dispatchCount`，用于区分 single-dispatch 与 multi-dispatch result signal。
 - `createWebGPUComputeProvider({ autoDispatch: true })` 已可在一个 task 内顺序编码多个 compute dispatch，并输出多个 command buffer。
+- playground 已新增 `phase-g-compute-hardening` scenario，验证 multi-dispatch task registration / contract / result。
+- 已新增 `apps/playground/scripts/run-phase-g-compute-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-compute-hardening-smoke.manifest.json`。
+- G6 CI-adjacent workflow 已串联 F6 provider smoke、G2 compute hardening smoke 与 G1 physics hardening smoke。
+- 当前默认 browser smoke 结果为 expected blocked：`2 passed / 1 blocked / 0 failed`，`ok=true`，用于表达 WebGL 默认 runtime 下 compute hardening 前提不足但契约完整。
 
 首批验收：
 
 - browser smoke 能区分 single-pass 与 multi-pass result signal。
-- coverage gate 可读取 compute hardening signal。
+- coverage gate / CI-adjacent summary 可读取 compute hardening signal。
 
 ## 7. G3 TSL Hardening
 

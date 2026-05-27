@@ -134,6 +134,7 @@ interface PlaygroundAutomationBridge {
   runPhysicsHardening: (
     options?: PlaygroundAutomationPhysicsHardeningOptions
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
+  runComputeHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
 }
 
 type PlaygroundRequestedBackend = 'auto' | 'webgl' | 'webgpu'
@@ -1839,6 +1840,22 @@ const publishPlaygroundAutomationBridge = () => {
       }
 
       await runPhaseEScenario('phase-g-physics-hardening')
+      await nextTick()
+
+      return {
+        ok: true,
+        ...createPlaygroundAutomationSnapshot(),
+      }
+    },
+    runComputeHardening: async () => {
+      if (!engineRef.value) {
+        return {
+          ok: false,
+          ...createPlaygroundAutomationSnapshot(),
+        }
+      }
+
+      await runPhaseEScenario('phase-g-compute-hardening')
       await nextTick()
 
       return {

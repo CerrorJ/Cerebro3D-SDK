@@ -1653,3 +1653,34 @@
 - 下一步建议：
   - 跑全量 core test 与 playground build；
   - 继续把 G2 multi-dispatch result 接入 playground/browser smoke，形成可自动化区分的 hardening signal。
+
+## 83. 2026-05-27 Phase G G2 Compute Browser Hardening Smoke
+
+- 已提交 G2 multi-dispatch contract 批次：
+  - `0b447ed feat: start phase g compute hardening`
+- 本轮继续把 G2 接入 browser automation：
+  - playground 新增 `phase-g-compute-hardening` scenario。
+  - `PHASE_E_DOGFOOD_IDS` 新增 `computeHardeningTask`。
+  - compute hardening task 使用 `dispatches` 声明两个 dispatch pass。
+  - scenario 验证 task registration、multi-dispatch contract、provider result `dispatchCount >= 2`。
+  - automation bridge 新增 `runComputeHardening()`。
+  - 新增 `apps/playground/scripts/run-phase-g-compute-hardening-browser-smoke.mjs`。
+  - 新增 `apps/playground/smoke/phase-g-compute-hardening-smoke.manifest.json`。
+  - `apps/playground/package.json` 新增：
+    - `smoke:compute-hardening-browser`
+    - `smoke:compute-hardening-browser:serve`
+  - G6 CI-adjacent workflow 已串联 F6 / G2 / G1 三条 smoke。
+- 当前验证：
+  - `pnpm --filter playground run smoke:compute-hardening-browser:serve`
+    - `2 passed / 1 blocked / 0 failed`
+    - `expectedBlocked=true`
+    - `ok=true`
+  - `pnpm --filter playground run smoke:ci-adjacent -- --artifact-dir smoke/artifacts/phase-g-ci-adjacent-latest --summary-output smoke/artifacts/phase-g-ci-adjacent-latest/summary.json`
+    - `3 passed / 0 failed / 3 total`
+    - F6 provider smoke `ok=true`
+    - G2 compute hardening smoke `ok=true` with `expected-blocked`
+    - G1 physics hardening smoke `ok=true`
+- 下一步建议：
+  - 清理 ignored smoke artifacts；
+  - 提交 G2 browser hardening smoke 批次；
+  - 之后继续 G2 command reuse / async GPU error reporting，或开始 G4 WebGPU PostFX hardening。
