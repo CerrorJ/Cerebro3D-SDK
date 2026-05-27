@@ -1,0 +1,66 @@
+{
+  "id": "phase-g-ci-adjacent-workflow",
+  "version": 1,
+  "outputSchemaVersion": 1,
+  "phase": "G",
+  "workflowId": "provider-hardening-ci-adjacent",
+  "description": "CI-adjacent workflow contract for Phase F provider smoke and Phase G physics hardening smoke.",
+  "steps": [
+    {
+      "id": "phase-f-provider-browser-smoke",
+      "kind": "browser-smoke",
+      "required": true,
+      "packageScript": "smoke:provider-browser:serve",
+      "recommendedArgs": [
+        "--use-provider-smoke-fixture",
+        "--min-provider-result-coverage",
+        "2",
+        "--summary-only"
+      ],
+      "runnerArgs": [
+        "--serve",
+        "--use-provider-smoke-fixture",
+        "--min-provider-result-coverage",
+        "2",
+        "--summary-only"
+      ],
+      "runner": "scripts/run-phase-f-provider-browser-smoke.mjs",
+      "manifest": "smoke/phase-f-provider-smoke.manifest.json",
+      "summaryFields": "browserSummaryFields",
+      "successField": "ok"
+    },
+    {
+      "id": "phase-g-physics-hardening-browser-smoke",
+      "kind": "browser-smoke",
+      "required": true,
+      "packageScript": "smoke:physics-hardening-browser:serve",
+      "recommendedArgs": [],
+      "runnerArgs": [
+        "--serve",
+        "--summary-only"
+      ],
+      "runner": "scripts/run-phase-g-physics-hardening-browser-smoke.mjs",
+      "manifest": "smoke/phase-g-physics-hardening-smoke.manifest.json",
+      "summaryFields": "summaryFields",
+      "successField": "ok"
+    }
+  ],
+  "artifactPolicy": {
+    "fullOutputFlag": "--output",
+    "summaryOutputFlag": "--summary-output",
+    "summaryOnlyFlag": "--summary-only",
+    "recommendedDirectory": "smoke/artifacts",
+    "requiredFields": [
+      "outputSchemaVersion",
+      "ok",
+      "suggestedExitCode",
+      "reasons"
+    ]
+  },
+  "runOutcomeReasons": [
+    "manifest-missing",
+    "runner-missing",
+    "package-script-missing",
+    "summary-field-missing"
+  ]
+}

@@ -36,7 +36,7 @@
 | G3 TSL Hardening | pending | 接真实 Three.js node material graph adapter path |
 | G4 WebGPU PostFX Hardening | pending | 补 render graph、multi-pass、pipeline reuse、GPU error scope |
 | G5 XR Hardening | pending | 补真实设备 smoke、session render loop、secure context / permission 口径 |
-| G6 Automation / CI-adjacent | next | 把 F6 / G1 smoke contract 扩展为更正式的 CI-adjacent workflow |
+| G6 Automation / CI-adjacent | started | 已新增 F6 / G1 smoke CI-adjacent workflow manifest 与 selftest |
 
 ## 4. 推荐落地顺序
 
@@ -184,8 +184,13 @@ G1.4 joint / sensor 评估：
 
 首批验收：
 
-- 生成 G 阶段 smoke manifest。
+- 状态：aggregate workflow ready。
+- 已生成 G 阶段 smoke manifest。
 - hardening smoke 支持 `outputSchemaVersion`、`ok`、`suggestedExitCode`、`reasons`。
+- 已新增 `apps/playground/smoke/phase-g-ci-adjacent-workflow.manifest.json`，串联 F6 provider browser smoke 与 G1 physics hardening browser smoke。
+- 已新增 `pnpm --filter playground run smoke:ci-adjacent:selftest`。
+- 已新增 `pnpm --filter playground run smoke:ci-adjacent`，可顺序执行 F6 / G1 smoke 并产出统一 summary。
+- 当前 aggregate workflow 结果：`2 passed / 0 failed / 2 total`，`ok=true`。
 - 默认本地环境可跑出稳定 expected blocked / passed 结果。
 
 ## 11. 阶段 G 验收口径

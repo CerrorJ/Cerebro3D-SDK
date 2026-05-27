@@ -15,7 +15,9 @@
     "smoke:provider-browser:serve": "node scripts/run-phase-f-provider-browser-smoke.mjs --serve",
     "smoke:provider-browser:webgpu-fixture": "node scripts/run-phase-f-provider-browser-smoke.mjs --serve --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3 --summary-only",
     "smoke:physics-hardening-browser": "node scripts/run-phase-g-physics-hardening-browser-smoke.mjs",
-    "smoke:physics-hardening-browser:serve": "node scripts/run-phase-g-physics-hardening-browser-smoke.mjs --serve --summary-only"
+    "smoke:physics-hardening-browser:serve": "node scripts/run-phase-g-physics-hardening-browser-smoke.mjs --serve --summary-only",
+    "smoke:ci-adjacent": "node scripts/run-phase-g-ci-adjacent-workflow.mjs",
+    "smoke:ci-adjacent:selftest": "node scripts/selftest-phase-g-ci-adjacent-workflow.mjs"
   },
   "dependencies": {
     "vue": "^3.5.25",

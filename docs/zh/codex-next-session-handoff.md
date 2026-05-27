@@ -1591,3 +1591,32 @@
   - G6 Automation / CI-adjacent
   - 将 F6 / G1 smoke contract 整理为更正式的 CI-adjacent workflow
   - 之后继续 G2 Compute Hardening
+
+## 80. 2026-05-27 Phase G G6 CI-adjacent Workflow Start
+
+- 本轮开始 G6 Automation / CI-adjacent：
+  - 新增 `apps/playground/smoke/phase-g-ci-adjacent-workflow.manifest.json`
+  - 新增 `apps/playground/scripts/run-phase-g-ci-adjacent-workflow.mjs`
+  - 新增 `apps/playground/scripts/selftest-phase-g-ci-adjacent-workflow.mjs`
+  - 新增 package script：`smoke:ci-adjacent`
+  - 新增 package script：`smoke:ci-adjacent:selftest`
+- workflow 当前串联：
+  - F6 provider browser smoke
+  - G1 physics hardening browser smoke
+- workflow artifact policy 已声明：
+  - `--output`
+  - `--summary-output`
+  - `--summary-only`
+  - required fields：`outputSchemaVersion`、`ok`、`suggestedExitCode`、`reasons`
+- 已验证：
+  - `pnpm --filter playground run smoke:ci-adjacent:selftest`
+  - `pnpm --filter playground run smoke:ci-adjacent -- --artifact-dir smoke/artifacts/phase-g-ci-adjacent-latest --summary-output smoke/artifacts/phase-g-ci-adjacent-latest/summary.json`
+- 当前 aggregate workflow 结果：
+  - `2 passed / 0 failed / 2 total`
+  - `ok=true`
+  - F6 provider browser smoke：`ok=true`
+  - G1 physics hardening browser smoke：`ok=true`
+- 当前推荐下一步：
+  - 提交当前 G6 aggregate workflow 批次；
+  - 继续增加 manifest-driven summary validation / artifact retention policy；
+  - 或进入 G2 Compute Hardening。
