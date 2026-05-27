@@ -52,6 +52,11 @@ interface EngineKernelStub {
   clearMaterialByName: ReturnType<typeof vi.fn>
   clearSelectionMaterial: ReturnType<typeof vi.fn>
   clearAllMaterialOverrides: ReturnType<typeof vi.fn>
+  getMeasurementState: ReturnType<typeof vi.fn>
+  measureDistanceBetweenPoints: ReturnType<typeof vi.fn>
+  measureDistanceBetweenObjects: ReturnType<typeof vi.fn>
+  clearMeasurement: ReturnType<typeof vi.fn>
+  clearAllMeasurements: ReturnType<typeof vi.fn>
   getHighlightState: ReturnType<typeof vi.fn>
   setHoverHighlightEnabled: ReturnType<typeof vi.fn>
   setSelectionHighlightEnabled: ReturnType<typeof vi.fn>
@@ -442,6 +447,67 @@ function createKernelStub(): EngineKernelStub {
     clearMaterialByName: vi.fn(() => true),
     clearSelectionMaterial: vi.fn(() => true),
     clearAllMaterialOverrides: vi.fn(),
+    getMeasurementState: vi.fn(() => ({
+      count: 1,
+      measurements: [
+        {
+          id: 'measure-1',
+          kind: 'distance',
+          label: 'robot span',
+          from: {
+            objectId: null,
+            objectName: null,
+            position: [0, 0, 0],
+          },
+          to: {
+            objectId: null,
+            objectName: null,
+            position: [3, 4, 0],
+          },
+          distance: 5,
+          unit: 'world',
+          createdAt: 123,
+        },
+      ],
+    })),
+    measureDistanceBetweenPoints: vi.fn(() => ({
+      id: 'measure-2',
+      kind: 'distance',
+      label: 'point span',
+      from: {
+        objectId: null,
+        objectName: null,
+        position: [0, 0, 0],
+      },
+      to: {
+        objectId: null,
+        objectName: null,
+        position: [0, 0, 2],
+      },
+      distance: 2,
+      unit: 'world',
+      createdAt: 456,
+    })),
+    measureDistanceBetweenObjects: vi.fn(() => ({
+      id: 'measure-3',
+      kind: 'distance',
+      label: 'object span',
+      from: {
+        objectId: 'mesh-1',
+        objectName: 'robot',
+        position: [0, 0, 0],
+      },
+      to: {
+        objectId: 'mesh-2',
+        objectName: 'target',
+        position: [0, 0, 3],
+      },
+      distance: 3,
+      unit: 'world',
+      createdAt: 789,
+    })),
+    clearMeasurement: vi.fn(() => true),
+    clearAllMeasurements: vi.fn(),
     getHighlightState: vi.fn(() => ({
       hoverEnabled: true,
       selectionEnabled: true,
@@ -1059,6 +1125,29 @@ describe('CerebroEngine facade', () => {
     expect(engine.materials.clearByName('robot')).toBe(true)
     expect(engine.materials.clearSelection()).toBe(true)
     engine.materials.clearAll()
+    expect(engine.measurements.state.count).toBe(1)
+    expect(
+      engine.measurements.measureDistanceBetweenPoints(
+        [0, 0, 0],
+        [0, 0, 2],
+        { id: 'measure-2', label: 'point span', createdAt: 456 }
+      )
+    ).toMatchObject({
+      id: 'measure-2',
+      distance: 2,
+    })
+    expect(
+      engine.measurements.measureDistanceBetweenObjects(
+        'robot',
+        'target',
+        { id: 'measure-3', label: 'object span', createdAt: 789 }
+      )
+    ).toMatchObject({
+      id: 'measure-3',
+      distance: 3,
+    })
+    expect(engine.measurements.clear('measure-1')).toBe(true)
+    engine.measurements.clearAll()
     expect(engine.highlight.state.hoverEnabled).toBe(true)
     engine.highlight.setHoverEnabled(false)
     engine.highlight.setSelectionEnabled(false)

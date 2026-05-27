@@ -21,6 +21,11 @@ import type { HighlightState } from '../highlight/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
 import type {
+  DistanceMeasurementSnapshot,
+  MeasurementPointInput,
+  MeasurementState,
+} from '../measurement/types'
+import type {
   PhysicsBackendDefinition,
   PhysicsBodyDefinition,
   PhysicsState,
@@ -330,7 +335,30 @@ export interface MaterialFacade {
 }
 
 /**
- * 高亮门面。
+ * Measurement facade.
+ */
+export interface MeasurementFacade {
+  readonly state: Readonly<MeasurementState>
+
+  measureDistanceBetweenPoints(
+    from: MeasurementPointInput,
+    to: MeasurementPointInput,
+    options?: { id?: string; label?: string | null; createdAt?: number }
+  ): DistanceMeasurementSnapshot
+
+  measureDistanceBetweenObjects(
+    fromName: string,
+    toName: string,
+    options?: { id?: string; label?: string | null; createdAt?: number }
+  ): DistanceMeasurementSnapshot | null
+
+  clear(id: string): boolean
+
+  clearAll(): void
+}
+
+/**
+ * Highlight facade.
  */
 export interface HighlightFacade {
   /**

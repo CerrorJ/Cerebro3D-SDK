@@ -15,6 +15,7 @@ import { SelectionManager } from '../interaction/SelectionManager'
 import { LifecycleManager } from '../lifecycle/LifecycleManager'
 import { LightingManager } from '../lighting/LightingManager'
 import { MaterialManager } from '../materials/MaterialManager'
+import { MeasurementManager } from '../measurement/MeasurementManager'
 import { PhysicsManager } from '../physics/PhysicsManager'
 import { WebGPUPostFXManager } from '../postfx/WebGPUPostFXManager'
 import { PostProcessingManager } from '../postprocessing/PostProcessingManager'
@@ -52,6 +53,7 @@ export interface EngineModules {
   interactionManager: InteractionManager
   lightingManager: LightingManager
   materialManager: MaterialManager
+  measurementManager: MeasurementManager
   modelLoaderManager: ModelLoaderManager
   objectManager: ObjectManager
   physicsManager: PhysicsManager
@@ -148,6 +150,7 @@ export function createEngineModules(context: EngineContext): EngineModules {
     ),
     lightingManager,
     materialManager,
+    measurementManager: new MeasurementManager(objectManager),
     modelLoaderManager: new ModelLoaderManager(context, assetCacheManager),
     objectManager,
     physicsManager: new PhysicsManager(capabilityManager, context.diagnosticsManager, {
@@ -219,6 +222,7 @@ export function registerEngineLifecycle(
   lifecycleManager.register('selection', modules.selectionManager)
   lifecycleManager.register('gizmo', modules.gizmoManager)
   lifecycleManager.register('materials', modules.materialManager)
+  lifecycleManager.register('measurement', modules.measurementManager)
   lifecycleManager.register('textures', modules.textureManager)
   lifecycleManager.register('tsl', modules.tslManager)
   lifecycleManager.register('physics', modules.physicsManager)

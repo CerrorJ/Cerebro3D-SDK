@@ -23,6 +23,7 @@ export type {
   HelperFacade,
   HighlightFacade,
   MaterialFacade,
+  MeasurementFacade,
   PhysicsFacade,
   PostProcessingFacade,
   RenderFacade,
@@ -238,6 +239,14 @@ export type { GizmoMode, GizmoSpace, GizmoState } from './gizmo/types'
 export type { HighlightState } from './highlight/types'
 export type { InteractionHitSnapshot, SelectionSnapshot } from './interaction/types'
 export type { MaterialOverrideSnapshot, MaterialState } from './materials/types'
+export type {
+  DistanceMeasurementSnapshot,
+  MeasurementKind,
+  MeasurementPointInput,
+  MeasurementPointSnapshot,
+  MeasurementSnapshot,
+  MeasurementState,
+} from './measurement/types'
 export {
   createBasicPhysicsProvider,
 } from './physics/BasicPhysicsProvider'

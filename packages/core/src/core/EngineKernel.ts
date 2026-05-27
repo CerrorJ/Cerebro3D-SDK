@@ -46,6 +46,11 @@ import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
 import type {
+  DistanceMeasurementSnapshot,
+  MeasurementPointInput,
+  MeasurementState,
+} from '../measurement/types'
+import type {
   WebGPUPostFXPipelineDefinition,
   WebGPUPostFXEffectDefinition,
   WebGPUPostFXState,
@@ -270,6 +275,11 @@ export class EngineKernel {
   public getMaterialState(): Readonly<MaterialState> {
     this.assertRunning('getMaterialState')
     return this.modules.materialManager.state
+  }
+
+  public getMeasurementState(): Readonly<MeasurementState> {
+    this.assertRunning('getMeasurementState')
+    return this.modules.measurementManager.state
   }
 
   public getHighlightState(): Readonly<HighlightState> {
@@ -1014,6 +1024,42 @@ export class EngineKernel {
     this.modules.materialManager.clearAll()
   }
 
+  public measureDistanceBetweenPoints(
+    from: MeasurementPointInput,
+    to: MeasurementPointInput,
+    options?: { id?: string; label?: string | null; createdAt?: number }
+  ): DistanceMeasurementSnapshot {
+    this.assertRunning('measureDistanceBetweenPoints')
+    return this.modules.measurementManager.measureDistanceBetweenPoints(
+      from,
+      to,
+      options
+    )
+  }
+
+  public measureDistanceBetweenObjects(
+    fromName: string,
+    toName: string,
+    options?: { id?: string; label?: string | null; createdAt?: number }
+  ): DistanceMeasurementSnapshot | null {
+    this.assertRunning('measureDistanceBetweenObjects')
+    return this.modules.measurementManager.measureDistanceBetweenObjects(
+      fromName,
+      toName,
+      options
+    )
+  }
+
+  public clearMeasurement(id: string): boolean {
+    this.assertRunning('clearMeasurement')
+    return this.modules.measurementManager.clearMeasurement(id)
+  }
+
+  public clearAllMeasurements(): void {
+    this.assertRunning('clearAllMeasurements')
+    this.modules.measurementManager.clearAll()
+  }
+
   public async applyColorMapByName(name: string, url: string): Promise<boolean> {
     this.assertRunning('applyColorMapByName')
     return this.modules.textureManager.applyColorMapByName(name, url)
@@ -1692,6 +1738,7 @@ export class EngineKernel {
     this.modules.shadowManager.clearAll()
     this.modules.textureManager.clearAll()
     this.modules.materialManager.clearAllScopes()
+    this.modules.measurementManager.clearAll()
 
     const models = [...this.loadedModels]
     models.forEach((model) => {

@@ -41,6 +41,7 @@ import type {
   HelperFacade,
   HighlightFacade,
   MaterialFacade,
+  MeasurementFacade,
   RenderFacade,
   SceneFacade,
   SelectionFacade,
@@ -119,6 +120,11 @@ export class CerebroEngine {
    * 材质相关稳定门面。
    */
   public readonly materials: MaterialFacade
+
+  /**
+   * Measurement facade.
+   */
+  public readonly measurements: MeasurementFacade
 
   /**
    * 高亮相关稳定门面。
@@ -286,6 +292,18 @@ export class CerebroEngine {
       clearByName: (name: string): boolean => kernel.clearMaterialByName(name),
       clearSelection: (): boolean => kernel.clearSelectionMaterial(),
       clearAll: (): void => kernel.clearAllMaterialOverrides(),
+    }
+
+    this.measurements = {
+      get state() {
+        return kernel.getMeasurementState()
+      },
+      measureDistanceBetweenPoints: (from, to, options) =>
+        kernel.measureDistanceBetweenPoints(from, to, options),
+      measureDistanceBetweenObjects: (fromName, toName, options) =>
+        kernel.measureDistanceBetweenObjects(fromName, toName, options),
+      clear: (id: string): boolean => kernel.clearMeasurement(id),
+      clearAll: (): void => kernel.clearAllMeasurements(),
     }
 
     this.highlight = {

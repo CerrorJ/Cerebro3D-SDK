@@ -315,6 +315,70 @@ function createMockModules() {
       clearAllScopes: vi.fn(),
       dispose: vi.fn(),
     },
+    measurementManager: {
+      state: {
+        count: 1,
+        measurements: [
+          {
+            id: 'measure-1',
+            kind: 'distance',
+            label: 'fixture span',
+            from: {
+              objectId: null,
+              objectName: null,
+              position: [0, 0, 0],
+            },
+            to: {
+              objectId: null,
+              objectName: null,
+              position: [3, 4, 0],
+            },
+            distance: 5,
+            unit: 'world',
+            createdAt: 123,
+          },
+        ],
+      },
+      measureDistanceBetweenPoints: vi.fn(() => ({
+        id: 'measure-points',
+        kind: 'distance',
+        label: 'points',
+        from: {
+          objectId: null,
+          objectName: null,
+          position: [0, 0, 0],
+        },
+        to: {
+          objectId: null,
+          objectName: null,
+          position: [0, 0, 2],
+        },
+        distance: 2,
+        unit: 'world',
+        createdAt: 456,
+      })),
+      measureDistanceBetweenObjects: vi.fn(() => ({
+        id: 'measure-objects',
+        kind: 'distance',
+        label: 'objects',
+        from: {
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          position: [0, 0, 0],
+        },
+        to: {
+          objectId: 'mesh-2',
+          objectName: 'target',
+          position: [0, 0, 3],
+        },
+        distance: 3,
+        unit: 'world',
+        createdAt: 789,
+      })),
+      clearMeasurement: vi.fn(() => true),
+      clearAll: vi.fn(),
+      dispose: vi.fn(),
+    },
     modelLoaderManager: {
       loadFromFile: vi.fn(),
       loadFromURL: vi.fn(),
@@ -3527,6 +3591,67 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.gizmoManager.attachByName).toHaveBeenCalledWith('robot')
     expect(modules.gizmoManager.attachSelection).toHaveBeenCalled()
     expect(modules.gizmoManager.detach).toHaveBeenCalled()
+  })
+
+  it('bridges measurement operations through the measurement manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getMeasurementState()).toMatchObject({
+      count: 1,
+      measurements: [
+        {
+          id: 'measure-1',
+          distance: 5,
+        },
+      ],
+    })
+    expect(
+      kernel.measureDistanceBetweenPoints([0, 0, 0], [0, 0, 2], {
+        id: 'measure-points',
+        label: 'points',
+        createdAt: 456,
+      })
+    ).toMatchObject({
+      id: 'measure-points',
+      distance: 2,
+    })
+    expect(
+      kernel.measureDistanceBetweenObjects('robot', 'target', {
+        id: 'measure-objects',
+        label: 'objects',
+        createdAt: 789,
+      })
+    ).toMatchObject({
+      id: 'measure-objects',
+      distance: 3,
+    })
+    expect(kernel.clearMeasurement('measure-1')).toBe(true)
+    kernel.clearAllMeasurements()
+
+    expect(modules.measurementManager.measureDistanceBetweenPoints).toHaveBeenCalledWith(
+      [0, 0, 0],
+      [0, 0, 2],
+      {
+        id: 'measure-points',
+        label: 'points',
+        createdAt: 456,
+      }
+    )
+    expect(modules.measurementManager.measureDistanceBetweenObjects).toHaveBeenCalledWith(
+      'robot',
+      'target',
+      {
+        id: 'measure-objects',
+        label: 'objects',
+        createdAt: 789,
+      }
+    )
+    expect(modules.measurementManager.clearMeasurement).toHaveBeenCalledWith('measure-1')
+    expect(modules.measurementManager.clearAll).toHaveBeenCalled()
   })
 
   it('bridges post-processing controls through the post-processing manager', async () => {
