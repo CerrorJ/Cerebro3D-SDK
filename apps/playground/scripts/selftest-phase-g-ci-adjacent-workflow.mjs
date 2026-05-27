@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveMissingSummaryFields } from './run-phase-g-ci-adjacent-workflow.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const playgroundRoot = resolve(scriptDir, '..')
@@ -88,6 +89,39 @@ for (const step of workflowManifest.steps) {
     )
   }
 }
+
+const missingRequiredFields = resolveMissingSummaryFields(
+  {
+    outputSchemaVersion: workflowManifest.outputSchemaVersion,
+    ok: true,
+    suggestedExitCode: 0,
+  },
+  ['outputSchemaVersion', 'ok', 'suggestedExitCode', 'reasons'],
+  workflowManifest.artifactPolicy.requiredFields
+)
+
+assertEqual(
+  missingRequiredFields.includes('reasons'),
+  true,
+  'Expected summary field validation to report missing required fields.'
+)
+
+const completeRequiredFields = resolveMissingSummaryFields(
+  {
+    outputSchemaVersion: workflowManifest.outputSchemaVersion,
+    ok: true,
+    suggestedExitCode: 0,
+    reasons: [],
+  },
+  ['outputSchemaVersion', 'ok', 'suggestedExitCode', 'reasons'],
+  workflowManifest.artifactPolicy.requiredFields
+)
+
+assertEqual(
+  completeRequiredFields.length,
+  0,
+  'Expected complete summary payload to satisfy required fields.'
+)
 
 console.log('Phase G CI-adjacent workflow selftest passed.')
 

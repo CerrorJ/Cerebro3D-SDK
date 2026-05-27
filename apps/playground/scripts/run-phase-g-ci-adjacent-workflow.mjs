@@ -25,7 +25,12 @@ async function main() {
   for (const step of workflowManifest.steps) {
     const fullOutput = resolve(artifactDir, `${step.id}.full.json`)
     const summaryOutput = resolve(artifactDir, `${step.id}.summary.json`)
-    const result = await runWorkflowStep(step, fullOutput, summaryOutput)
+    const result = await runWorkflowStep(
+      workflowManifest,
+      step,
+      fullOutput,
+      summaryOutput
+    )
 
     stepResults.push(result)
 
@@ -59,7 +64,7 @@ async function main() {
   }
 }
 
-async function runWorkflowStep(step, fullOutput, summaryOutput) {
+async function runWorkflowStep(workflowManifest, step, fullOutput, summaryOutput) {
   const runnerPath = resolve(playgroundRoot, step.runner)
   const args = [
     runnerPath,
@@ -72,21 +77,46 @@ async function runWorkflowStep(step, fullOutput, summaryOutput) {
   const startedAt = Date.now()
   const childResult = await runNode(args)
   const summary = await readJson(summaryOutput)
+  const childManifest = await readJson(resolve(playgroundRoot, step.manifest))
+  const summaryFields = childManifest[step.summaryFields] ?? []
+  const missingSummaryFields = resolveMissingSummaryFields(
+    summary,
+    summaryFields,
+    workflowManifest.artifactPolicy.requiredFields
+  )
+  const stepOk =
+    Boolean(summary[step.successField]) &&
+    childResult.exitCode === 0 &&
+    missingSummaryFields.length === 0
 
   return {
     id: step.id,
     required: Boolean(step.required),
     runner: step.runner,
     manifest: step.manifest,
-    ok: Boolean(summary[step.successField]),
+    ok: stepOk,
     suggestedExitCode: Number(summary.suggestedExitCode ?? childResult.exitCode),
-    reasons: Array.isArray(summary.reasons) ? summary.reasons : [],
+    reasons: [
+      ...(Array.isArray(summary.reasons) ? summary.reasons : []),
+      ...(childResult.exitCode === 0 ? [] : ['runner-exit-code']),
+      ...(missingSummaryFields.length > 0 ? ['summary-field-missing'] : []),
+    ],
+    missingSummaryFields,
     durationMs: Date.now() - startedAt,
     fullOutput,
     summaryOutput,
     summary,
     exitCode: childResult.exitCode,
   }
+}
+
+export function resolveMissingSummaryFields(summary, summaryFields, requiredFields) {
+  const declaredFields = new Set([
+    ...(Array.isArray(summaryFields) ? summaryFields : []),
+    ...(Array.isArray(requiredFields) ? requiredFields : []),
+  ])
+
+  return [...declaredFields].filter((field) => !Object.hasOwn(summary, field))
 }
 
 function runNode(args) {

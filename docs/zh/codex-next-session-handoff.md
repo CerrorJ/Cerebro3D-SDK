@@ -1620,3 +1620,17 @@
   - 提交当前 G6 aggregate workflow 批次；
   - 继续增加 manifest-driven summary validation / artifact retention policy；
   - 或进入 G2 Compute Hardening。
+
+## 81. 2026-05-27 Phase G G6 Summary Contract Validation
+
+- 本轮继续推进 G6 Automation / CI-adjacent：
+  - `run-phase-g-ci-adjacent-workflow.mjs` 已读取每个子 smoke manifest 声明的 summary fields。
+  - aggregate runner 现在会把子 summary 缺失字段标记为 `summary-field-missing`。
+  - step `ok` 需要同时满足子 runner exit code 为 0、success field 为真、summary fields 无缺失。
+  - step result 新增 `missingSummaryFields`，用于定位缺失的 artifact contract 字段。
+- `selftest-phase-g-ci-adjacent-workflow.mjs` 已补 summary field validation 正负向验证。
+- Phase G checklist 已把 G6 状态更新为 `in progress`，并记录 manifest-driven summary validation。
+- 下一步建议：
+  - 跑完整 `smoke:ci-adjacent` 聚合验证；
+  - 提交当前 G6 validation 批次；
+  - 之后继续 artifact retention policy，或进入 G2 Compute Hardening。
