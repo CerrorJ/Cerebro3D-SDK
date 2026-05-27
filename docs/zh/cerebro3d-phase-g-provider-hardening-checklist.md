@@ -25,18 +25,18 @@
 当前建议口径：
 
 - 阶段 F：alpha complete
-- 阶段 G：started
+- 阶段 G：G1 alpha complete，G6 next
 
 阶段 G 当前状态：
 
 | 主线 | 当前状态 | 建议结论 |
 | --- | --- | --- |
-| G1 Physics Hardening | next | 优先补 contact pair fixture、collision/material/filter 深测与 joint / sensor 评估 |
+| G1 Physics Hardening | alpha complete | 已完成 contact pair fixture、collision/material/filter 深测、observability summary 与 joint / sensor contract proposal |
 | G2 Compute Hardening | pending | 补 multi-pass、command reuse、async GPU error reporting |
 | G3 TSL Hardening | pending | 接真实 Three.js node material graph adapter path |
 | G4 WebGPU PostFX Hardening | pending | 补 render graph、multi-pass、pipeline reuse、GPU error scope |
 | G5 XR Hardening | pending | 补真实设备 smoke、session render loop、secure context / permission 口径 |
-| G6 Automation / CI-adjacent | pending | 把 F6 smoke contract 扩展为更正式的 CI-adjacent workflow |
+| G6 Automation / CI-adjacent | next | 把 F6 / G1 smoke contract 扩展为更正式的 CI-adjacent workflow |
 
 ## 4. 推荐落地顺序
 
@@ -58,6 +58,8 @@
 - XR 真实设备、权限与 secure context 不稳定，适合最后做分层验证。
 
 ## 5. G1 Physics Hardening
+
+当前结论：`alpha complete`。
 
 ### 5.1 目标
 

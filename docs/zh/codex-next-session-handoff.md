@@ -1574,3 +1574,20 @@
   - 运行文档级检查后提交 G1.4 proposal；
   - 将 G1.1-G1.4 汇总为 G1 alpha complete；
   - 下一阶段可进入 G6 automation / CI-adjacent，或按计划继续 G2 Compute Hardening。
+
+## 79. 2026-05-22 Phase G G1 Alpha Complete
+
+- G1 Physics Hardening 当前标记为 `alpha complete`。
+- 已完成：
+  - G1.1 contact pair fixture / browser smoke
+  - G1.2 material / filter snapshot hardening
+  - G1.3 hardening observability summary
+  - G1.4 joint / sensor contract proposal
+- 当前真实 browser smoke 口径：
+  - `pnpm --filter playground run smoke:physics-hardening-browser:serve`
+  - `10 passed / 0 blocked / 0 failed`
+  - `hardeningReady=true`
+- Phase G 当前建议下一步：
+  - G6 Automation / CI-adjacent
+  - 将 F6 / G1 smoke contract 整理为更正式的 CI-adjacent workflow
+  - 之后继续 G2 Compute Hardening
