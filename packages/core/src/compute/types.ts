@@ -84,6 +84,13 @@ export interface ComputeProviderDispatchMetrics {
   runtimeBindingCount?: number | null
   dispatchCount?: number | null
   bindGroupCount?: number | null
+  createdPipelineCount?: number | null
+  reusedPipelineCount?: number | null
+  createdBindGroupLayoutCount?: number | null
+  reusedBindGroupLayoutCount?: number | null
+  createdBindGroupCount?: number | null
+  reusedBindGroupCount?: number | null
+  gpuErrorCount?: number | null
   workgroupCount?: ComputeWorkgroupCount | null
   submittedCommandBufferCount?: number | null
   durationMs?: number | null
@@ -239,6 +246,13 @@ export interface ComputeProviderDispatchMetricsSnapshot {
   runtimeBindingCount: number | null
   dispatchCount: number | null
   bindGroupCount: number | null
+  createdPipelineCount: number | null
+  reusedPipelineCount: number | null
+  createdBindGroupLayoutCount: number | null
+  reusedBindGroupLayoutCount: number | null
+  createdBindGroupCount: number | null
+  reusedBindGroupCount: number | null
+  gpuErrorCount: number | null
   workgroupCount: ComputeWorkgroupCount | null
   submittedCommandBufferCount: number | null
   durationMs: number | null

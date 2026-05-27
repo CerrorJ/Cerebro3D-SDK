@@ -1728,6 +1728,13 @@ export class ComputeManager implements LifecycleParticipant {
         runtimeBindingCount: null,
         dispatchCount: null,
         bindGroupCount: null,
+        createdPipelineCount: null,
+        reusedPipelineCount: null,
+        createdBindGroupLayoutCount: null,
+        reusedBindGroupLayoutCount: null,
+        createdBindGroupCount: null,
+        reusedBindGroupCount: null,
+        gpuErrorCount: null,
         workgroupCount: null,
         submittedCommandBufferCount: null,
         durationMs: null,
@@ -1781,6 +1788,62 @@ export class ComputeManager implements LifecycleParticipant {
         task,
         metrics,
         'bindGroupCount',
+        false
+      ),
+      createdPipelineCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'createdPipelineCount',
+        false
+      ),
+      reusedPipelineCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'reusedPipelineCount',
+        false
+      ),
+      createdBindGroupLayoutCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'createdBindGroupLayoutCount',
+        false
+      ),
+      reusedBindGroupLayoutCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'reusedBindGroupLayoutCount',
+        false
+      ),
+      createdBindGroupCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'createdBindGroupCount',
+        false
+      ),
+      reusedBindGroupCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'reusedBindGroupCount',
+        false
+      ),
+      gpuErrorCount: this.toProviderDispatchMetricValue(
+        backend,
+        attempt,
+        task,
+        metrics,
+        'gpuErrorCount',
         false
       ),
       workgroupCount: this.toProviderDispatchWorkgroupCount(

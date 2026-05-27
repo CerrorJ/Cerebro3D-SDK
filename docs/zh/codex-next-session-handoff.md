@@ -1684,3 +1684,32 @@
   - 清理 ignored smoke artifacts；
   - 提交 G2 browser hardening smoke 批次；
   - 之后继续 G2 command reuse / async GPU error reporting，或开始 G4 WebGPU PostFX hardening。
+
+## 84. 2026-05-27 Phase G G2 Compute Provider Diagnostics / Reuse
+
+- 本轮继续推进 G2 Compute Hardening：
+  - `ComputeProviderDispatchMetrics` / snapshot 新增 provider diagnostics 字段：
+    - `createdPipelineCount`
+    - `reusedPipelineCount`
+    - `createdBindGroupLayoutCount`
+    - `reusedBindGroupLayoutCount`
+    - `createdBindGroupCount`
+    - `reusedBindGroupCount`
+    - `gpuErrorCount`
+  - `createWebGPUComputeProvider()` 新增 opt-in reuse 开关：
+    - `reusePipelines`
+    - `reuseBindGroupLayouts`
+    - `reuseBindGroups`
+  - provider runtime context 新增结构化 `metrics`、`gpuErrorScope`、`gpuErrors`，不把原始 GPU runtime 暴露到 facade snapshot。
+  - WebGPU compute device contract 新增 `pushErrorScope / popErrorScope`。
+  - `createWebGPUComputeProvider()` 新增 `errorScope / awaitErrorScope`，可等待 async GPU error scope 并把错误归一成 ComputeManager task failure。
+  - public exports 已补新增 WebGPU compute provider 类型。
+- 已新增 compute 单测：
+  - multi-dispatch 中 pipeline / bind group layout / bind group reuse metrics。
+  - awaited GPU error scope failure path。
+- 已验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/compute-manager.test.ts`
+- 下一步建议：
+  - 跑 core typecheck / full core test / playground build；
+  - 提交当前 G2 diagnostics / reuse 批次；
+  - 继续 G2 browser smoke summary 扩展，或转入 G3 / G4 hardening。

@@ -25,7 +25,15 @@ export interface WebGPUComputeProviderDevice {
   createCommandEncoder?(
     descriptor?: WebGPUComputeCommandEncoderDescriptor
   ): WebGPUComputeCommandEncoder
+  pushErrorScope?(filter: WebGPUComputeErrorScopeFilter): void
+  popErrorScope?(): Promise<WebGPUComputeGPUError | null>
   queue?: WebGPUComputeQueue
+}
+
+export type WebGPUComputeErrorScopeFilter = 'validation' | 'out-of-memory' | 'internal'
+
+export interface WebGPUComputeGPUError {
+  message?: string
 }
 
 export interface WebGPUComputeBufferDescriptor {
@@ -191,6 +199,9 @@ export interface WebGPUComputeProviderDispatchRuntimeContext {
   commandBuffer: WebGPUComputeCommandBuffer | null
   commandBuffers: WebGPUComputeCommandBuffer[]
   submittedWorkDone: Promise<void> | null
+  gpuErrorScope: Promise<WebGPUComputeGPUError | null> | null
+  gpuErrors: WebGPUComputeGPUError[]
+  metrics: WebGPUComputeProviderRuntimeMetrics
 }
 
 export interface WebGPUComputeProviderDispatchPipelineRuntime {
@@ -200,12 +211,30 @@ export interface WebGPUComputeProviderDispatchPipelineRuntime {
   bindGroupLayout: WebGPUComputeBindGroupLayout | null
   bindGroup: WebGPUComputeBindGroup | null
   bindGroups: WebGPUComputeBindGroupRuntime[]
+  pipelineReused: boolean
+  bindGroupLayoutReuseCount: number
+  bindGroupReuseCount: number
+}
+
+export interface WebGPUComputeProviderRuntimeMetrics {
+  createdPipelineCount: number
+  reusedPipelineCount: number
+  createdBindGroupLayoutCount: number
+  reusedBindGroupLayoutCount: number
+  createdBindGroupCount: number
+  reusedBindGroupCount: number
+  gpuErrorCount: number
 }
 
 export interface WebGPUComputeProviderOptions {
   device: WebGPUComputeProviderDevice | (() => WebGPUComputeProviderDevice | null)
   autoDispatch?: boolean
   awaitSubmittedWorkDone?: boolean
+  reusePipelines?: boolean
+  reuseBindGroupLayouts?: boolean
+  reuseBindGroups?: boolean
+  errorScope?: WebGPUComputeErrorScopeFilter | null
+  awaitErrorScope?: boolean
   storageBufferUsage?: number
   storageTextureUsage?: number
   dispatch?(
@@ -219,6 +248,21 @@ interface WebGPUComputeTaskRuntime {
   runtimeViews: Map<string, WebGPUComputeProviderRuntimeView>
 }
 
+interface WebGPUComputeProviderPipelineCacheEntry {
+  shaderModule: WebGPUComputeShaderModule
+  pipelineLayout: WebGPUComputePipelineLayout | null
+  pipeline: WebGPUComputePipeline
+}
+
+interface WebGPUComputeProviderCache {
+  pipelines: Map<string, WebGPUComputeProviderPipelineCacheEntry>
+  bindGroupLayouts: Map<string, WebGPUComputeBindGroupLayout>
+}
+
+interface WebGPUComputeProviderDispatchCache {
+  bindGroups: Map<string, WebGPUComputeBindGroupRuntime>
+}
+
 const DEFAULT_STORAGE_BUFFER_USAGE = 0x80
 const DEFAULT_STORAGE_TEXTURE_USAGE = 0x08
 const DEFAULT_COMPUTE_VISIBILITY = 0x04
@@ -227,6 +271,10 @@ export function createWebGPUComputeProvider(
   options: WebGPUComputeProviderOptions
 ): ComputeProvider {
   const tasks = new Map<string, WebGPUComputeTaskRuntime>()
+  const cache: WebGPUComputeProviderCache = {
+    pipelines: new Map(),
+    bindGroupLayouts: new Map(),
+  }
 
   return {
     createResource(context: ComputeProviderResourceContext): void {
@@ -296,7 +344,7 @@ export function createWebGPUComputeProvider(
         )
       }
 
-      const dispatchRuntime = createDispatchRuntime(context, runtime, options)
+      const dispatchRuntime = createDispatchRuntime(context, runtime, options, cache)
 
       if (options.autoDispatch === true) {
         await executeDispatchCommands(context, dispatchRuntime, options)
@@ -331,6 +379,15 @@ export function createWebGPUComputeProvider(
             runtimeBindingCount: dispatchRuntime.runtimeViews.length,
             dispatchCount: dispatchRuntime.dispatches.length,
             bindGroupCount: dispatchRuntime.bindGroups.length,
+            createdPipelineCount: dispatchRuntime.metrics.createdPipelineCount,
+            reusedPipelineCount: dispatchRuntime.metrics.reusedPipelineCount,
+            createdBindGroupLayoutCount:
+              dispatchRuntime.metrics.createdBindGroupLayoutCount,
+            reusedBindGroupLayoutCount:
+              dispatchRuntime.metrics.reusedBindGroupLayoutCount,
+            createdBindGroupCount: dispatchRuntime.metrics.createdBindGroupCount,
+            reusedBindGroupCount: dispatchRuntime.metrics.reusedBindGroupCount,
+            gpuErrorCount: dispatchRuntime.metrics.gpuErrorCount,
             workgroupCount: context.dispatch?.workgroups ?? null,
             submittedCommandBufferCount: dispatchRuntime.commandBuffers.length,
           },
@@ -360,6 +417,8 @@ function executeDispatchCommands(
       'WebGPUComputeProvider requires createCommandEncoder and queue.submit for auto dispatch.'
     )
   }
+
+  beginGPUErrorScope(device, options)
 
   for (let index = 0; index < runtime.dispatches.length; index += 1) {
     const dispatch = runtime.dispatches[index]
@@ -399,8 +458,27 @@ function executeDispatchCommands(
     runtime.submittedWorkDone = device.queue.onSubmittedWorkDone()
   }
 
-  if (options.awaitSubmittedWorkDone === true && runtime.submittedWorkDone) {
-    return runtime.submittedWorkDone
+  runtime.gpuErrorScope = popGPUErrorScope(device, runtime, options)
+
+  const awaitWorkDone =
+    options.awaitSubmittedWorkDone === true && runtime.submittedWorkDone
+      ? runtime.submittedWorkDone
+      : null
+  const awaitErrorScope =
+    options.awaitErrorScope === true && runtime.gpuErrorScope
+      ? runtime.gpuErrorScope.then((gpuError) => {
+          if (gpuError) {
+            throw new Error(
+              `WebGPUComputeProvider GPU ${options.errorScope ?? 'validation'} error: ${
+                gpuError.message ?? String(gpuError)
+              }`
+            )
+          }
+        })
+      : null
+
+  if (awaitWorkDone || awaitErrorScope) {
+    return Promise.all([awaitWorkDone, awaitErrorScope]).then(() => undefined)
   }
 
   return Promise.resolve()
@@ -409,11 +487,16 @@ function executeDispatchCommands(
 function createDispatchRuntime(
   context: ComputeProviderDispatchContext,
   runtime: WebGPUComputeTaskRuntime,
-  options: WebGPUComputeProviderOptions
+  options: WebGPUComputeProviderOptions,
+  cache: WebGPUComputeProviderCache
 ): WebGPUComputeProviderDispatchRuntimeContext {
   const dispatches = context.dispatches.map(cloneDispatch)
+  const metrics = createRuntimeMetrics()
+  const dispatchCache: WebGPUComputeProviderDispatchCache = {
+    bindGroups: new Map(),
+  }
   const dispatchRuntimes = dispatches.map((dispatch) =>
-    createPipelineRuntime(dispatch, runtime, options)
+    createPipelineRuntime(dispatch, runtime, options, cache, dispatchCache, metrics)
   )
   const primaryPipelineRuntime = dispatchRuntimes[0] ?? {
     shaderModule: null,
@@ -422,6 +505,9 @@ function createDispatchRuntime(
     bindGroupLayout: null,
     bindGroup: null,
     bindGroups: [],
+    pipelineReused: false,
+    bindGroupLayoutReuseCount: 0,
+    bindGroupReuseCount: 0,
   }
 
   return {
@@ -441,13 +527,19 @@ function createDispatchRuntime(
     commandBuffer: null,
     commandBuffers: [],
     submittedWorkDone: null,
+    gpuErrorScope: null,
+    gpuErrors: [],
+    metrics,
   }
 }
 
 function createPipelineRuntime(
   dispatch: ComputeTaskDispatchSnapshot,
   runtime: WebGPUComputeTaskRuntime,
-  options: WebGPUComputeProviderOptions
+  options: WebGPUComputeProviderOptions,
+  cache: WebGPUComputeProviderCache,
+  dispatchCache: WebGPUComputeProviderDispatchCache,
+  metrics: WebGPUComputeProviderRuntimeMetrics
 ): {
   shaderModule: WebGPUComputeShaderModule
   pipelineLayout: WebGPUComputePipelineLayout | null
@@ -455,6 +547,9 @@ function createPipelineRuntime(
   bindGroupLayout: WebGPUComputeBindGroupLayout | null
   bindGroup: WebGPUComputeBindGroup | null
   bindGroups: WebGPUComputeBindGroupRuntime[]
+  pipelineReused: boolean
+  bindGroupLayoutReuseCount: number
+  bindGroupReuseCount: number
 } {
   const device = resolveDevice(options)
 
@@ -464,32 +559,62 @@ function createPipelineRuntime(
     )
   }
 
-  const shaderModule = device.createShaderModule({
-    label: dispatch.label ?? undefined,
-    code: dispatch.shaderCode,
-  })
   const bindGroupRuntime =
     dispatch.bindings.length > 0
-      ? createBindGroupRuntime(dispatch, runtime, device)
+      ? createBindGroupRuntime(dispatch, runtime, device, options, cache, dispatchCache, metrics)
       : {
           bindGroupLayout: null,
           bindGroup: null,
           bindGroups: [],
+          bindGroupLayoutCacheKeys: [],
+          bindGroupLayoutReuseCount: 0,
+          bindGroupReuseCount: 0,
         }
-  const pipelineLayout = createPipelineLayout(dispatch, bindGroupRuntime.bindGroups, device)
-  const pipelineDescriptor: WebGPUComputePipelineDescriptor = {
-    label: dispatch.label ?? undefined,
-    compute: {
-      module: shaderModule,
-      entryPoint: dispatch.entryPoint,
-    },
-  }
+  const pipelineCacheKey = toPipelineCacheKey(
+    dispatch,
+    bindGroupRuntime.bindGroupLayoutCacheKeys
+  )
+  const canReusePipeline =
+    options.reusePipelines === true &&
+    (bindGroupRuntime.bindGroups.length === 0 || options.reuseBindGroupLayouts === true)
+  const cachedPipeline = canReusePipeline ? cache.pipelines.get(pipelineCacheKey) : undefined
+  const shaderModule =
+    cachedPipeline?.shaderModule ??
+    device.createShaderModule({
+      label: dispatch.label ?? undefined,
+      code: dispatch.shaderCode,
+    })
+  let pipelineLayout = cachedPipeline?.pipelineLayout ?? null
+  let pipeline = cachedPipeline?.pipeline ?? null
+  const pipelineReused = pipeline !== null
 
-  if (pipelineLayout) {
-    pipelineDescriptor.layout = pipelineLayout
-  }
+  if (!pipeline) {
+    pipelineLayout = createPipelineLayout(dispatch, bindGroupRuntime.bindGroups, device)
+    const pipelineDescriptor: WebGPUComputePipelineDescriptor = {
+      label: dispatch.label ?? undefined,
+      compute: {
+        module: shaderModule,
+        entryPoint: dispatch.entryPoint,
+      },
+    }
 
-  const pipeline = device.createComputePipeline(pipelineDescriptor)
+    if (pipelineLayout) {
+      pipelineDescriptor.layout = pipelineLayout
+    }
+
+    pipeline = device.createComputePipeline(pipelineDescriptor)
+    metrics.createdPipelineCount += 1
+
+    if (canReusePipeline) {
+      cache.pipelines.set(pipelineCacheKey, {
+        shaderModule,
+        pipelineLayout,
+        pipeline,
+      })
+    }
+  } else {
+    metrics.reusedPipelineCount += 1
+  }
 
   return {
     shaderModule,
@@ -498,17 +623,27 @@ function createPipelineRuntime(
     bindGroupLayout: bindGroupRuntime.bindGroupLayout,
     bindGroup: bindGroupRuntime.bindGroup,
     bindGroups: bindGroupRuntime.bindGroups,
+    pipelineReused,
+    bindGroupLayoutReuseCount: bindGroupRuntime.bindGroupLayoutReuseCount,
+    bindGroupReuseCount: bindGroupRuntime.bindGroupReuseCount,
   }
 }
 
 function createBindGroupRuntime(
   dispatch: ComputeTaskDispatchSnapshot,
   runtime: WebGPUComputeTaskRuntime,
-  device: WebGPUComputeProviderDevice
+  device: WebGPUComputeProviderDevice,
+  options: WebGPUComputeProviderOptions,
+  cache: WebGPUComputeProviderCache,
+  dispatchCache: WebGPUComputeProviderDispatchCache,
+  metrics: WebGPUComputeProviderRuntimeMetrics
 ): {
   bindGroupLayout: WebGPUComputeBindGroupLayout
   bindGroup: WebGPUComputeBindGroup
   bindGroups: WebGPUComputeBindGroupRuntime[]
+  bindGroupLayoutCacheKeys: string[]
+  bindGroupLayoutReuseCount: number
+  bindGroupReuseCount: number
 } {
   if (!device.createBindGroupLayout || !device.createBindGroup) {
     throw new Error(
@@ -518,6 +653,9 @@ function createBindGroupRuntime(
 
   const createBindGroupLayout = device.createBindGroupLayout
   const createBindGroup = device.createBindGroup
+  let bindGroupLayoutReuseCount = 0
+  let bindGroupReuseCount = 0
+  const bindGroupLayoutCacheKeys: string[] = []
   const bindGroups = Array.from(groupDispatchBindings(dispatch.bindings).entries()).map(
     ([group, bindings]) => {
       const entries = bindings.map((binding) => {
@@ -532,14 +670,29 @@ function createBindGroupRuntime(
         return toBindGroupLayoutEntry(binding, runtimeView)
       })
       const label = toBindGroupLabel(dispatch, group)
-      const bindGroupLayout = createBindGroupLayout({
-        label,
-        entries,
-      })
-      const bindGroup = createBindGroup({
-        label,
-        layout: bindGroupLayout,
-        entries: bindings.map((binding) => {
+      const bindGroupLayoutCacheKey = toBindGroupLayoutCacheKey(group, entries)
+      bindGroupLayoutCacheKeys.push(bindGroupLayoutCacheKey)
+      let bindGroupLayout =
+        options.reuseBindGroupLayouts === true
+          ? cache.bindGroupLayouts.get(bindGroupLayoutCacheKey) ?? null
+          : null
+
+      if (bindGroupLayout) {
+        bindGroupLayoutReuseCount += 1
+        metrics.reusedBindGroupLayoutCount += 1
+      } else {
+        bindGroupLayout = createBindGroupLayout({
+          label,
+          entries,
+        })
+        metrics.createdBindGroupLayoutCount += 1
+
+        if (options.reuseBindGroupLayouts === true) {
+          cache.bindGroupLayouts.set(bindGroupLayoutCacheKey, bindGroupLayout)
+        }
+      }
+
+      const bindGroupEntries = bindings.map((binding) => {
           const runtimeView = runtime.runtimeViews.get(binding.runtimeBindingId)
 
           if (!runtimeView) {
@@ -552,8 +705,38 @@ function createBindGroupRuntime(
             binding: binding.binding,
             resource: toBindGroupEntryResource(runtimeView),
           }
-        }),
-      })
+        })
+      const bindGroupCacheKey = toBindGroupCacheKey(
+        group,
+        bindings,
+        bindGroupLayoutCacheKey
+      )
+      let bindGroupRuntime =
+        options.reuseBindGroups === true
+          ? dispatchCache.bindGroups.get(bindGroupCacheKey) ?? null
+          : null
+      let bindGroup: WebGPUComputeBindGroup | null = bindGroupRuntime?.bindGroup ?? null
+
+      if (bindGroup) {
+        bindGroupReuseCount += 1
+        metrics.reusedBindGroupCount += 1
+      } else {
+        bindGroup = createBindGroup({
+          label,
+          layout: bindGroupLayout,
+          entries: bindGroupEntries,
+        })
+        metrics.createdBindGroupCount += 1
+
+        if (options.reuseBindGroups === true) {
+          bindGroupRuntime = {
+            group,
+            layout: bindGroupLayout,
+            bindGroup,
+          }
+          dispatchCache.bindGroups.set(bindGroupCacheKey, bindGroupRuntime)
+        }
+      }
 
       return {
         group,
@@ -574,6 +757,9 @@ function createBindGroupRuntime(
     bindGroupLayout: primaryBindGroup.layout,
     bindGroup: primaryBindGroup.bindGroup,
     bindGroups,
+    bindGroupLayoutCacheKeys,
+    bindGroupLayoutReuseCount,
+    bindGroupReuseCount,
   }
 }
 
@@ -589,6 +775,104 @@ function createPipelineLayout(
   return device.createPipelineLayout({
     label: dispatch.label ?? undefined,
     bindGroupLayouts: bindGroups.map((bindGroup) => bindGroup.layout),
+  })
+}
+
+function createRuntimeMetrics(): WebGPUComputeProviderRuntimeMetrics {
+  return {
+    createdPipelineCount: 0,
+    reusedPipelineCount: 0,
+    createdBindGroupLayoutCount: 0,
+    reusedBindGroupLayoutCount: 0,
+    createdBindGroupCount: 0,
+    reusedBindGroupCount: 0,
+    gpuErrorCount: 0,
+  }
+}
+
+function beginGPUErrorScope(
+  device: WebGPUComputeProviderDevice,
+  options: WebGPUComputeProviderOptions
+): void {
+  if (!options.errorScope) {
+    return
+  }
+
+  if (!device.pushErrorScope || !device.popErrorScope) {
+    throw new Error(
+      'WebGPUComputeProvider requires pushErrorScope and popErrorScope when errorScope is enabled.'
+    )
+  }
+
+  device.pushErrorScope(options.errorScope)
+}
+
+function popGPUErrorScope(
+  device: WebGPUComputeProviderDevice,
+  runtime: WebGPUComputeProviderDispatchRuntimeContext,
+  options: WebGPUComputeProviderOptions
+): Promise<WebGPUComputeGPUError | null> | null {
+  if (!options.errorScope) {
+    return null
+  }
+
+  if (!device.popErrorScope) {
+    throw new Error(
+      'WebGPUComputeProvider requires popErrorScope when errorScope is enabled.'
+    )
+  }
+
+  return device.popErrorScope().then(
+    (error) => recordGPUError(runtime, error),
+    (error: WebGPUComputeGPUError) => recordGPUError(runtime, error)
+  )
+}
+
+function recordGPUError(
+  runtime: WebGPUComputeProviderDispatchRuntimeContext,
+  error: WebGPUComputeGPUError | null
+): WebGPUComputeGPUError | null {
+  if (error) {
+    runtime.gpuErrors.push(error)
+    runtime.metrics.gpuErrorCount = runtime.gpuErrors.length
+  }
+
+  return error
+}
+
+function toPipelineCacheKey(
+  dispatch: ComputeTaskDispatchSnapshot,
+  bindGroupLayoutCacheKeys: string[]
+): string {
+  return JSON.stringify({
+    shaderCode: dispatch.shaderCode,
+    entryPoint: dispatch.entryPoint,
+    bindGroupLayoutCacheKeys,
+  })
+}
+
+function toBindGroupLayoutCacheKey(
+  group: number,
+  entries: WebGPUComputeBindGroupLayoutEntry[]
+): string {
+  return JSON.stringify({
+    group,
+    entries,
+  })
+}
+
+function toBindGroupCacheKey(
+  group: number,
+  bindings: ComputeTaskDispatchSnapshot['bindings'],
+  bindGroupLayoutCacheKey: string
+): string {
+  return JSON.stringify({
+    group,
+    bindGroupLayoutCacheKey,
+    bindings: bindings.map((binding) => ({
+      runtimeBindingId: binding.runtimeBindingId,
+      binding: binding.binding,
+    })),
   })
 }
 

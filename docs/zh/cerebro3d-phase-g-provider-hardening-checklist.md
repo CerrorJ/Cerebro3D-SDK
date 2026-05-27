@@ -131,11 +131,13 @@ G1.4 joint / sensor 评估：
 
 当前进展：
 
-- 状态：multi-dispatch contract started。
+- 状态：provider diagnostics / reuse hardening in progress。
 - `ComputeTaskDefinition` 已新增可选 `dispatches`，兼容既有单 `dispatch`。
 - `ComputeProviderDispatchContext` / `ComputeTaskRunContext` / task snapshot 已输出 `dispatches`。
 - provider dispatch metrics 已新增 `dispatchCount`，用于区分 single-dispatch 与 multi-dispatch result signal。
 - `createWebGPUComputeProvider({ autoDispatch: true })` 已可在一个 task 内顺序编码多个 compute dispatch，并输出多个 command buffer。
+- `createWebGPUComputeProvider()` 已新增 opt-in 的 pipeline / bind group layout / bind group reuse 开关，并通过 metrics 输出 created / reused 计数。
+- `createWebGPUComputeProvider()` 已新增 `errorScope` / `awaitErrorScope`，可把 WebGPU async GPU error scope 归一为 provider diagnostics，不暴露原始 GPU runtime。
 - playground 已新增 `phase-g-compute-hardening` scenario，验证 multi-dispatch task registration / contract / result。
 - 已新增 `apps/playground/scripts/run-phase-g-compute-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-compute-hardening-smoke.manifest.json`。
 - G6 CI-adjacent workflow 已串联 F6 provider smoke、G2 compute hardening smoke 与 G1 physics hardening smoke。
@@ -145,6 +147,7 @@ G1.4 joint / sensor 评估：
 
 - browser smoke 能区分 single-pass 与 multi-pass result signal。
 - coverage gate / CI-adjacent summary 可读取 compute hardening signal。
+- core 单测已覆盖 compute provider reuse metrics 与 awaited GPU error scope failure path。
 
 ## 7. G3 TSL Hardening
 
