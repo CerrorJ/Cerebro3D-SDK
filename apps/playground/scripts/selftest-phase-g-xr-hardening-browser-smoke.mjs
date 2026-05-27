@@ -28,6 +28,16 @@ assertIncludes(
   'real-webxr-runtime-provider',
   'Expected provider-smoke preflight to flag missing real WebXR runtime provider coverage.'
 )
+assertEqual(
+  readyPreflight.sessionStartSignal,
+  'provider-smoke-not-started',
+  'Expected provider-smoke preflight without start detail to report provider-smoke-not-started.'
+)
+assertEqual(
+  readyPreflight.deviceAvailability,
+  'not-covered',
+  'Expected provider-smoke preflight to keep device availability marked not-covered.'
+)
 
 const blockedPreflight = resolveXRRealDevicePreflight({
   secureContext: false,
@@ -50,6 +60,58 @@ assertIncludes(
   blockedPreflight.missingPreconditions,
   'webxr-api',
   'Expected blocked preflight to report missing WebXR API.'
+)
+assertEqual(
+  blockedPreflight.blockingSignal,
+  'preflight',
+  'Expected blocked preflight to expose the preflight blocking signal.'
+)
+
+const userActivationPreflight = resolveXRRealDevicePreflight({
+  secureContext: true,
+  xrApiAvailable: true,
+  providerBacked: true,
+  runtimeKind: 'webxr-api',
+  startDetail:
+    'Failed to execute requestSession on XRSystem: The requested session requires user activation.',
+  resolvedRuntimeBindingCount: 0,
+})
+
+assertEqual(
+  userActivationPreflight.sessionStartSignal,
+  'user-activation-blocked',
+  'Expected WebXR requestSession user activation failures to be classified.'
+)
+assertEqual(
+  userActivationPreflight.permissionGrant,
+  'not-attempted',
+  'Expected user activation failures to block before permission handling.'
+)
+
+const hitTestPreflight = resolveXRRealDevicePreflight({
+  secureContext: true,
+  xrApiAvailable: true,
+  providerBacked: true,
+  runtimeKind: 'webxr-api',
+  startDetail:
+    "Failed to execute requestHitTestSource on XRSession: Session does not support feature hit-test",
+  resolvedRuntimeBindingCount: 0,
+})
+
+assertEqual(
+  hitTestPreflight.sessionStartSignal,
+  'session-created-before-feature-block',
+  'Expected hit-test feature failures to show that session creation progressed.'
+)
+assertEqual(
+  hitTestPreflight.permissionGrant,
+  'granted',
+  'Expected hit-test feature failures to happen after permission/session creation.'
+)
+assertIncludes(
+  hitTestPreflight.uncoveredCoverage,
+  'headset-device-availability',
+  'Expected hit-test feature failures to keep headset availability not fully covered.'
 )
 
 const strictOutcome = resolveXRHardeningRunOutcome(

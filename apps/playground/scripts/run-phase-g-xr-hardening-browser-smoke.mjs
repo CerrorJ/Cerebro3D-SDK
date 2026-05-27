@@ -500,12 +500,18 @@ function resolveXRRealDevicePreflight(observabilitySummary) {
     observabilitySummary.xrApiAvailable === true ? null : 'webxr-api',
   ].filter((reason) => reason !== null)
   const readyToAttempt = missingPreconditions.length === 0
+  const realDeviceSignals = resolveXRRealDeviceSignals(
+    observabilitySummary,
+    readyToAttempt
+  )
   const uncoveredCoverage = [
     observabilitySummary.runtimeKind === 'provider-smoke'
       ? 'real-webxr-runtime-provider'
       : null,
-    'headset-device-availability',
-    'permission-grant',
+    realDeviceSignals.deviceAvailability === 'available'
+      ? null
+      : 'headset-device-availability',
+    realDeviceSignals.permissionGrant === 'granted' ? null : 'permission-grant',
     'device-render-loop',
   ].filter((item) => item !== null)
 
@@ -519,12 +525,135 @@ function resolveXRRealDevicePreflight(observabilitySummary) {
     xrApiAvailable: observabilitySummary.xrApiAvailable,
     providerBacked: observabilitySummary.providerBacked,
     runtimeKind: observabilitySummary.runtimeKind,
-    deviceAvailability: 'not-checked',
-    permissionGrant: 'not-checked',
-    renderLoop: 'not-checked',
+    deviceAvailability: realDeviceSignals.deviceAvailability,
+    permissionGrant: realDeviceSignals.permissionGrant,
+    renderLoop: realDeviceSignals.renderLoop,
+    sessionStartSignal: realDeviceSignals.sessionStartSignal,
+    blockingSignal: realDeviceSignals.blockingSignal,
     summary: readyToAttempt
-      ? 'Real-device XR smoke can be attempted, but provider-backed smoke does not prove headset permission, device availability, or render-loop coverage.'
+      ? realDeviceSignals.summary
       : `Real-device XR smoke preflight is blocked: ${missingPreconditions.join(', ')}.`,
+  }
+}
+
+function resolveXRRealDeviceSignals(observabilitySummary, readyToAttempt) {
+  const startDetail = String(observabilitySummary.startDetail ?? '')
+  const normalizedStartDetail = startDetail.toLowerCase()
+  const runtimeKind = observabilitySummary.runtimeKind ?? 'unknown'
+  const isProviderSmoke = runtimeKind === 'provider-smoke'
+  const sessionStarted =
+    observabilitySummary.resolvedRuntimeBindingCount > 0 ||
+    normalizedStartDetail.includes('provider reported started')
+  const userActivationBlocked = normalizedStartDetail.includes('user activation')
+  const hitTestFeatureBlocked =
+    normalizedStartDetail.includes('hit-test') &&
+    normalizedStartDetail.includes('does not support feature')
+  const permissionBlocked =
+    normalizedStartDetail.includes('permission') ||
+    normalizedStartDetail.includes('denied')
+  const deviceBlocked =
+    normalizedStartDetail.includes('device') ||
+    normalizedStartDetail.includes('not found') ||
+    normalizedStartDetail.includes('unavailable')
+  const webxrSessionReached =
+    runtimeKind === 'webxr-api' &&
+    (
+      normalizedStartDetail.includes('requestsession') ||
+      normalizedStartDetail.includes('requesthittestsource') ||
+      normalizedStartDetail.includes('xr session')
+    )
+
+  if (!readyToAttempt) {
+    return {
+      deviceAvailability: 'blocked',
+      permissionGrant: 'blocked',
+      renderLoop: 'blocked',
+      sessionStartSignal: 'preflight-blocked',
+      blockingSignal: 'preflight',
+      summary: 'Real-device XR smoke cannot be attempted until preflight passes.',
+    }
+  }
+
+  if (isProviderSmoke) {
+    return {
+      deviceAvailability: 'not-covered',
+      permissionGrant: 'not-covered',
+      renderLoop: 'not-covered',
+      sessionStartSignal: sessionStarted ? 'provider-smoke-started' : 'provider-smoke-not-started',
+      blockingSignal: 'provider-smoke-runtime',
+      summary:
+        'Real-device XR smoke can be attempted, but provider-smoke does not prove headset permission, device availability, or device render-loop coverage.',
+    }
+  }
+
+  if (sessionStarted) {
+    return {
+      deviceAvailability: 'available',
+      permissionGrant: 'granted',
+      renderLoop: 'not-covered',
+      sessionStartSignal: 'started',
+      blockingSignal: 'render-loop-not-covered',
+      summary:
+        'WebXR session start reached provider success, but device render-loop coverage still requires a real-device smoke.',
+    }
+  }
+
+  if (hitTestFeatureBlocked) {
+    return {
+      deviceAvailability: 'feature-blocked',
+      permissionGrant: 'granted',
+      renderLoop: 'not-covered',
+      sessionStartSignal: 'session-created-before-feature-block',
+      blockingSignal: 'hit-test-feature',
+      summary:
+        'WebXR session creation progressed past user activation, but hit-test feature support is blocked in this runtime.',
+    }
+  }
+
+  if (userActivationBlocked) {
+    return {
+      deviceAvailability: 'not-attempted',
+      permissionGrant: 'not-attempted',
+      renderLoop: 'not-attempted',
+      sessionStartSignal: 'user-activation-blocked',
+      blockingSignal: 'user-activation',
+      summary:
+        'WebXR real-device smoke is ready to attempt, but requestSession was blocked before permission or device availability could be checked.',
+    }
+  }
+
+  if (permissionBlocked) {
+    return {
+      deviceAvailability: 'not-attempted',
+      permissionGrant: 'denied',
+      renderLoop: 'not-attempted',
+      sessionStartSignal: 'permission-blocked',
+      blockingSignal: 'permission',
+      summary:
+        'WebXR requestSession reached permission handling, but permission was denied or unavailable in this runtime.',
+    }
+  }
+
+  if (deviceBlocked) {
+    return {
+      deviceAvailability: 'unavailable',
+      permissionGrant: 'not-attempted',
+      renderLoop: 'not-attempted',
+      sessionStartSignal: 'device-blocked',
+      blockingSignal: 'device-availability',
+      summary:
+        'WebXR requestSession was attempted, but headset/device availability is blocked in this runtime.',
+    }
+  }
+
+  return {
+    deviceAvailability: webxrSessionReached ? 'attempted-blocked' : 'unknown',
+    permissionGrant: webxrSessionReached ? 'unknown' : 'not-attempted',
+    renderLoop: webxrSessionReached ? 'not-covered' : 'not-attempted',
+    sessionStartSignal: webxrSessionReached ? 'attempted-blocked' : 'not-attempted',
+    blockingSignal: webxrSessionReached ? 'unknown-runtime-block' : 'not-attempted',
+    summary:
+      'WebXR real-device smoke preflight passed, but the current run did not produce enough detail to classify permission, device, or render-loop coverage.',
   }
 }
 

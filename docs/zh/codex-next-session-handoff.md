@@ -2022,3 +2022,28 @@
   - 跑 playground build 与 CI-adjacent 聚合；
   - 通过后提交 G5 WebXR click activation smoke 批次；
   - 后续继续补真实设备 smoke 手工/设备执行说明，或收口 XR render-loop / permission result coverage。
+
+## 97. 2026-05-27 Phase G G5 XR Real-device Signal Classification
+
+- 本轮继续收口 G5 的真实设备 smoke 可观测性：
+  - `realDevicePreflight` 不再只输出固定 `not-checked`。
+  - 新增 `sessionStartSignal` 与 `blockingSignal`，用于解释当前 browser smoke 到了 XR 启动链路的哪一层。
+  - 当前分类覆盖：
+    - `provider-smoke-runtime`
+    - `user-activation`
+    - `hit-test-feature`
+    - `permission`
+    - `device-availability`
+    - `render-loop-not-covered`
+  - manifest summary fields 已纳入 `realDevicePreflight.sessionStartSignal` 与 `realDevicePreflight.blockingSignal`。
+- 当前实测结果：
+  - 默认 provider-smoke：`sessionStartSignal=provider-smoke-started`，`blockingSignal=provider-smoke-runtime`。
+  - 显式 WebXR evaluate：`sessionStartSignal=user-activation-blocked`，`blockingSignal=user-activation`。
+  - 显式 WebXR click：`sessionStartSignal=session-created-before-feature-block`，`blockingSignal=hit-test-feature`，`permissionGrant=granted`。
+- 语义边界：
+  - click path 能证明用户手势链路进入 WebXR session 创建，但仍不能证明 headset device availability 或 device render loop。
+  - render loop 仍保持 `not-covered`，需要后续真机 smoke 或设备 runner 覆盖。
+- 下一步建议：
+  - 跑 playground build、XR smoke 三路径与 CI-adjacent 聚合；
+  - 通过后提交 XR real-device signal classification 批次；
+  - 后续可补真实设备 smoke 操作文档，或继续把 render-loop / frame callback 结果纳入设备路径 summary。

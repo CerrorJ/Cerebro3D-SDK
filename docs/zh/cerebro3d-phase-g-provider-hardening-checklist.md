@@ -225,15 +225,16 @@ G1.4 joint / sensor 评估：
 - 已新增 `apps/playground/scripts/run-phase-g-xr-hardening-browser-smoke.mjs` 与 `apps/playground/smoke/phase-g-xr-hardening-smoke.manifest.json`。
 - dogfood report / browser summary 已新增 XR environment summary，可读取 `secureContext`、`xrApiAvailable`、`providerBacked` 与 `runtimeKind`。
 - XR browser summary 已新增 `realDevicePreflight`，用于区分“可尝试真机 smoke 的前置条件”与“已经覆盖真机权限、设备、render loop”。
+- `realDevicePreflight` 已细分 `sessionStartSignal` 与 `blockingSignal`，可区分 `provider-smoke-runtime`、`user-activation`、`hit-test-feature`、`permission`、`device-availability` 等阻塞来源。
 - 已新增 `smoke:xr-hardening-browser:selftest` 与 `smoke:xr-hardening-browser:real-device-preflight`；默认 CI-adjacent 不要求真机，显式 preflight gate 只校验 secure context 与 WebXR API 前置条件。
 - playground 已新增显式 `?xr-runtime=webxr` opt-in wiring，G5 runner 已新增 `--xr-runtime webxr` 与 `smoke:xr-hardening-browser:webxr`；默认仍为 `provider-smoke`，不影响 CI-adjacent 稳定路径。
 - G5 runner 已新增显式 `--user-activation evaluate|click`，compact summary 输出 `requestedUserActivation`，用于区分默认 CDP evaluate 路径与真实用户手势 click 路径。
 - 已新增 `smoke:xr-hardening-browser:webxr-click`，通过 CDP 注入按钮并 dispatch 鼠标点击，在用户手势中触发现有 `runXRHardening()` automation bridge。
 - G6 CI-adjacent workflow 已串联 F6 / G3 / G5 / G4 / G2 / G1 六条 smoke。
 - 当前默认 XR browser smoke 结果：`5 passed / 0 blocked / 0 failed`，`hardeningReady=true`，并可读取 `capabilityBindingCount=2`、`runtimeBindingCount=2`、`resolvedRuntimeBindingCount=2`。
-- 当前显式 WebXR opt-in smoke 结果为 expected blocked：`2 passed / 3 blocked / 0 failed`，`requestedXRRuntime=webxr`，阻塞点为浏览器 `requestSession` 需要 user activation。
-- 当前显式 WebXR click activation smoke 结果为 expected blocked：`2 passed / 3 blocked / 0 failed`，`requestedXRRuntime=webxr`，`requestedUserActivation=click`；已越过 user activation，当前阻塞点为无设备/headless 环境下 `hit-test` feature 不可用。
-- 当前 smoke 明确属于 `providerBacked=true` / `runtimeKind=provider-smoke` 覆盖；`realDevicePreflight.coverageStatus=not-covered` 仍明确表示真实 headset permission、device availability 与设备 render loop 尚未覆盖。
+- 当前显式 WebXR opt-in smoke 结果为 expected blocked：`2 passed / 3 blocked / 0 failed`，`requestedXRRuntime=webxr`，`requestedUserActivation=evaluate`，`sessionStartSignal=user-activation-blocked`，`blockingSignal=user-activation`。
+- 当前显式 WebXR click activation smoke 结果为 expected blocked：`2 passed / 3 blocked / 0 failed`，`requestedXRRuntime=webxr`，`requestedUserActivation=click`；已越过 user activation，当前阻塞点为无设备/headless 环境下 `hit-test` feature 不可用，`sessionStartSignal=session-created-before-feature-block`，`blockingSignal=hit-test-feature`。
+- 当前默认 smoke 明确属于 `providerBacked=true` / `runtimeKind=provider-smoke` 覆盖；`realDevicePreflight.coverageStatus=not-covered` 仍明确表示真实 headset permission、device availability 与设备 render loop 尚未覆盖。
 
 ## 10. G6 Automation / CI-adjacent
 

@@ -51,6 +51,8 @@
     "realDevicePreflight.deviceAvailability",
     "realDevicePreflight.permissionGrant",
     "realDevicePreflight.renderLoop",
+    "realDevicePreflight.sessionStartSignal",
+    "realDevicePreflight.blockingSignal",
     "ok",
     "suggestedExitCode",
     "reasons"
