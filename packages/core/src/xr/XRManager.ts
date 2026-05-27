@@ -1493,6 +1493,9 @@ export class XRManager implements LifecycleParticipant {
           metrics.optionalCapabilityCount ??
           capabilityBindings.filter((binding) => !binding.required).length,
         durationMs: metrics.durationMs ?? durationMs,
+        renderLoopProbeCount: metrics.renderLoopProbeCount,
+        renderFrameCount: metrics.renderFrameCount,
+        renderLoopDurationMs: metrics.renderLoopDurationMs,
       },
       messages: this.toProviderStartMessages(
         session,
@@ -1519,6 +1522,9 @@ export class XRManager implements LifecycleParticipant {
         requiredCapabilityCount: null,
         optionalCapabilityCount: null,
         durationMs: null,
+        renderLoopProbeCount: null,
+        renderFrameCount: null,
+        renderLoopDurationMs: null,
       }
     }
 
@@ -1586,6 +1592,30 @@ export class XRManager implements LifecycleParticipant {
         startCount,
         metrics,
         'durationMs',
+        true
+      ),
+      renderLoopProbeCount: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'renderLoopProbeCount',
+        false
+      ),
+      renderFrameCount: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'renderFrameCount',
+        false
+      ),
+      renderLoopDurationMs: this.toProviderStartMetricValue(
+        session,
+        activeBackend,
+        startCount,
+        metrics,
+        'renderLoopDurationMs',
         true
       ),
     }

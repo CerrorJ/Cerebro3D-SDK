@@ -1456,6 +1456,9 @@ function formatXRHardeningMetricsSummary(
     requiredCapabilityCount: number | null
     optionalCapabilityCount: number | null
     durationMs: number | null
+    renderLoopProbeCount: number | null
+    renderFrameCount: number | null
+    renderLoopDurationMs: number | null
   } | null
 ): string {
   if (!metrics) {
@@ -1468,7 +1471,14 @@ function formatXRHardeningMetricsSummary(
     `resolvedRuntimeBindings=${metrics.resolvedRuntimeBindingCount ?? 0}`,
     `requiredCapabilities=${metrics.requiredCapabilityCount ?? 0}`,
     `optionalCapabilities=${metrics.optionalCapabilityCount ?? 0}`,
+    `renderLoopProbes=${metrics.renderLoopProbeCount ?? 0}`,
+    `renderFrames=${metrics.renderFrameCount ?? 0}`,
+    `renderLoopDurationMs=${formatNullableMetric(metrics.renderLoopDurationMs)}`,
   ].join(', ')
+}
+
+function formatNullableMetric(value: number | null): string {
+  return value === null ? 'null' : String(value)
 }
 
 export async function runPhaseGTSLHardeningScenario(

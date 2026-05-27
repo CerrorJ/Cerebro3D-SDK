@@ -399,6 +399,9 @@ function createPhaseEDogfoodXRProvider(mode: PhaseEDogfoodXRRuntimeMode) {
   if (mode === 'webxr') {
     return createWebXRRuntimeProvider({
       xr: resolveBrowserWebXRRuntime,
+      renderLoopProbe: {
+        timeoutMs: 1_000,
+      },
       sessionInit: (context) => ({
         optionalFeatures: context.capabilityBindings
           .filter((binding) => binding.capabilityKind === 'hit-test')

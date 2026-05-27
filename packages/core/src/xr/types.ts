@@ -135,6 +135,9 @@ export interface XRProviderStartMetrics {
   requiredCapabilityCount?: number | null
   optionalCapabilityCount?: number | null
   durationMs?: number | null
+  renderLoopProbeCount?: number | null
+  renderFrameCount?: number | null
+  renderLoopDurationMs?: number | null
 }
 
 export interface XRProviderStartResult {
@@ -218,6 +221,9 @@ export interface XRProviderStartMetricsSnapshot {
   requiredCapabilityCount: number | null
   optionalCapabilityCount: number | null
   durationMs: number | null
+  renderLoopProbeCount: number | null
+  renderFrameCount: number | null
+  renderLoopDurationMs: number | null
 }
 
 export interface XRProviderStartResultSnapshot {

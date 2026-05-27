@@ -24,6 +24,10 @@ export interface WebXRRuntimeSession {
   requestHitTestSource?(
     options: WebXRRuntimeHitTestSourceOptions
   ): Promise<WebXRRuntimeHitTestSource>
+  requestAnimationFrame?(
+    callback: (time: number, frame: unknown) => void
+  ): number
+  cancelAnimationFrame?(handle: number): void
   end?(): void | Promise<void>
 }
 
@@ -44,6 +48,10 @@ export interface WebXRRuntimeHitTestSource {
   cancel?(): void
 }
 
+export interface WebXRRuntimeRenderLoopProbeOptions {
+  timeoutMs?: number
+}
+
 export interface WebXRRuntimeProviderSessionRuntime {
   session: WebXRRuntimeSession
   referenceSpaces: Map<string, WebXRRuntimeReferenceSpace>
@@ -53,6 +61,7 @@ export interface WebXRRuntimeProviderSessionRuntime {
 
 export interface WebXRRuntimeProviderOptions {
   xr: WebXRRuntime | (() => WebXRRuntime | null)
+  renderLoopProbe?: boolean | WebXRRuntimeRenderLoopProbeOptions
   sessionInit?:
     | WebXRRuntimeSessionInit
     | ((context: XRProviderSessionContext) => WebXRRuntimeSessionInit | undefined)
@@ -103,24 +112,9 @@ export function createWebXRRuntimeProvider(
 
       sessions.set(toSessionRuntimeKey(context), runtime)
       const result = await options.requestSession?.(cloneSessionContext(context), runtime)
+      const renderLoopProbe = await probeWebXRRenderLoop(session, options.renderLoopProbe)
 
-      return (
-        result ?? {
-          status: 'started',
-          label: context.sessionLabel ?? context.sessionId,
-          metrics: {
-            capabilityBindingCount: context.capabilityBindings.length,
-            runtimeBindingCount: context.runtimeBindings.length,
-            requiredCapabilityCount: context.capabilityBindings.filter(
-              (binding) => binding.required
-            ).length,
-            optionalCapabilityCount: context.capabilityBindings.filter(
-              (binding) => !binding.required
-            ).length,
-          },
-          messages: ['WebXR runtime session was requested.'],
-        }
-      )
+      return mergeProviderStartResult(context, result, renderLoopProbe)
     },
 
     async resolveReferenceSpace(context: XRProviderRuntimeBindingContext): Promise<void> {
@@ -211,6 +205,140 @@ export function createWebXRRuntimeProvider(
       sessions.delete(toSessionRuntimeKey(context))
     },
   }
+}
+
+function mergeProviderStartResult(
+  context: XRProviderSessionContext,
+  result: void | XRProviderStartResult,
+  renderLoopProbe: WebXRRenderLoopProbeResult
+): XRProviderStartResult {
+  const baseResult =
+    result ?? {
+      status: 'started' as const,
+      label: context.sessionLabel ?? context.sessionId,
+      metrics: {
+        capabilityBindingCount: context.capabilityBindings.length,
+        runtimeBindingCount: context.runtimeBindings.length,
+        requiredCapabilityCount: context.capabilityBindings.filter(
+          (binding) => binding.required
+        ).length,
+        optionalCapabilityCount: context.capabilityBindings.filter(
+          (binding) => !binding.required
+        ).length,
+      },
+      messages: ['WebXR runtime session was requested.'],
+    }
+
+  return {
+    ...baseResult,
+    metrics: {
+      ...(baseResult.metrics ?? {}),
+      ...renderLoopProbe.metrics,
+    },
+    messages: [...(baseResult.messages ?? []), ...renderLoopProbe.messages],
+  }
+}
+
+interface WebXRRenderLoopProbeResult {
+  metrics: {
+    renderLoopProbeCount?: number
+    renderFrameCount?: number
+    renderLoopDurationMs?: number | null
+  }
+  messages: string[]
+}
+
+async function probeWebXRRenderLoop(
+  session: WebXRRuntimeSession,
+  options: WebXRRuntimeProviderOptions['renderLoopProbe']
+): Promise<WebXRRenderLoopProbeResult> {
+  if (!options) {
+    return {
+      metrics: {},
+      messages: [],
+    }
+  }
+
+  if (!session.requestAnimationFrame) {
+    return {
+      metrics: {
+        renderLoopProbeCount: 1,
+        renderFrameCount: 0,
+        renderLoopDurationMs: null,
+      },
+      messages: ['WebXR render-loop probe was skipped because requestAnimationFrame is unavailable.'],
+    }
+  }
+
+  const timeoutMs =
+    typeof options === 'object' && Number.isFinite(options.timeoutMs)
+      ? Math.max(0, Number(options.timeoutMs))
+      : 1_000
+  const startedAt =
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now()
+
+  return await new Promise<WebXRRenderLoopProbeResult>((resolve) => {
+    let settled = false
+    let frameHandle: number | null = null
+    const timeoutHandle = setTimeout(() => {
+      if (settled) {
+        return
+      }
+
+      settled = true
+      if (frameHandle !== null) {
+        session.cancelAnimationFrame?.(frameHandle)
+      }
+      resolve({
+        metrics: {
+          renderLoopProbeCount: 1,
+          renderFrameCount: 0,
+          renderLoopDurationMs: timeoutMs,
+        },
+        messages: ['WebXR render-loop probe timed out before the first frame.'],
+      })
+    }, timeoutMs)
+
+    try {
+      frameHandle = session.requestAnimationFrame?.((_time, _frame) => {
+        if (settled) {
+          return
+        }
+
+        settled = true
+        clearTimeout(timeoutHandle)
+        const finishedAt =
+          typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now()
+        resolve({
+          metrics: {
+            renderLoopProbeCount: 1,
+            renderFrameCount: 1,
+            renderLoopDurationMs: Math.max(0, finishedAt - startedAt),
+          },
+          messages: ['WebXR render-loop probe observed the first XR frame.'],
+        })
+      }) ?? null
+    } catch (error) {
+      settled = true
+      clearTimeout(timeoutHandle)
+      resolve({
+        metrics: {
+          renderLoopProbeCount: 1,
+          renderFrameCount: 0,
+          renderLoopDurationMs: null,
+        },
+        messages: [`WebXR render-loop probe failed: ${toErrorMessage(error)}.`],
+      })
+    }
+  })
+}
+
+function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 function resolveXRRuntime(options: WebXRRuntimeProviderOptions): WebXRRuntime {

@@ -92,6 +92,7 @@ export type {
   WebXRRuntimeInputSource,
   WebXRRuntimeProviderOptions,
   WebXRRuntimeProviderSessionRuntime,
+  WebXRRuntimeRenderLoopProbeOptions,
   WebXRRuntimeReferenceSpace,
   WebXRRuntimeSession,
   WebXRRuntimeSessionInit,

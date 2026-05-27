@@ -496,6 +496,7 @@ function resolveXRRealDeviceCoverageGate(realDevicePreflight, options = {}) {
     realDevicePreflight.blockingSignal
       ? `blocking-signal:${realDevicePreflight.blockingSignal}`
       : null,
+    realDevicePreflight.coverageStatus !== 'covered' &&
     realDevicePreflight.sessionStartSignal
       ? `session-start:${realDevicePreflight.sessionStartSignal}`
       : null,
@@ -527,6 +528,9 @@ function resolveXRHardeningObservabilitySummary(report, steps) {
     resolvedRuntimeBindingCount: metrics.resolvedRuntimeBindingCount,
     requiredCapabilityCount: metrics.requiredCapabilityCount,
     optionalCapabilityCount: metrics.optionalCapabilityCount,
+    renderLoopProbeCount: metrics.renderLoopProbeCount,
+    renderFrameCount: metrics.renderFrameCount,
+    renderLoopDurationMs: metrics.renderLoopDurationMs,
     contractDetail,
     startDetail,
     metricsDetail,
@@ -551,7 +555,7 @@ function resolveXRRealDevicePreflight(observabilitySummary) {
       ? null
       : 'headset-device-availability',
     realDeviceSignals.permissionGrant === 'granted' ? null : 'permission-grant',
-    'device-render-loop',
+    realDeviceSignals.renderLoop === 'covered' ? null : 'device-render-loop',
   ].filter((item) => item !== null)
 
   return {
@@ -580,6 +584,7 @@ function resolveXRRealDeviceSignals(observabilitySummary, readyToAttempt) {
   const normalizedStartDetail = startDetail.toLowerCase()
   const runtimeKind = observabilitySummary.runtimeKind ?? 'unknown'
   const isProviderSmoke = runtimeKind === 'provider-smoke'
+  const renderLoopCovered = observabilitySummary.renderFrameCount > 0
   const sessionStarted =
     observabilitySummary.resolvedRuntimeBindingCount > 0 ||
     normalizedStartDetail.includes('provider reported started')
@@ -622,6 +627,18 @@ function resolveXRRealDeviceSignals(observabilitySummary, readyToAttempt) {
       blockingSignal: 'provider-smoke-runtime',
       summary:
         'Real-device XR smoke can be attempted, but provider-smoke does not prove headset permission, device availability, or device render-loop coverage.',
+    }
+  }
+
+  if (sessionStarted && renderLoopCovered) {
+    return {
+      deviceAvailability: 'available',
+      permissionGrant: 'granted',
+      renderLoop: 'covered',
+      sessionStartSignal: 'started',
+      blockingSignal: null,
+      summary:
+        'WebXR real-device smoke observed session start and at least one device render-loop frame.',
     }
   }
 
@@ -703,6 +720,9 @@ function readXRMetricsSummary(detail) {
     resolvedRuntimeBindingCount: readNamedCount(detail, 'resolvedRuntimeBindings'),
     requiredCapabilityCount: readNamedCount(detail, 'requiredCapabilities'),
     optionalCapabilityCount: readNamedCount(detail, 'optionalCapabilities'),
+    renderLoopProbeCount: readNamedCount(detail, 'renderLoopProbes'),
+    renderFrameCount: readNamedCount(detail, 'renderFrames'),
+    renderLoopDurationMs: readNamedNullableNumber(detail, 'renderLoopDurationMs'),
   }
 }
 
@@ -713,6 +733,19 @@ function readNamedCount(detail, name) {
 
   const match = detail.match(new RegExp(`${name}=(\\d+)`))
   return match ? Number(match[1]) : 0
+}
+
+function readNamedNullableNumber(detail, name) {
+  if (typeof detail !== 'string') {
+    return null
+  }
+
+  const match = detail.match(new RegExp(`${name}=([\\d.]+|null)`))
+  if (!match) {
+    return null
+  }
+
+  return match[1] === 'null' ? null : Number(match[1])
 }
 
 function readFirstCount(detail) {

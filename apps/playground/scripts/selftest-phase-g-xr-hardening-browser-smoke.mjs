@@ -157,6 +157,38 @@ assertIncludes(
   'Expected hit-test coverage gate to require device render-loop coverage.'
 )
 
+const coveredPreflight = resolveXRRealDevicePreflight({
+  secureContext: true,
+  xrApiAvailable: true,
+  providerBacked: true,
+  runtimeKind: 'webxr-api',
+  startDetail: 'Provider reported started start result for start 1.',
+  resolvedRuntimeBindingCount: 2,
+  renderFrameCount: 1,
+})
+
+assertEqual(
+  coveredPreflight.coverageStatus,
+  'covered',
+  'Expected a started WebXR session with a render frame to cover real-device smoke.'
+)
+assertEqual(
+  coveredPreflight.renderLoop,
+  'covered',
+  'Expected render frame metrics to mark device render-loop coverage.'
+)
+
+const coveredCoverageGate = resolveXRRealDeviceCoverageGate(coveredPreflight, {
+  xrRuntime: 'webxr',
+  userActivation: 'click',
+})
+
+assertEqual(
+  coveredCoverageGate.passed,
+  true,
+  'Expected WebXR click activation with device render-loop coverage to pass the real-device coverage gate.'
+)
+
 const strictOutcome = resolveXRHardeningRunOutcome(
   {
     scenarioMatched: true,

@@ -1026,6 +1026,56 @@ describe('XRManager', () => {
     })
   })
 
+  it('records opt-in webxr render-loop probe metrics without exposing native frames', async () => {
+    const { manager } = createXRManager('webgpu', {
+      xrApiAvailable: true,
+    })
+    const nativeFrame = {
+      nativeFrameMarker: 'do-not-expose',
+    }
+    const session = {
+      requestAnimationFrame: vi.fn(
+        (callback: (time: number, frame: unknown) => void) => {
+          callback(16, nativeFrame)
+          return 1
+        }
+      ),
+      end: vi.fn(async () => undefined),
+    }
+    const xr = {
+      requestSession: vi.fn(async (_mode: string, _options?: unknown) => session),
+    }
+
+    manager.registerSession({
+      id: 'showroom-ar',
+      mode: 'immersive-ar',
+      provider: createWebXRRuntimeProvider({
+        xr,
+        renderLoopProbe: true,
+      }),
+      start: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.startSession('showroom-ar')).resolves.toBeUndefined()
+
+    const lastStartResult = manager.state.sessions[0]?.lastStartResult
+
+    expect(session.requestAnimationFrame).toHaveBeenCalledOnce()
+    expect(lastStartResult).toMatchObject({
+      status: 'started',
+      metrics: {
+        renderLoopProbeCount: 1,
+        renderFrameCount: 1,
+        renderLoopDurationMs: expect.any(Number),
+      },
+      messages: [
+        'WebXR runtime session was requested.',
+        'WebXR render-loop probe observed the first XR frame.',
+      ],
+    })
+    expect(JSON.stringify(lastStartResult)).not.toContain(nativeFrame.nativeFrameMarker)
+  })
+
   it('rolls back the webxr runtime provider prototype when hit-test setup fails', async () => {
     const { manager } = createXRManager('webgpu', {
       xrApiAvailable: true,
