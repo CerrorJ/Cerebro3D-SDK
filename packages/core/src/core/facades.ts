@@ -49,6 +49,7 @@ import type {
 } from '../postprocessing/types'
 import type { TextureChannel, TextureState } from '../textures/types'
 import type { RenderBackendState, ViewportState } from '../render/types'
+import type { SceneSerializationSnapshot } from '../scene/serialization'
 import type { TransformInput } from '../scene/types'
 import type { ShadowQualityPreset, ShadowState } from '../shadow/types'
 import type { TimeState } from '../time/types'
@@ -173,6 +174,8 @@ export interface SceneFacade {
    * 按名称获取对象包围信息快照。
    */
   getBoundsByName(name: string): SceneBoundsSnapshot | null
+
+  serialize(): SceneSerializationSnapshot
 }
 
 /**

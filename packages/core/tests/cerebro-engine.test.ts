@@ -22,6 +22,7 @@ interface EngineKernelStub {
   getSceneSummary: ReturnType<typeof vi.fn>
   findSceneObjectByName: ReturnType<typeof vi.fn>
   getSceneBoundsByName: ReturnType<typeof vi.fn>
+  serializeScene: ReturnType<typeof vi.fn>
   getCameraState: ReturnType<typeof vi.fn>
   getEnvironmentState: ReturnType<typeof vi.fn>
   setBackgroundColor: ReturnType<typeof vi.fn>
@@ -345,6 +346,31 @@ function createKernelStub(): EngineKernelStub {
       center: [0, 0, 0],
       size: [1, 1, 1],
       maxDim: 1,
+    })),
+    serializeScene: vi.fn(() => ({
+      schemaVersion: 1,
+      sdkVersion: '1.0.0-test',
+      generatedAt: 123,
+      summary: snapshot.scene,
+      objects: [
+        {
+          id: 'mesh-1',
+          name: 'robot',
+          type: 'Group',
+          visible: true,
+          childCount: 0,
+          loadedModelRoot: true,
+          transform: {
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          },
+          geometry: null,
+          materials: [],
+          userData: null,
+          children: [],
+        },
+      ],
     })),
     getCameraState: vi.fn(() => ({
       position: [1, 2, 3],
@@ -990,6 +1016,17 @@ describe('CerebroEngine facade', () => {
     expect(engine.scene.summary.loadedModelNames).toEqual(['robot'])
     expect(engine.scene.findByName('robot')).toMatchObject({ name: 'robot' })
     expect(engine.scene.getBoundsByName('robot')).toMatchObject({ maxDim: 1 })
+    expect(engine.scene.serialize()).toMatchObject({
+      schemaVersion: 1,
+      sdkVersion: '1.0.0-test',
+      objects: [
+        {
+          id: 'mesh-1',
+          name: 'robot',
+          loadedModelRoot: true,
+        },
+      ],
+    })
     expect(engine.camera.state.position).toEqual([1, 2, 3])
     expect(engine.environment.state).toMatchObject({ backgroundColor: '#1a1a1a' })
     engine.environment.setBackgroundColor('#224466')

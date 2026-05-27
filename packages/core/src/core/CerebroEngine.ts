@@ -220,6 +220,7 @@ export class CerebroEngine {
       },
       findByName: (name: string) => kernel.findSceneObjectByName(name),
       getBoundsByName: (name: string) => kernel.getSceneBoundsByName(name),
+      serialize: () => kernel.serializeScene(),
     }
 
     this.camera = {

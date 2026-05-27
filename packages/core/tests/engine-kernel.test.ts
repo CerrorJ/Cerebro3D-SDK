@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from 'three'
 import { EngineKernel } from '../src/core/EngineKernel'
 import { CerebroError } from '../src/diagnostics/CerebroError'
 import { DiagnosticsManager } from '../src/diagnostics/DiagnosticsManager'
@@ -1103,6 +1104,85 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(modules.animationManager.registerObject).toHaveBeenCalledTimes(2)
     expect(modules.animationManager.unregisterObject).toHaveBeenCalledTimes(2)
     expect(modules.shadowManager.clearAll).toHaveBeenCalled()
+  })
+
+  it('serializes integrated scene models through a stable json snapshot', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const sceneRoot = new Group()
+    const model = new Group()
+    model.name = 'robot'
+    model.position.set(1, 2, 3)
+    model.userData = {
+      role: 'fixture',
+      ignored: () => undefined,
+    }
+    const material = new MeshStandardMaterial({
+      color: '#336699',
+      wireframe: true,
+    })
+    const mesh = new Mesh(new BoxGeometry(), material)
+    mesh.name = 'body'
+    model.add(mesh)
+
+    ;(modules.sceneManager as unknown as { sceneGraph: Group }).sceneGraph = sceneRoot
+    modules.objectManager.add = vi.fn((object) => sceneRoot.add(object))
+    modules.objectManager.disposeObject = vi.fn((object) => object.removeFromParent())
+    mockCreateEngineModules.mockImplementation(() => ({
+      ...modules,
+      modelLoaderManager: {
+        ...modules.modelLoaderManager,
+        loadFromURL: vi.fn(async () => model),
+      },
+    }))
+
+    const kernel = await EngineKernel.create(container)
+    await kernel.loadModelFromURL('/models/robot.glb')
+
+    const snapshot = kernel.serializeScene()
+
+    expect(snapshot).toMatchObject({
+      schemaVersion: 1,
+      summary: {
+        rootChildren: 1,
+        loadedModelCount: 1,
+        loadedModelNames: ['robot'],
+      },
+      objects: [
+        {
+          id: model.uuid,
+          name: 'robot',
+          type: 'Group',
+          loadedModelRoot: true,
+          transform: {
+            position: [1, 2, 3],
+          },
+          userData: {
+            role: 'fixture',
+          },
+          children: [
+            {
+              id: mesh.uuid,
+              name: 'body',
+              type: 'Mesh',
+              geometry: {
+                type: 'BoxGeometry',
+                attributeNames: expect.arrayContaining(['normal', 'position', 'uv']),
+              },
+              materials: [
+                {
+                  type: 'MeshStandardMaterial',
+                  color: '#336699',
+                  wireframe: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    expect(JSON.stringify(snapshot)).not.toContain('ignored')
+    expect(JSON.stringify(snapshot)).not.toContain('geometry":{"uuid"')
   })
 
   it('drops late model loads after dispose instead of integrating them back into the scene', async () => {

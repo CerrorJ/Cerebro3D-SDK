@@ -67,6 +67,8 @@ import type {
   PostProcessingViewMode,
 } from '../postprocessing/types'
 import type { ViewportState } from '../render/types'
+import { SceneSerializer } from '../scene/SceneSerializer'
+import type { SceneSerializationSnapshot } from '../scene/serialization'
 import type { TransformInput } from '../scene/types'
 import type { TextureChannel, TextureState } from '../textures/types'
 import type { TimeState } from '../time/types'
@@ -93,6 +95,7 @@ export class EngineKernel {
   private readonly context: EngineContext
   private readonly lifecycleManager: LifecycleManager
   private readonly modules: EngineModules
+  private readonly sceneSerializer = new SceneSerializer()
 
   private runtimeState: EngineRuntimeState = 'idle'
   private readonly loadedModels = new Set<Object3D>()
@@ -1295,6 +1298,16 @@ export class EngineKernel {
       size: [bounds.size.x, bounds.size.y, bounds.size.z],
       maxDim: bounds.maxDim,
     }
+  }
+
+  public serializeScene(): SceneSerializationSnapshot {
+    this.assertRunning('serializeScene')
+    return this.sceneSerializer.serialize({
+      root: this.modules.sceneManager.sceneGraph,
+      loadedModels: this.loadedModels,
+      summary: this.buildSceneSummary(),
+      sdkVersion: SDK_VERSION,
+    })
   }
 
   public clearModels(): void {

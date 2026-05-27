@@ -376,6 +376,15 @@ export type {
   PostProcessingViewMode,
 } from './postprocessing/types'
 export type { ShadowObjectSnapshot, ShadowQualityPreset, ShadowState } from './shadow/types'
+export type {
+  SceneSerializationGeometrySnapshot,
+  SceneSerializationJsonObject,
+  SceneSerializationJsonValue,
+  SceneSerializationMaterialSnapshot,
+  SceneSerializationObjectSnapshot,
+  SceneSerializationSnapshot,
+  SceneSerializationTransformSnapshot,
+} from './scene/serialization'
 export type { TransformInput } from './scene/types'
 export type { TextureChannel, TextureOverrideSnapshot, TextureState } from './textures/types'
 export type {
