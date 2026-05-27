@@ -12,6 +12,8 @@ import {
   type AnimationSequenceMode,
   type AnimationSequenceOptions,
   type AnimationTransitionOptions,
+  type DistanceMeasurementSnapshot,
+  type MeasurementState,
   type PostProcessingOutputColorSpace,
   type PostProcessingPassOrder,
   type PostProcessingPreset,
@@ -110,12 +112,19 @@ interface PlaygroundAutomationSnapshot {
   statusMessage: string
   report: PhaseEDogfoodReportSnapshot
   sceneSerialization: SceneSerializationSnapshot | null
+  measurementState: Readonly<MeasurementState> | null
   providerSmokeEvaluation: PhaseFProviderSmokeEvaluation
 }
 
 interface PlaygroundAutomationProviderSmokeResult
   extends PlaygroundAutomationSnapshot {
   ok: boolean
+}
+
+interface PlaygroundAutomationMeasurementProbeResult
+  extends PlaygroundAutomationSnapshot {
+  ok: boolean
+  measurement: DistanceMeasurementSnapshot | null
 }
 
 interface PlaygroundAutomationProviderSmokeOptions {
@@ -133,6 +142,8 @@ interface PlaygroundAutomationBridge {
   version: 1
   getSnapshot: () => PlaygroundAutomationSnapshot
   getSceneSerializationSnapshot: () => SceneSerializationSnapshot | null
+  getMeasurementStateSnapshot: () => Readonly<MeasurementState> | null
+  runMeasurementProbe: () => Promise<PlaygroundAutomationMeasurementProbeResult>
   runProviderSmoke: (
     options?: PlaygroundAutomationProviderSmokeOptions
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
@@ -172,6 +183,7 @@ const interactionLabel = ref('-')
 const selectionLabel = ref('-')
 const environmentLabel = ref('-')
 const materialLabel = ref('-')
+const measurementLabel = ref('-')
 const highlightLabel = ref('-')
 const textureLabel = ref('-')
 const transformLabel = ref('-')
@@ -1812,12 +1824,54 @@ const createSceneSerializationSnapshot = (): SceneSerializationSnapshot | null =
   return engine.scene.serialize()
 }
 
+const createMeasurementStateSnapshot = (): Readonly<MeasurementState> | null => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return null
+  }
+
+  return engine.measurements.state
+}
+
+const runSampleMeasurementProbe = async (): Promise<PlaygroundAutomationMeasurementProbeResult> => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return {
+      ok: false,
+      measurement: null,
+      ...createPlaygroundAutomationSnapshot(),
+    }
+  }
+
+  const measurement = engine.measurements.measureDistanceBetweenPoints(
+    [0, 0, 0],
+    [1, 1, 1],
+    {
+      id: 'playground-measurement-probe',
+      label: 'Playground measurement probe',
+    }
+  )
+
+  statusMessage.value = `Measured sample distance ${measurement.distance.toFixed(3)} ${measurement.unit}`
+  syncRuntimeSnapshot(engine)
+  await nextTick()
+
+  return {
+    ok: true,
+    measurement,
+    ...createPlaygroundAutomationSnapshot(),
+  }
+}
+
 const createPlaygroundAutomationSnapshot = (): PlaygroundAutomationSnapshot => ({
   bridgeVersion: 1,
   engineReady: engineRef.value !== null,
   statusMessage: statusMessage.value,
   report: phaseEDogfoodReportSnapshot.value,
   sceneSerialization: createSceneSerializationSnapshot(),
+  measurementState: createMeasurementStateSnapshot(),
   providerSmokeEvaluation: phaseFProviderSmokeEvaluation.value,
 })
 
@@ -1826,6 +1880,8 @@ const publishPlaygroundAutomationBridge = () => {
     version: 1,
     getSnapshot: createPlaygroundAutomationSnapshot,
     getSceneSerializationSnapshot: createSceneSerializationSnapshot,
+    getMeasurementStateSnapshot: createMeasurementStateSnapshot,
+    runMeasurementProbe: runSampleMeasurementProbe,
     runProviderSmoke: async (options = {}) => {
       if (!engineRef.value) {
         return {
@@ -2069,6 +2125,23 @@ const downloadSceneSerializationSnapshot = () => {
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
   statusMessage.value = `Downloaded scene snapshot JSON (${snapshot.summary.totalObjects} objects)`
+}
+
+const runPlaygroundMeasurementProbe = async () => {
+  await runSampleMeasurementProbe()
+}
+
+const clearPlaygroundMeasurements = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    statusMessage.value = 'Engine is not ready yet'
+    return
+  }
+
+  engine.measurements.clearAll()
+  statusMessage.value = 'Cleared measurement snapshots'
+  syncRuntimeSnapshot(engine)
 }
 
 const executePhaseEDogfoodAction = async (actionId: PhaseEDogfoodActionId) => {
@@ -2417,8 +2490,11 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   const postProcessingState = engine.postprocessing.state
   const timeState = engine.time.state
   const animationState = engine.animation.state
+  const measurementState = engine.measurements.state
   syncSelectionAnimationOptions(engine)
   const firstActiveSequence = animationState.activeSequences[0]
+  const latestMeasurement =
+    measurementState.measurements[measurementState.measurements.length - 1]
 
   backendLabel.value = diagnosticsSnapshot.backend.toUpperCase()
   featureLabel.value = diagnosticsSnapshot.features.length > 0
@@ -2446,6 +2522,9 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   environmentRotationDegrees.value = environmentState.environmentRotationDegrees
   materialLabel.value = materialState.activeOverrideCount > 0
     ? `${materialState.activeOverrideCount} overrides`
+    : 'none'
+  measurementLabel.value = latestMeasurement
+    ? `${measurementState.count} measurements / last:${latestMeasurement.distance.toFixed(3)} ${latestMeasurement.unit}`
     : 'none'
   highlightLabel.value = [
     highlightState.hoverEnabled ? 'hover:on' : 'hover:off',
@@ -3286,6 +3365,34 @@ const resolveErrorMessage = (error: unknown): string => {
             Download Scene Snapshot JSON
           </button>
         </article>
+        <div class="subsection-title">Measurement Snapshot</div>
+        <article class="phase-e-scenario-action-card">
+          <div class="phase-e-scenario-action-title-row">
+            <div class="phase-e-scenario-action-title">Distance Measurement Probe</div>
+            <span class="phase-e-scenario-action-badge" data-tone="neutral">
+              P2
+            </span>
+          </div>
+          <p class="phase-e-scenario-action-detail">
+            Create a deterministic point-to-point distance snapshot so playground telemetry and automation can verify the measurement facade.
+          </p>
+          <div class="phase-e-scenario-action-stack">
+            <button
+              class="secondary-button"
+              type="button"
+              @click="runPlaygroundMeasurementProbe"
+            >
+              Run Measurement Probe
+            </button>
+            <button
+              class="secondary-button"
+              type="button"
+              @click="clearPlaygroundMeasurements"
+            >
+              Clear Measurements
+            </button>
+          </div>
+        </article>
         <div class="subsection-title">Example Artifacts</div>
         <p class="subsection-description">
           这些 artifact 把 workflow、导出动作与目标受众绑定在一起，适合作为 example、demo、handoff 或自动化消费的明确入口。
@@ -3351,6 +3458,7 @@ const resolveErrorMessage = (error: unknown): string => {
         <div class="telemetry-row"><span class="telemetry-label">Selection</span><span>{{ selectionLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Environment</span><span>{{ environmentLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Materials</span><span>{{ materialLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Measure</span><span>{{ measurementLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Highlight</span><span>{{ highlightLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Textures</span><span>{{ textureLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Transform</span><span>{{ transformLabel }}</span></div>
@@ -3814,6 +3922,11 @@ h2 {
   display: grid;
   gap: 10px;
   margin-top: 10px;
+}
+
+.phase-e-scenario-action-stack {
+  display: grid;
+  gap: 8px;
 }
 
 .phase-e-scenario-report-preview {

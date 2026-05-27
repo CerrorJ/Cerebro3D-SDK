@@ -46,6 +46,29 @@ const smokeOutput = {
       },
     ],
   },
+  measurementState: {
+    count: 1,
+    measurements: [
+      {
+        id: 'playground-measurement-probe',
+        kind: 'distance',
+        label: 'Playground measurement probe',
+        from: {
+          objectId: null,
+          objectName: null,
+          position: [0, 0, 0],
+        },
+        to: {
+          objectId: null,
+          objectName: null,
+          position: [1, 1, 1],
+        },
+        distance: Math.sqrt(3),
+        unit: 'world',
+        createdAt: 123,
+      },
+    ],
+  },
   providerResultCoverage: {
     covered: 5,
     missing: 0,
@@ -108,6 +131,26 @@ assertEqual(
   'Expected summary to preserve serialized loaded model count.'
 )
 assertEqual(
+  summary.measurementSummary.available,
+  true,
+  'Expected summary to report measurement availability.'
+)
+assertEqual(
+  summary.measurementSummary.count,
+  1,
+  'Expected summary to preserve measurement count.'
+)
+assertEqual(
+  summary.measurementSummary.latestId,
+  'playground-measurement-probe',
+  'Expected summary to preserve latest measurement id.'
+)
+assertEqual(
+  summary.measurementSummary.latestDistance,
+  Math.sqrt(3),
+  'Expected summary to preserve latest measurement distance.'
+)
+assertEqual(
   summary.providerResultCoverageGate.passed,
   true,
   'Expected summary to preserve coverage gate.'
@@ -129,6 +172,9 @@ assertEqual(
     PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes('reasons') &&
     PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes(
       'sceneSerializationSummary'
+    ) &&
+    PHASE_F_PROVIDER_SMOKE_MANIFEST.browserSummaryFields.includes(
+      'measurementSummary'
     ),
   true,
   'Expected manifest to declare browser summary fields.'

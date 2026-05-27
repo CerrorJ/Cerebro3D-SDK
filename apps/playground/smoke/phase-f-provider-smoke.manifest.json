@@ -85,6 +85,7 @@
     "bridgeVersion",
     "statusMessage",
     "sceneSerializationSummary",
+    "measurementSummary",
     "scenarioMatched",
     "automationReady",
     "status",

@@ -68,6 +68,8 @@ async function main() {
         sceneSerializationSummary: createSceneSerializationSummary(
           result.sceneSerialization
         ),
+        measurementState: result.measurementState ?? null,
+        measurementSummary: createMeasurementSummary(result.measurementState),
         providerResultCoverage: evaluation.providerResultCoverage,
         providerResultCoverageGate: coverageGate,
         evaluation,
@@ -226,11 +228,21 @@ async function runProviderSmokeInPage(client, options, url) {
         if (bridge?.getSnapshot) {
           const snapshot = bridge.getSnapshot()
           if (snapshot.engineReady) {
-            return JSON.stringify(await bridge.runProviderSmoke({
+            const providerResult = await bridge.runProviderSmoke({
               loadModelUrl: ${JSON.stringify(options.loadModelUrl)},
               loadModelExtension: ${JSON.stringify(options.loadModelExtension)},
               prepareSelectionName: ${JSON.stringify(options.prepareSelectionName)}
-            }))
+            })
+            const measurementResult = bridge.runMeasurementProbe
+              ? await bridge.runMeasurementProbe()
+              : null
+
+            return JSON.stringify({
+              ...providerResult,
+              measurement: measurementResult?.measurement ?? null,
+              measurementState: measurementResult?.measurementState ??
+                providerResult.measurementState ?? null
+            })
           }
         }
 
@@ -603,6 +615,8 @@ export function createSummaryOutput(output) {
     statusMessage: output.statusMessage,
     sceneSerializationSummary: output.sceneSerializationSummary ??
       createSceneSerializationSummary(output.sceneSerialization),
+    measurementSummary: output.measurementSummary ??
+      createMeasurementSummary(output.measurementState),
     scenarioMatched: Boolean(evaluation.scenarioMatched),
     automationReady: Boolean(evaluation.automationReady),
     status: evaluation.status ?? 'not-run',
@@ -649,6 +663,30 @@ function createSceneSerializationSummary(snapshot) {
     totalObjects: Number(summary.totalObjects ?? 0),
     loadedModelCount: Number(summary.loadedModelCount ?? 0),
     objectCount: Array.isArray(snapshot.objects) ? snapshot.objects.length : 0,
+  }
+}
+
+function createMeasurementSummary(state) {
+  if (!state || typeof state !== 'object') {
+    return {
+      available: false,
+      count: 0,
+      latestId: null,
+      latestDistance: null,
+      latestUnit: null,
+    }
+  }
+
+  const measurements = Array.isArray(state.measurements) ? state.measurements : []
+  const latest = measurements[measurements.length - 1]
+  const count = Number(state.count ?? measurements.length)
+
+  return {
+    available: true,
+    count: Number.isFinite(count) ? count : measurements.length,
+    latestId: typeof latest?.id === 'string' ? latest.id : null,
+    latestDistance: Number.isFinite(latest?.distance) ? latest.distance : null,
+    latestUnit: typeof latest?.unit === 'string' ? latest.unit : null,
   }
 }
 
