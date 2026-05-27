@@ -80,6 +80,7 @@ const summary = createSummaryOutput({
   url: 'http://127.0.0.1:5173',
   requestedBackend: null,
   requestedXRRuntime: 'provider-smoke',
+  requestedUserActivation: 'evaluate',
   outputSchemaVersion: 1,
   bridgeVersion: 1,
   statusMessage: 'Completed the Phase G XR hardening path',
@@ -117,6 +118,11 @@ assertEqual(
   summary.requestedXRRuntime,
   'provider-smoke',
   'Expected compact summary to preserve requested XR runtime mode.'
+)
+assertEqual(
+  summary.requestedUserActivation,
+  'evaluate',
+  'Expected compact summary to preserve requested user activation mode.'
 )
 assertEqual(summary.ok, true, 'Expected compact summary to preserve ok flag.')
 

@@ -2000,3 +2000,25 @@
   - 验证默认 provider-smoke、显式 WebXR opt-in smoke 与 CI-adjacent 聚合；
   - 通过后提交 G5 WebXR runtime opt-in wiring 批次；
   - 后续继续做真机设备 smoke 文档或更细的 WebXR session/render-loop result coverage。
+
+## 96. 2026-05-27 Phase G G5 WebXR Click Activation Smoke
+
+- 本轮继续推进 G5 WebXR runtime path 的用户激活自动化：
+  - `run-phase-g-xr-hardening-browser-smoke.mjs` 新增 `--user-activation evaluate|click`。
+  - 默认仍为 `evaluate`，保持 provider-smoke 与 CI-adjacent 稳定路径不变。
+  - `click` 模式会在页面注入一次性按钮，并通过 CDP `Input.dispatchMouseEvent` 触发点击，在用户手势中调用现有 `runXRHardening()` bridge。
+  - compact summary 新增 `requestedUserActivation`。
+  - manifest summary fields 已纳入 `requestedUserActivation`。
+  - package script 新增 `smoke:xr-hardening-browser:webxr-click`。
+- 语义边界：
+  - click path 不暴露原生 WebXR session / reference space / hit-test source。
+  - browser bridge 仍只返回 report / evaluation / snapshot 数据。
+  - `requestedUserActivation=click` 仅证明自动化路径提供了用户手势，不证明 headset permission、device availability 或设备 render loop 已覆盖。
+- 当前实测结果：
+  - 默认 `smoke:xr-hardening-browser:serve` 仍为 `5 passed / 0 blocked / 0 failed`。
+  - 显式 `smoke:xr-hardening-browser:webxr` 仍为 expected blocked：`2 passed / 3 blocked / 0 failed`，阻塞在 `requestSession` user activation。
+  - 显式 `smoke:xr-hardening-browser:webxr-click` 为 expected blocked：`2 passed / 3 blocked / 0 failed`，已越过 user activation，当前阻塞在 `requestHitTestSource` 的 `hit-test` feature 不可用。
+- 下一步建议：
+  - 跑 playground build 与 CI-adjacent 聚合；
+  - 通过后提交 G5 WebXR click activation smoke 批次；
+  - 后续继续补真实设备 smoke 手工/设备执行说明，或收口 XR render-loop / permission result coverage。

@@ -59,6 +59,7 @@ async function main() {
         url: smokeUrl,
         requestedBackend: options.backend ?? null,
         requestedXRRuntime: options.xrRuntime,
+        requestedUserActivation: options.userActivation,
         outputSchemaVersion: OUTPUT_SCHEMA_VERSION,
         bridgeVersion: result.bridgeVersion,
         statusMessage: result.statusMessage,
@@ -177,6 +178,21 @@ async function runXRHardeningInPage(client, options, url) {
   await client.send('Page.navigate', { url })
   await loadEvent
 
+  await waitForXRHardeningBridge(client, options)
+
+  const value =
+    options.userActivation === 'click'
+      ? await runXRHardeningFromClick(client, options)
+      : await runXRHardeningFromEvaluate(client, options)
+
+  if (!value?.report) {
+    throw new Error('XR hardening bridge returned no report.')
+  }
+
+  return value
+}
+
+async function waitForXRHardeningBridge(client, options) {
   const expression = `
     (async () => {
       const startedAt = Date.now()
@@ -187,7 +203,7 @@ async function runXRHardeningInPage(client, options, url) {
         if (bridge?.getSnapshot && bridge?.runXRHardening) {
           const snapshot = bridge.getSnapshot()
           if (snapshot.engineReady) {
-            return JSON.stringify(await bridge.runXRHardening())
+            return true
           }
         }
         await new Promise((resolve) => setTimeout(resolve, 50))
@@ -206,13 +222,140 @@ async function runXRHardeningInPage(client, options, url) {
   if (response.exceptionDetails) {
     throw new Error(formatRuntimeException(response.exceptionDetails))
   }
+}
 
-  const value = parseBrowserJsonResult(response.result?.value)
+async function runXRHardeningFromEvaluate(client, options) {
+  const response = await client.send('Runtime.evaluate', {
+    expression: `
+      (async () => {
+        const bridge = window.__CEREBRO3D_PLAYGROUND_AUTOMATION__
+        if (!bridge?.runXRHardening) {
+          throw new Error('XR hardening bridge unavailable.')
+        }
+        return JSON.stringify(await bridge.runXRHardening())
+      })()
+    `,
+    awaitPromise: true,
+    returnByValue: true,
+    timeout: options.timeoutMs,
+  })
 
-  if (!value?.report) {
-    throw new Error('XR hardening bridge returned no report.')
+  if (response.exceptionDetails) {
+    throw new Error(formatRuntimeException(response.exceptionDetails))
   }
 
+  const value = parseBrowserJsonResult(response.result?.value)
+  return value
+}
+
+async function runXRHardeningFromClick(client, options) {
+  const activationTarget = await client.send('Runtime.evaluate', {
+    expression: `
+      (() => {
+        window.__CEREBRO3D_XR_HARDENING_CLICK_RESULT__ = null
+        const previousButton = document.getElementById('__cerebro3d_xr_activation_button__')
+        previousButton?.remove()
+
+        const button = document.createElement('button')
+        button.id = '__cerebro3d_xr_activation_button__'
+        button.type = 'button'
+        button.textContent = 'Run XR hardening'
+        button.style.position = 'fixed'
+        button.style.left = '16px'
+        button.style.top = '16px'
+        button.style.zIndex = '2147483647'
+        button.style.padding = '10px 14px'
+        button.style.border = '1px solid #111827'
+        button.style.background = '#ffffff'
+        button.style.color = '#111827'
+        button.style.font = '14px system-ui, sans-serif'
+        document.body.appendChild(button)
+
+        button.addEventListener('click', () => {
+          window.__CEREBRO3D_XR_HARDENING_CLICK_RESULT__ = (async () => {
+            const bridge = window.__CEREBRO3D_PLAYGROUND_AUTOMATION__
+            if (!bridge?.runXRHardening) {
+              throw new Error('XR hardening bridge unavailable.')
+            }
+            return JSON.stringify(await bridge.runXRHardening())
+          })()
+        }, { once: true })
+
+        const rect = button.getBoundingClientRect()
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      })()
+    `,
+    returnByValue: true,
+    timeout: options.timeoutMs,
+  })
+
+  if (activationTarget.exceptionDetails) {
+    throw new Error(formatRuntimeException(activationTarget.exceptionDetails))
+  }
+
+  const point = activationTarget.result?.value
+
+  if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) {
+    throw new Error('Unable to resolve XR hardening activation button position.')
+  }
+
+  await client.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: point.x,
+    y: point.y,
+    button: 'none',
+  })
+  await client.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: point.x,
+    y: point.y,
+    button: 'left',
+    clickCount: 1,
+  })
+  await client.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: point.x,
+    y: point.y,
+    button: 'left',
+    clickCount: 1,
+  })
+
+  const response = await client.send('Runtime.evaluate', {
+    expression: `
+      (async () => {
+        const startedAt = Date.now()
+        const timeoutMs = ${Number(options.timeoutMs)}
+
+        while (Date.now() - startedAt < timeoutMs) {
+          const result = window.__CEREBRO3D_XR_HARDENING_CLICK_RESULT__
+          if (result) {
+            return await result
+          }
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+
+        throw new Error('Timed out waiting for XR hardening click activation result.')
+      })()
+    `,
+    awaitPromise: true,
+    returnByValue: true,
+    timeout: options.timeoutMs,
+  })
+
+  if (response.exceptionDetails) {
+    throw new Error(formatRuntimeException(response.exceptionDetails))
+  }
+
+  await client.send('Runtime.evaluate', {
+    expression: `
+      (() => {
+        document.getElementById('__cerebro3d_xr_activation_button__')?.remove()
+      })()
+    `,
+    returnByValue: true,
+  })
+
+  const value = parseBrowserJsonResult(response.result?.value)
   return value
 }
 
@@ -420,6 +563,7 @@ function createSummaryOutput(output) {
     url: output.url,
     requestedBackend: output.requestedBackend,
     requestedXRRuntime: output.requestedXRRuntime,
+    requestedUserActivation: output.requestedUserActivation,
     outputSchemaVersion: output.outputSchemaVersion,
     bridgeVersion: output.bridgeVersion,
     statusMessage: output.statusMessage,
@@ -605,6 +749,7 @@ function parseArgs(args) {
     url: DEFAULT_PLAYGROUND_URL,
     backend: null,
     xrRuntime: 'provider-smoke',
+    userActivation: 'evaluate',
     debuggingUrl: null,
     browser: null,
     debugPort: DEFAULT_DEBUG_PORT,
@@ -632,6 +777,7 @@ function parseArgs(args) {
     else if (arg === '--serve') options.serve = true
     else if (arg === '--backend') options.backend = readBackend(readArgValue(args, (index += 1), arg))
     else if (arg === '--xr-runtime') options.xrRuntime = readXRRuntime(readArgValue(args, (index += 1), arg))
+    else if (arg === '--user-activation') options.userActivation = readUserActivation(readArgValue(args, (index += 1), arg))
     else if (arg === '--output') options.output = resolve(readArgValue(args, (index += 1), arg))
     else if (arg === '--summary-output') options.summaryOutput = resolve(readArgValue(args, (index += 1), arg))
     else if (arg === '--summary-only') options.summaryOnly = true
@@ -674,6 +820,13 @@ function readBackend(value) {
 function readXRRuntime(value) {
   if (value !== 'provider-smoke' && value !== 'webxr') {
     throw new Error('Expected --xr-runtime to be one of: provider-smoke, webxr.')
+  }
+  return value
+}
+
+function readUserActivation(value) {
+  if (value !== 'evaluate' && value !== 'click') {
+    throw new Error('Expected --user-activation to be one of: evaluate, click.')
   }
   return value
 }
@@ -756,6 +909,7 @@ Options:
   --url <url>              Playground URL. Default: ${DEFAULT_PLAYGROUND_URL}
   --backend <backend>      Request auto, webgl, or webgpu through ?backend=. Default: page default.
   --xr-runtime <runtime>   Request provider-smoke or webxr through ?xr-runtime=. Default: provider-smoke.
+  --user-activation <mode> Run the bridge through evaluate or a CDP click. Default: evaluate.
   --debugging-url <url>    Existing Chrome/Edge remote debugging URL.
   --browser <path>         Chrome/Edge executable path.
   --debug-port <port>      Remote debugging port when launching. Default: ${DEFAULT_DEBUG_PORT}

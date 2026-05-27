@@ -105,6 +105,8 @@ const PHASE_E_EXPECTED_BLOCKED_TOKENS = [
   'cannot start webxr sessions',
   'webxr api',
   'user activation',
+  'does not support feature',
+  'hit-test',
   'unsupported',
   'not supported',
   'not available',

@@ -30,6 +30,7 @@
   "summaryFields": [
     "outputSchemaVersion",
     "requestedXRRuntime",
+    "requestedUserActivation",
     "scenarioMatched",
     "hardeningReady",
     "expectedBlocked",
