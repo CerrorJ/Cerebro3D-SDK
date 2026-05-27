@@ -1910,3 +1910,37 @@
     - `reusedPipelineCount=0`
   - 下一步建议跑默认 CI-adjacent 聚合；
   - 通过后提交 G4 WebGPU browser launch path 批次。
+
+## 92. 2026-05-27 Phase G G5 XR Browser Hardening Start
+
+- 已提交 G4 WebGPU browser launch path 批次：
+  - `a10aa0b feat: add postfx webgpu smoke launch path`
+- 本轮开始 G5 XR Hardening：
+  - playground 新增 `phase-g-xr-hardening` scenario。
+  - automation bridge 新增 `runXRHardening()`。
+  - 新增 `apps/playground/scripts/run-phase-g-xr-hardening-browser-smoke.mjs`。
+  - 新增 `apps/playground/smoke/phase-g-xr-hardening-smoke.manifest.json`。
+  - `apps/playground/package.json` 新增：
+    - `smoke:xr-hardening-browser`
+    - `smoke:xr-hardening-browser:serve`
+  - G6 CI-adjacent workflow 已串联 F6 / G3 / G5 / G4 / G2 / G1 六条 smoke。
+- 当前 XR hardening smoke 结果：
+  - `5 passed / 0 blocked / 0 failed`
+  - `hardeningReady=true`
+  - `capabilityBindingCount=2`
+  - `runtimeBindingCount=2`
+  - `resolvedRuntimeBindingCount=2`
+  - `requiredCapabilityCount=1`
+  - `optionalCapabilityCount=1`
+- 已验证：
+  - `node --check apps/playground/scripts/run-phase-g-xr-hardening-browser-smoke.mjs`
+  - `pnpm --filter playground run build`
+  - `pnpm --filter @cerebro3d/core run typecheck`
+  - `pnpm --filter playground run smoke:xr-hardening-browser:serve`
+- 下一步建议：
+  - 已验证完整 `smoke:ci-adjacent` 聚合：
+    - `6 passed / 0 failed / 6 total`
+    - `ok=true`
+    - F6 / G3 / G5 / G4 / G2 / G1 子 smoke 均 `missingSummaryFields=[]`
+  - 下一步建议提交 G5 XR browser hardening start 批次；
+  - 之后继续 G5 secure context / permission / device availability 文档与真实设备 smoke 条件。

@@ -75,6 +75,7 @@ export interface PhaseEScenarioDefinition {
 export type PhaseEScenarioId =
   | 'phase-e-suite'
   | 'provider-smoke-suite'
+  | 'phase-g-xr-hardening'
   | 'phase-g-postfx-hardening'
   | 'phase-g-tsl-hardening'
   | 'phase-g-compute-hardening'
@@ -1318,6 +1319,138 @@ function formatPostFXHardeningMetricsSummary(
   ].join(', ')
 }
 
+export async function runPhaseGXRHardeningScenario(
+  engine: CerebroEngine
+): Promise<PhaseEScenarioRunResult> {
+  const scenario = createScenarioAccumulator(
+    'phase g xr hardening running',
+    'This hardening path verifies that a provider-backed XR session exposes start result metrics and cleanup through the stable XR facade.'
+  )
+  const xrSession = engine.xr.state.sessions.find(
+    (sessionEntry) => sessionEntry.id === PHASE_E_DOGFOOD_IDS.xrSession
+  )
+
+  pushScenarioStep(
+    scenario,
+    'XR hardening provider attachment',
+    xrSession?.providerAttached ? 'passed' : 'failed',
+    xrSession?.providerAttached
+      ? 'XR hardening session is registered with a runtime provider adapter.'
+      : 'XR hardening session is missing its runtime provider adapter.',
+    'The G5 hardening path expects a provider-backed XR session before start.'
+  )
+
+  if (!xrSession?.providerAttached) {
+    return buildScenarioResult(
+      scenario,
+      'phase g xr hardening',
+      'Completed the Phase G XR hardening path'
+    )
+  }
+
+  pushScenarioStep(
+    scenario,
+    'XR hardening binding contract',
+    engine.xr.state.registeredCapabilityCount >= 2 &&
+      engine.xr.state.registeredSessionCount >= 1
+      ? 'passed'
+      : 'failed',
+    `XR hardening runtime declares ${engine.xr.state.registeredCapabilityCount} capability definition(s) and ${engine.xr.state.registeredSessionCount} session definition(s).`,
+    'The G5 alpha path expects the registered session and capabilities to be visible before provider start; concrete binding counts are verified through provider metrics.'
+  )
+
+  try {
+    await engine.xr.startSession(PHASE_E_DOGFOOD_IDS.xrSession)
+    const startedXRSession = engine.xr.state.sessions.find(
+      (sessionEntry) => sessionEntry.id === PHASE_E_DOGFOOD_IDS.xrSession
+    )
+    const metrics = startedXRSession?.lastStartResult?.metrics ?? null
+
+    pushScenarioStep(
+      scenario,
+      'XR hardening start result',
+      startedXRSession?.lastStartResult ? 'passed' : 'failed',
+      startedXRSession?.lastStartResult
+        ? `Provider reported ${startedXRSession.lastStartResult.status} start result for start ${startedXRSession.lastStartResult.startCount}.`
+        : 'XR hardening session completed without a provider start result snapshot.',
+      'The G5 hardening smoke expects provider start result observability.'
+    )
+    pushScenarioStep(
+      scenario,
+      'XR hardening metrics summary',
+      metrics &&
+        (metrics.capabilityBindingCount ?? 0) >= 2 &&
+        (metrics.runtimeBindingCount ?? 0) >= 2 &&
+        (metrics.requiredCapabilityCount ?? 0) >= 1
+        ? 'passed'
+        : 'failed',
+      formatXRHardeningMetricsSummary(metrics),
+      'The G5 hardening smoke expects metrics that distinguish capability, runtime, required, and optional binding counts.'
+    )
+
+    await engine.xr.stopSession(PHASE_E_DOGFOOD_IDS.xrSession)
+    pushScenarioStep(
+      scenario,
+      'XR hardening cleanup',
+      'passed',
+      'Stopped provider-backed XR hardening session cleanly.',
+      'Cleanup should release provider runtime bindings and leave future smoke runs re-enterable.'
+    )
+  } catch (error) {
+    const message = resolveScenarioErrorMessage(error)
+    pushScenarioStep(
+      scenario,
+      'XR hardening start result',
+      resolvePhaseEScenarioOutcome(message),
+      message,
+      'A blocked result is acceptable when WebXR is unavailable, unsupported, denied, or missing secure/device preconditions.'
+    )
+    pushScenarioStep(
+      scenario,
+      'XR hardening metrics summary',
+      resolvePhaseEScenarioOutcome(message),
+      'Provider start metrics are unavailable because the XR session did not start on this runtime.',
+      'The G5 hardening smoke still requires a metrics step so expected-blocked runtimes preserve the full automation contract.'
+    )
+    pushScenarioStep(
+      scenario,
+      'XR hardening cleanup',
+      resolvePhaseEScenarioOutcome(message),
+      'Provider-backed XR hardening session was not active, so cleanup had no runtime to release.',
+      'Cleanup remains part of the G5 smoke contract even when start is expected-blocked.'
+    )
+  }
+
+  return buildScenarioResult(
+    scenario,
+    'phase g xr hardening',
+    'Completed the Phase G XR hardening path'
+  )
+}
+
+function formatXRHardeningMetricsSummary(
+  metrics: {
+    capabilityBindingCount: number | null
+    runtimeBindingCount: number | null
+    resolvedRuntimeBindingCount: number | null
+    requiredCapabilityCount: number | null
+    optionalCapabilityCount: number | null
+    durationMs: number | null
+  } | null
+): string {
+  if (!metrics) {
+    return 'No provider start metrics were reported.'
+  }
+
+  return [
+    `capabilityBindings=${metrics.capabilityBindingCount ?? 0}`,
+    `runtimeBindings=${metrics.runtimeBindingCount ?? 0}`,
+    `resolvedRuntimeBindings=${metrics.resolvedRuntimeBindingCount ?? 0}`,
+    `requiredCapabilities=${metrics.requiredCapabilityCount ?? 0}`,
+    `optionalCapabilities=${metrics.optionalCapabilityCount ?? 0}`,
+  ].join(', ')
+}
+
 export async function runPhaseGTSLHardeningScenario(
   engine: CerebroEngine
 ): Promise<PhaseEScenarioRunResult> {
@@ -1636,6 +1769,18 @@ const PHASE_E_SCENARIO_REGISTRATIONS: PhaseEScenarioRegistration[] = [
     runningExpectation:
       'This smoke path exercises provider-backed samples across Phase F. Expected blocked results remain acceptable when backend, browser API, or selection preconditions are missing; unexpected failures indicate provider adapter regressions.',
     run: runPhaseFProviderSmokeScenario,
+  },
+  {
+    id: 'phase-g-xr-hardening',
+    title: 'Phase G XR Hardening',
+    buttonLabel: 'Run XR Hardening',
+    description:
+      'Exercise the WebXR runtime provider against a session start/result hardening path.',
+    recommended: true,
+    runningLabel: 'phase g xr hardening running',
+    runningExpectation:
+      'This hardening path expects WebXR session support. Blocked is acceptable when browser, device, permission, or secure-context preconditions are missing; failed indicates an XR provider result regression.',
+    run: runPhaseGXRHardeningScenario,
   },
   {
     id: 'phase-g-postfx-hardening',

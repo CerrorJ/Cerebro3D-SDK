@@ -1,0 +1,45 @@
+{
+  "id": "phase-g-xr-hardening-smoke",
+  "version": 1,
+  "outputSchemaVersion": 1,
+  "scenarioId": "phase-g-xr-hardening",
+  "workflowId": "xr-session-result-hardening",
+  "description": "Browser smoke contract for Phase G G5 XR session start/result hardening.",
+  "requiredStepLabels": [
+    "XR hardening provider attachment",
+    "XR hardening binding contract",
+    "XR hardening start result",
+    "XR hardening metrics summary",
+    "XR hardening cleanup"
+  ],
+  "expectedBlockedStepLabels": [
+    "XR hardening start result",
+    "XR hardening metrics summary",
+    "XR hardening cleanup"
+  ],
+  "failureStepLabels": [
+    "XR hardening provider attachment",
+    "XR hardening binding contract"
+  ],
+  "artifactPolicy": {
+    "fullOutputFlag": "--output",
+    "summaryOutputFlag": "--summary-output",
+    "summaryOnlyFlag": "--summary-only",
+    "recommendedDirectory": "smoke/artifacts"
+  },
+  "summaryFields": [
+    "outputSchemaVersion",
+    "scenarioMatched",
+    "hardeningReady",
+    "expectedBlocked",
+    "status",
+    "counts",
+    "missingRequiredSteps",
+    "failedSteps",
+    "blockedSteps",
+    "observabilitySummary",
+    "ok",
+    "suggestedExitCode",
+    "reasons"
+  ]
+}

@@ -137,6 +137,7 @@ interface PlaygroundAutomationBridge {
   runTSLHardening: (
     options?: PlaygroundAutomationProviderSmokeOptions
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
+  runXRHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
   runComputeHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
   runPostFXHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
 }
@@ -1876,6 +1877,22 @@ const publishPlaygroundAutomationBridge = () => {
       }
 
       await runPhaseEScenario('phase-g-postfx-hardening')
+      await nextTick()
+
+      return {
+        ok: true,
+        ...createPlaygroundAutomationSnapshot(),
+      }
+    },
+    runXRHardening: async () => {
+      if (!engineRef.value) {
+        return {
+          ok: false,
+          ...createPlaygroundAutomationSnapshot(),
+        }
+      }
+
+      await runPhaseEScenario('phase-g-xr-hardening')
       await nextTick()
 
       return {

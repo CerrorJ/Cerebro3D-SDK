@@ -45,6 +45,21 @@
       "successField": "ok"
     },
     {
+      "id": "phase-g-xr-hardening-browser-smoke",
+      "kind": "browser-smoke",
+      "required": true,
+      "packageScript": "smoke:xr-hardening-browser:serve",
+      "recommendedArgs": [],
+      "runnerArgs": [
+        "--serve",
+        "--summary-only"
+      ],
+      "runner": "scripts/run-phase-g-xr-hardening-browser-smoke.mjs",
+      "manifest": "smoke/phase-g-xr-hardening-smoke.manifest.json",
+      "summaryFields": "summaryFields",
+      "successField": "ok"
+    },
+    {
       "id": "phase-g-postfx-hardening-browser-smoke",
       "kind": "browser-smoke",
       "required": true,
