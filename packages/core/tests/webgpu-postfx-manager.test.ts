@@ -1224,6 +1224,186 @@ describe('WebGPUPostFXManager', () => {
     )
   })
 
+  it('auto submits mixed compute and render post-fx passes in pipeline order', async () => {
+    const { manager } = createWebGPUPostFXManager('webgpu')
+    const computeShaderModule = {}
+    const renderShaderModule = {}
+    const computePipeline = {}
+    const renderPipeline = {}
+    const commandBuffers = [{}, {}]
+    const textureView = {}
+    const computePass = {
+      setPipeline: vi.fn(),
+      dispatchWorkgroups: vi.fn(),
+      end: vi.fn(),
+    }
+    const renderPass = {
+      setPipeline: vi.fn(),
+      draw: vi.fn(),
+      end: vi.fn(),
+    }
+    const commandEncoders = [
+      {
+        beginComputePass: vi.fn(() => computePass),
+        finish: vi.fn(() => commandBuffers[0]),
+      },
+      {
+        beginRenderPass: vi.fn(() => renderPass),
+        finish: vi.fn(() => commandBuffers[1]),
+      },
+    ]
+    const queue = {
+      submit: vi.fn(),
+    }
+    const createShaderModule = vi
+      .fn()
+      .mockReturnValueOnce(computeShaderModule)
+      .mockReturnValueOnce(renderShaderModule)
+    const createComputePipeline = vi.fn(() => computePipeline)
+    const createRenderPipeline = vi.fn(() => renderPipeline)
+    const createCommandEncoder = vi
+      .fn()
+      .mockReturnValueOnce(commandEncoders[0])
+      .mockReturnValueOnce(commandEncoders[1])
+    const applyEffect = vi.fn(async () => undefined)
+    const renderPassDescriptor = vi.fn(() => ({
+      label: 'Bloom Composite Pass',
+      colorAttachments: [
+        {
+          view: textureView,
+          loadOp: 'clear' as const,
+          storeOp: 'store' as const,
+        },
+      ],
+    }))
+    const provider = createWebGPUPostFXProvider({
+      device: {
+        createShaderModule,
+        createComputePipeline,
+        createRenderPipeline,
+        createCommandEncoder,
+        queue,
+      },
+      autoDispatch: true,
+      autoRender: true,
+      renderVertexCount: 3,
+      renderInstanceCount: 1,
+      renderPassDescriptor,
+      applyEffect,
+    })
+
+    manager.registerPipeline({
+      id: 'bloom-prefilter',
+      kind: 'compute',
+      stage: 'setup',
+      providerDescriptor: {
+        label: 'Bloom Prefilter Compute',
+        shaderCode: '@compute @workgroup_size(8, 8, 1) fn main() {}',
+        entryPoint: 'main',
+        workgroups: [2, 2, 1],
+      },
+    })
+    manager.registerPipeline({
+      id: 'bloom-composite',
+      kind: 'render',
+      stage: 'composite',
+      providerDescriptor: {
+        label: 'Bloom Composite Pass',
+        shaderCode: '@fragment fn main() {}',
+        entryPoint: 'main',
+        colorFormat: 'rgba16float',
+        blendMode: 'alpha',
+      },
+    })
+    manager.registerEffect({
+      id: 'webgpu-bloom',
+      provider,
+      pipelineBindings: [
+        {
+          pipelineId: 'bloom-prefilter',
+          stage: 'setup',
+          alias: 'prefilter',
+        },
+        {
+          pipelineId: 'bloom-composite',
+          stage: 'composite',
+          alias: 'composite',
+        },
+      ],
+      enable: vi.fn(async () => undefined),
+    })
+
+    await expect(manager.enableEffect('webgpu-bloom')).resolves.toBeUndefined()
+
+    expect(createShaderModule).toHaveBeenNthCalledWith(1, {
+      label: 'Bloom Prefilter Compute',
+      code: '@compute @workgroup_size(8, 8, 1) fn main() {}',
+    })
+    expect(createShaderModule).toHaveBeenNthCalledWith(2, {
+      label: 'Bloom Composite Pass',
+      code: '@fragment fn main() {}',
+    })
+    expect(createComputePipeline).toHaveBeenCalledOnce()
+    expect(createRenderPipeline).toHaveBeenCalledOnce()
+    expect(createCommandEncoder).toHaveBeenCalledTimes(2)
+    expect(computePass.setPipeline).toHaveBeenCalledWith(computePipeline)
+    expect(computePass.dispatchWorkgroups).toHaveBeenCalledWith(2, 2, 1)
+    expect(renderPass.setPipeline).toHaveBeenCalledWith(renderPipeline)
+    expect(renderPass.draw).toHaveBeenCalledWith(3, 1)
+    expect(queue.submit).toHaveBeenNthCalledWith(1, [commandBuffers[0]])
+    expect(queue.submit).toHaveBeenNthCalledWith(2, [commandBuffers[1]])
+    expect(renderPassDescriptor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        effectId: 'webgpu-bloom',
+        pipeline: expect.objectContaining({
+          pipelineId: 'bloom-composite',
+          pipelineKind: 'render',
+        }),
+      }),
+      expect.objectContaining({
+        renderPipeline,
+      })
+    )
+    expect(applyEffect).toHaveBeenCalledWith(
+      expect.any(Object),
+      {
+        pipelines: [
+          expect.objectContaining({
+            pipeline: expect.objectContaining({
+              pipelineId: 'bloom-prefilter',
+              pipelineKind: 'compute',
+            }),
+            commandEncoder: commandEncoders[0],
+            computePass,
+            renderPass: null,
+            commandBuffer: commandBuffers[0],
+          }),
+          expect.objectContaining({
+            pipeline: expect.objectContaining({
+              pipelineId: 'bloom-composite',
+              pipelineKind: 'render',
+            }),
+            commandEncoder: commandEncoders[1],
+            computePass: null,
+            renderPass,
+            commandBuffer: commandBuffers[1],
+          }),
+        ],
+      }
+    )
+    expect(manager.state.effects[0]?.lastApplyResult).toMatchObject({
+      metrics: {
+        pipelineCount: 2,
+        computePipelineCount: 1,
+        renderPipelineCount: 1,
+        createdPipelineCount: 2,
+        reusedPipelineCount: 0,
+        submittedCommandBufferCount: 2,
+        gpuErrorCount: 0,
+      },
+    })
+  })
+
   it('reports webgpu post-fx pipeline reuse metrics', async () => {
     const { manager } = createWebGPUPostFXManager('webgpu')
     const shaderModule = {}

@@ -1858,3 +1858,26 @@
   - 跑 core typecheck / playground build / G4 browser smoke；
   - 通过后提交 G4 pipeline reuse metrics 批次；
   - 之后继续 PostFX browser summary 的 command submission path，或开始 G5 XR hardening。
+
+## 90. 2026-05-27 Phase G G4 Mixed PostFX Command Submission
+
+- 已提交 G4 pipeline reuse metrics 批次：
+  - `3408e68 feat: harden postfx pipeline reuse metrics`
+- 本轮继续推进 G4 command submission contract：
+  - 新增 core 单测 `auto submits mixed compute and render post-fx passes in pipeline order`。
+  - 验证同一个 provider-backed PostFX effect 内，compute setup pass 会先 dispatch，render composite pass 随后 render。
+  - 验证 `queue.submit` 顺序提交 2 个 command buffer。
+  - 验证 apply runtime snapshot 不暴露原始 facade 外对象，只把 provider runtime 作为内部测试上下文读取。
+  - 验证 apply metrics 输出：
+    - `pipelineCount=2`
+    - `computePipelineCount=1`
+    - `renderPipelineCount=1`
+    - `submittedCommandBufferCount=2`
+    - `createdPipelineCount=2`
+    - `reusedPipelineCount=0`
+- 已验证：
+  - `pnpm --filter @cerebro3d/core exec vitest run tests/webgpu-postfx-manager.test.ts`
+- 下一步建议：
+  - 跑 core typecheck / playground build / G4 browser smoke / CI-adjacent 聚合；
+  - 通过后提交 mixed command submission 批次；
+  - 之后继续把 G4 browser hardening 往真实 WebGPU backend `--backend webgpu` 专用路径推进，或切入 G5 XR hardening。
