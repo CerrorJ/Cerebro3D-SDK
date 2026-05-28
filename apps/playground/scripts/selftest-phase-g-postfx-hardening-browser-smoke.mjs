@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
 import {
-  createBrowserLaunchArgs,
   createSummaryOutput,
   resolvePostFXHardeningRunOutcome,
 } from './run-phase-g-postfx-hardening-browser-smoke.mjs'
+import { createBrowserLaunchArgs } from './browser-smoke-utils.mjs'
 
 const webgpuArgs = createBrowserLaunchArgs(
   {

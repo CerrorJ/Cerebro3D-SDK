@@ -1158,6 +1158,7 @@ export class TSLManager implements LifecycleParticipant {
     const resolvedObjectIds = new Set<string>()
 
     try {
+      // TSL runtime binding 在激活前完成唯一性和目标解析，避免 provider 层拿到半合法图状态。
       for (const binding of entry.runtimeBindings) {
         const bindingId = binding.id.trim()
 

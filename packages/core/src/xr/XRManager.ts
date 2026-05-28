@@ -951,6 +951,7 @@ export class XRManager implements LifecycleParticipant {
     const coordinatedBindings: ResolvedXRRuntimeBinding[] = []
 
     try {
+      // XR 能力绑定按声明顺序协调；一旦中途失败，只回滚已经完成协调的部分。
       for (const binding of bindings) {
         await binding.capability.coordinate?.(
           this.toRuntimeBindingLifecycleContext(

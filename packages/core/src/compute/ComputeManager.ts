@@ -108,8 +108,8 @@ const SUPPORTED_STORAGE_TEXTURE_FORMATS = new Set([
 ])
 
 /**
- * 维护最小 compute 任务骨架。
- * 当前先统一承接任务注册、执行状态与 diagnostics，具体 GPU compute 实现保持开放。
+ * ???? compute ?????
+ * ????????????????? diagnostics??? GPU compute ???????
  */
 export class ComputeManager implements LifecycleParticipant {
   private readonly resources = new Map<string, InternalComputeResourceEntry>()
@@ -944,6 +944,7 @@ export class ComputeManager implements LifecycleParticipant {
     attempt: number,
     resourceBindings: ResolvedComputeTaskBinding[]
   ): ResolvedComputeTaskRuntimeBinding[] {
+    // runtime binding 是 facade 与 provider 之间的隔离层：这里先把 alias、资源引用和边界元数据收束成只读快照。
     const bindingsByResourceId = new Map<string, ResolvedComputeTaskBinding>()
     const bindingsByAlias = new Map<string, ResolvedComputeTaskBinding>()
     const bindingIds = new Set<string>()
@@ -1342,6 +1343,7 @@ export class ComputeManager implements LifecycleParticipant {
     }
 
     try {
+      // provider 资源按“资源先于 runtime view”创建，失败时才能按已创建记录反向清理。
       for (const resource of resources) {
         await provider.createResource?.(
           this.toProviderResourceContext(backend, attempt, task.id, resource.snapshot)

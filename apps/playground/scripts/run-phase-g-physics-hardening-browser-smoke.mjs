@@ -442,7 +442,7 @@ async function waitForCdp(debuggingUrl, timeoutMs, getBrowserState) {
         return
       }
     } catch {
-      // Chrome may still be starting.
+      // Chrome 进程已启动不代表 CDP 端口已就绪，按超时窗口继续等待。
     }
 
     await wait(100)
@@ -468,7 +468,7 @@ async function waitForHttp(url, timeoutMs, getServerState) {
         return
       }
     } catch {
-      // The dev server may still be starting.
+      // Vite dev server 可能仍在初始化，HTTP ready 后再继续。
     }
 
     await wait(100)

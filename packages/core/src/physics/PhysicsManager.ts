@@ -1191,6 +1191,7 @@ export class PhysicsManager implements LifecycleParticipant {
     stepCount: number,
     action: 'startWorld' | 'stepWorld' | 'stopWorld'
   ): ResolvedPhysicsBodyRuntimeBinding[] {
+    // 物理 body 绑定只保存场景对象的受控快照，不把 three 对象或 Rapier runtime 直接暴露给 facade。
     const bodies = [...this.bodies.values()].filter((body) => body.worldId === world.id)
     const resolvedObjects = new Set<object>()
 

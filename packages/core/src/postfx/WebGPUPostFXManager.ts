@@ -1948,6 +1948,7 @@ export class WebGPUPostFXManager implements LifecycleParticipant {
     reason: string,
     context: Record<string, unknown>
   ): void {
+    // PostFX 的不可用状态既要进入事件流，也要进入 degradation，方便自动化区分“失败”和“按设计降级”。
     const event =
       kind === 'feature-disabled'
         ? 'webgpuPostFxFeatureDisabled'

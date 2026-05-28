@@ -70,7 +70,7 @@ export class InspectorManager {
   }
 
   public dispose(): void {
-    // Inspector state is derived from the scene graph and owns no runtime resources.
+    // Inspector 状态完全由 scene graph 推导，不持有需要主动释放的 runtime 资源。
   }
 
   private getObjectMaterials(object: Object3D): Material[] {

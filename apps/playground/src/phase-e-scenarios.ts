@@ -1764,7 +1764,7 @@ export async function runPhaseGPhysicsHardeningScenario(
     try {
       await engine.physics.stopWorld(PHASE_E_DOGFOOD_IDS.physicsWorld)
     } catch {
-      // Ignore cleanup failures after the original lifecycle error has been recorded.
+      // 原始 lifecycle 错误已经记录，后续清理失败不能覆盖主失败原因。
     }
   }
 

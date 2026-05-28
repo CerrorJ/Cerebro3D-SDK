@@ -14,7 +14,6 @@ import {
   type AnimationSequenceOptions,
   type AnimationTransitionOptions,
   type DebugPanelState,
-  type DistanceMeasurementSnapshot,
   type ExportArtifact,
   type InspectorState,
   type MeasurementState,
@@ -34,7 +33,6 @@ import {
   type PostProcessingVisualStyle,
   type PostProcessingViewMode,
   type SceneSerializationSnapshot,
-  type SupportedModelExtension,
   type TextureChannel,
   type TextureState,
 } from '@cerebro3d/core'
@@ -70,10 +68,7 @@ import {
   type PhaseEScenarioSummary,
 } from './phase-e-scenarios'
 import {
-  createPhaseEDogfoodReportFileName,
   serializePhaseEDogfoodReport,
-  type PhaseEDogfoodReportFormat,
-  type PhaseEDogfoodReportSnapshot,
   type PhaseEDogfoodXRRuntimeKind,
 } from './phase-e-report'
 import {
@@ -84,25 +79,26 @@ import {
 } from './phase-e-dogfood-session'
 import {
   evaluatePhaseFProviderSmokeReport,
-  type PhaseFProviderSmokeEvaluation,
 } from './phase-f-provider-smoke'
-
-interface PhaseEDogfoodCard {
-  id: string
-  title: string
-  tone: 'ready' | 'running' | 'blocked'
-  status: string
-  summary: string
-  detail: string
-}
-
-interface PhaseEDiagnosticEntry {
-  id: string
-  tone: 'info' | 'warn' | 'error'
-  title: string
-  detail: string
-  timestampLabel: string
-}
+import {
+  buildPhaseEDogfoodCards,
+  buildPhaseERecentEventEntries,
+  buildPhaseERecentIssueEntries,
+  formatDiagnosticTime,
+  type PhaseEDiagnosticEntry,
+  type PhaseEDogfoodCard,
+} from './phase-e-presenters'
+import type {
+  PlaygroundAutomationBridge,
+  PlaygroundAutomationSnapshot,
+} from './playground-automation'
+import { createPlaygroundAutomationBridge } from './playground-automation'
+import { createPlaygroundAutomationActions } from './playground-automation-actions'
+import { createPlaygroundReportActions } from './playground-report-actions'
+import {
+  sampleEnvironmentUrl,
+  textureChannelSamples,
+} from './playground-sample-assets'
 
 interface PhaseEScenarioHistoryEntry {
   id: string
@@ -111,77 +107,6 @@ interface PhaseEScenarioHistoryEntry {
   detail: string
   countsLabel: string
   timestampLabel: string
-}
-
-interface PlaygroundAutomationSnapshot {
-  bridgeVersion: 1
-  engineReady: boolean
-  statusMessage: string
-  report: PhaseEDogfoodReportSnapshot
-  sceneSerialization: SceneSerializationSnapshot | null
-  sceneExport: ExportArtifact | null
-  measurementState: Readonly<MeasurementState> | null
-  annotationState: Readonly<AnnotationState> | null
-  overlayState: Readonly<OverlayState> | null
-  textureState: Readonly<TextureState> | null
-  inspectorState: Readonly<InspectorState> | null
-  performanceState: Readonly<PerformanceProfilerState> | null
-  debugState: Readonly<DebugPanelState> | null
-  providerSmokeEvaluation: PhaseFProviderSmokeEvaluation
-}
-
-interface PlaygroundAutomationProviderSmokeResult
-  extends PlaygroundAutomationSnapshot {
-  ok: boolean
-}
-
-interface PlaygroundAutomationMeasurementProbeResult
-  extends PlaygroundAutomationSnapshot {
-  ok: boolean
-  measurement: DistanceMeasurementSnapshot | null
-}
-
-interface PlaygroundAutomationAnnotationOverlayProbeResult
-  extends PlaygroundAutomationSnapshot {
-  ok: boolean
-}
-
-interface PlaygroundAutomationProviderSmokeOptions {
-  loadModelUrl?: string | null
-  loadModelExtension?: SupportedModelExtension | null
-  prepareSelectionName?: string | null
-}
-
-interface PlaygroundAutomationPhysicsHardeningOptions {
-  loadModelUrl?: string | null
-  loadModelExtension?: SupportedModelExtension | null
-}
-
-interface PlaygroundAutomationBridge {
-  version: 1
-  getSnapshot: () => PlaygroundAutomationSnapshot
-  getSceneSerializationSnapshot: () => SceneSerializationSnapshot | null
-  exportSceneJson: () => ExportArtifact | null
-  getMeasurementStateSnapshot: () => Readonly<MeasurementState> | null
-  getAnnotationStateSnapshot: () => Readonly<AnnotationState> | null
-  getOverlayStateSnapshot: () => Readonly<OverlayState> | null
-  getTextureStateSnapshot: () => Readonly<TextureState> | null
-  getInspectorStateSnapshot: () => Readonly<InspectorState> | null
-  getPerformanceStateSnapshot: () => Readonly<PerformanceProfilerState> | null
-  runMeasurementProbe: () => Promise<PlaygroundAutomationMeasurementProbeResult>
-  runAnnotationOverlayProbe: () => Promise<PlaygroundAutomationAnnotationOverlayProbeResult>
-  runProviderSmoke: (
-    options?: PlaygroundAutomationProviderSmokeOptions
-  ) => Promise<PlaygroundAutomationProviderSmokeResult>
-  runPhysicsHardening: (
-    options?: PlaygroundAutomationPhysicsHardeningOptions
-  ) => Promise<PlaygroundAutomationProviderSmokeResult>
-  runTSLHardening: (
-    options?: PlaygroundAutomationProviderSmokeOptions
-  ) => Promise<PlaygroundAutomationProviderSmokeResult>
-  runXRHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
-  runComputeHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
-  runPostFXHardening: () => Promise<PlaygroundAutomationProviderSmokeResult>
 }
 
 type PlaygroundRequestedBackend = 'auto' | 'webgl' | 'webgpu'
@@ -320,84 +245,6 @@ const animationSequenceIterationCount = ref(0)
 const selectionAnimationClips = ref<AnimationClipSnapshot[]>([])
 const selectedAnimationClipName = ref('')
 const textureClearChannel = ref<TextureChannel>('normal-map')
-
-const sampleColorTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-  <rect width="160" height="160" fill="#1a2433"/>
-  <rect x="0" y="0" width="80" height="80" fill="#ffd166"/>
-  <rect x="80" y="80" width="80" height="80" fill="#ffd166"/>
-  <circle cx="80" cy="80" r="26" fill="#5ec8ff"/>
-  <path d="M18 142 L142 18" stroke="#f8fafc" stroke-width="10" stroke-linecap="round"/>
-</svg>
-`)}`
-
-const sampleNormalTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-  <rect width="160" height="160" fill="#7f7fff"/>
-  <circle cx="44" cy="48" r="26" fill="#9fb8ff"/>
-  <circle cx="116" cy="112" r="30" fill="#6f95ff"/>
-  <path d="M24 124 C52 88 94 72 138 40" stroke="#d7f2ff" stroke-width="18" stroke-linecap="round" opacity="0.7"/>
-</svg>
-`)}`
-
-const sampleRoughnessTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-  <defs>
-    <linearGradient id="roughness" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f7f7f7"/>
-      <stop offset="50%" stop-color="#7f7f7f"/>
-      <stop offset="100%" stop-color="#111111"/>
-    </linearGradient>
-  </defs>
-  <rect width="160" height="160" fill="url(#roughness)"/>
-  <path d="M0 120 L160 40" stroke="#444444" stroke-width="16" opacity="0.45"/>
-  <path d="M0 48 L160 132" stroke="#d9d9d9" stroke-width="12" opacity="0.35"/>
-</svg>
-`)}`
-
-const sampleMetalnessTextureUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-  <rect width="160" height="160" fill="#101010"/>
-  <rect x="18" y="18" width="52" height="52" rx="10" fill="#e8e8e8"/>
-  <rect x="90" y="26" width="42" height="42" rx="8" fill="#9b9b9b"/>
-  <rect x="32" y="96" width="96" height="34" rx="12" fill="#f3f3f3"/>
-</svg>
-`)}`
-
-const textureChannelSamples: Record<TextureChannel, { label: string; url: string }> = {
-  'color-map': {
-    label: 'color map',
-    url: sampleColorTextureUrl,
-  },
-  'normal-map': {
-    label: 'normal map',
-    url: sampleNormalTextureUrl,
-  },
-  'roughness-map': {
-    label: 'roughness map',
-    url: sampleRoughnessTextureUrl,
-  },
-  'metalness-map': {
-    label: 'metalness map',
-    url: sampleMetalnessTextureUrl,
-  },
-}
-
-const sampleEnvironmentUrl = `data:image/svg+xml;utf8,${encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512" viewBox="0 0 1024 512">
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#7bc7ff"/>
-      <stop offset="58%" stop-color="#f7d0a3"/>
-      <stop offset="100%" stop-color="#28405f"/>
-    </linearGradient>
-  </defs>
-  <rect width="1024" height="512" fill="url(#sky)"/>
-  <circle cx="820" cy="118" r="56" fill="#fff3c6" opacity="0.9"/>
-  <path d="M0 336 C120 292 220 348 330 324 C472 292 604 374 708 330 C804 288 904 304 1024 348 L1024 512 L0 512 Z" fill="#304764"/>
-  <path d="M0 390 C140 360 250 420 382 388 C520 356 652 426 768 396 C878 368 950 376 1024 404 L1024 512 L0 512 Z" fill="#172537" opacity="0.84"/>
-</svg>
-`)}`
 
 onMounted(() => {
   window.addEventListener('resize', handleWindowResize)
@@ -1948,76 +1795,6 @@ const createDebugStateSnapshot = (): Readonly<DebugPanelState> | null => {
   return engine.debug.state
 }
 
-const runSampleMeasurementProbe = async (): Promise<PlaygroundAutomationMeasurementProbeResult> => {
-  const engine = engineRef.value
-
-  if (!engine) {
-    return {
-      ok: false,
-      measurement: null,
-      ...createPlaygroundAutomationSnapshot(),
-    }
-  }
-
-  const measurement = engine.measurements.measureDistanceBetweenPoints(
-    [0, 0, 0],
-    [1, 1, 1],
-    {
-      id: 'playground-measurement-probe',
-      label: 'Playground measurement probe',
-    }
-  )
-
-  statusMessage.value = `Measured sample distance ${measurement.distance.toFixed(3)} ${measurement.unit}`
-  syncRuntimeSnapshot(engine)
-  await nextTick()
-
-  return {
-    ok: true,
-    measurement,
-    ...createPlaygroundAutomationSnapshot(),
-  }
-}
-
-const runAnnotationOverlayProbe = async (): Promise<PlaygroundAutomationAnnotationOverlayProbeResult> => {
-  const engine = engineRef.value
-
-  if (!engine) {
-    return {
-      ok: false,
-      ...createPlaygroundAutomationSnapshot(),
-    }
-  }
-
-  engine.annotations.addWorldLabel('Playground CSS2D annotation probe', [0, 1.25, 0], {
-    id: 'playground-annotation-probe',
-    label: 'Annotation probe',
-    className: 'playground-annotation-probe',
-  })
-  engine.overlays.addHudItem('Playground HUD overlay probe', [24, 24], {
-    id: 'playground-hud-overlay-probe',
-    label: 'HUD overlay probe',
-    className: 'playground-hud-overlay-probe',
-  })
-  engine.overlays.addCss3DWorld('Playground CSS3D overlay probe', [0.75, 1, 0], {
-    id: 'playground-css3d-overlay-probe',
-    label: 'CSS3D overlay probe',
-    className: 'playground-css3d-overlay-probe',
-  })
-
-  const annotationState = engine.annotations.state
-  const overlayState = engine.overlays.state
-
-  statusMessage.value = `Created annotation/overlay probes (${annotationState.count} annotations / ${overlayState.count} overlays)`
-  syncRuntimeSnapshot(engine)
-  await nextTick()
-
-  return {
-    ok: true,
-    ...createPlaygroundAutomationSnapshot(),
-  }
-}
-
 const createPlaygroundAutomationSnapshot = (): PlaygroundAutomationSnapshot => ({
   bridgeVersion: 1,
   engineReady: engineRef.value !== null,
@@ -2036,9 +1813,12 @@ const createPlaygroundAutomationSnapshot = (): PlaygroundAutomationSnapshot => (
 })
 
 const publishPlaygroundAutomationBridge = () => {
-  window.__CEREBRO3D_PLAYGROUND_AUTOMATION__ = {
-    version: 1,
-    getSnapshot: createPlaygroundAutomationSnapshot,
+  const actions = createPlaygroundAutomationActions({
+    engineRef,
+    statusMessage,
+    createSnapshot: createPlaygroundAutomationSnapshot,
+    syncRuntimeSnapshot,
+    runPhaseEScenario,
     getSceneSerializationSnapshot: createSceneSerializationSnapshot,
     exportSceneJson: createSceneExportArtifact,
     getMeasurementStateSnapshot: createMeasurementStateSnapshot,
@@ -2047,165 +1827,8 @@ const publishPlaygroundAutomationBridge = () => {
     getTextureStateSnapshot: createTextureStateSnapshot,
     getInspectorStateSnapshot: createInspectorStateSnapshot,
     getPerformanceStateSnapshot: createPerformanceStateSnapshot,
-    runMeasurementProbe: runSampleMeasurementProbe,
-    runAnnotationOverlayProbe,
-    runProviderSmoke: async (options = {}) => {
-      if (!engineRef.value) {
-        return {
-          ok: false,
-          ...createPlaygroundAutomationSnapshot(),
-        }
-      }
-
-      const loadModelUrl = options.loadModelUrl?.trim()
-
-      if (loadModelUrl) {
-        await engineRef.value.assets.loadModelFromURL(
-          loadModelUrl,
-          options.loadModelExtension ?? undefined
-        )
-        statusMessage.value = `Loaded automation model ${loadModelUrl}`
-        syncRuntimeSnapshot(engineRef.value)
-        await nextTick()
-      }
-
-      const prepareSelectionName = options.prepareSelectionName?.trim()
-
-      if (prepareSelectionName) {
-        const selected = engineRef.value.selection.selectByName(prepareSelectionName)
-
-        if (selected) {
-          statusMessage.value = `Prepared automation selection ${prepareSelectionName}`
-          syncRuntimeSnapshot(engineRef.value)
-          await nextTick()
-        }
-      }
-
-      await runPhaseEScenario('provider-smoke-suite')
-      await nextTick()
-
-      return {
-        ok: true,
-        ...createPlaygroundAutomationSnapshot(),
-      }
-    },
-    runPhysicsHardening: async (options = {}) => {
-      if (!engineRef.value) {
-        return {
-          ok: false,
-          ...createPlaygroundAutomationSnapshot(),
-        }
-      }
-
-      const loadModelUrl = options.loadModelUrl?.trim()
-
-      if (loadModelUrl) {
-        await engineRef.value.assets.loadModelFromURL(
-          loadModelUrl,
-          options.loadModelExtension ?? undefined
-        )
-        statusMessage.value = `Loaded physics hardening model ${loadModelUrl}`
-        syncRuntimeSnapshot(engineRef.value)
-        await nextTick()
-      }
-
-      await runPhaseEScenario('phase-g-physics-hardening')
-      await nextTick()
-
-      return {
-        ok: true,
-        ...createPlaygroundAutomationSnapshot(),
-      }
-    },
-    runComputeHardening: async () => {
-      if (!engineRef.value) {
-        return {
-          ok: false,
-          ...createPlaygroundAutomationSnapshot(),
-        }
-      }
-
-      await runPhaseEScenario('phase-g-compute-hardening')
-      await nextTick()
-
-      return {
-        ok: true,
-        ...createPlaygroundAutomationSnapshot(),
-      }
-    },
-    runPostFXHardening: async () => {
-      if (!engineRef.value) {
-        return {
-          ok: false,
-          ...createPlaygroundAutomationSnapshot(),
-        }
-      }
-
-      await runPhaseEScenario('phase-g-postfx-hardening')
-      await nextTick()
-
-      return {
-        ok: true,
-        ...createPlaygroundAutomationSnapshot(),
-      }
-    },
-    runXRHardening: async () => {
-      if (!engineRef.value) {
-        return {
-          ok: false,
-          ...createPlaygroundAutomationSnapshot(),
-        }
-      }
-
-      await runPhaseEScenario('phase-g-xr-hardening')
-      await nextTick()
-
-      return {
-        ok: true,
-        ...createPlaygroundAutomationSnapshot(),
-      }
-    },
-    runTSLHardening: async (options = {}) => {
-      if (!engineRef.value) {
-        return {
-          ok: false,
-          ...createPlaygroundAutomationSnapshot(),
-        }
-      }
-
-      const loadModelUrl = options.loadModelUrl?.trim()
-
-      if (loadModelUrl) {
-        await engineRef.value.assets.loadModelFromURL(
-          loadModelUrl,
-          options.loadModelExtension ?? undefined
-        )
-        statusMessage.value = `Loaded TSL hardening model ${loadModelUrl}`
-        syncRuntimeSnapshot(engineRef.value)
-        await nextTick()
-      }
-
-      const prepareSelectionName = options.prepareSelectionName?.trim()
-
-      if (prepareSelectionName) {
-        const selected = engineRef.value.selection.selectByName(prepareSelectionName)
-
-        if (selected) {
-          statusMessage.value = `Prepared TSL hardening selection ${prepareSelectionName}`
-          syncRuntimeSnapshot(engineRef.value)
-          await nextTick()
-        }
-      }
-
-      await runPhaseEScenario('phase-g-tsl-hardening')
-      await nextTick()
-
-      return {
-        ok: true,
-        ...createPlaygroundAutomationSnapshot(),
-      }
-    },
-  }
+  })
+  window.__CEREBRO3D_PLAYGROUND_AUTOMATION__ = createPlaygroundAutomationBridge(actions)
 }
 
 const resolvePlaygroundRequestedBackend = (): PlaygroundRequestedBackend => {
@@ -2222,80 +1845,18 @@ const resolvePlaygroundXRRuntimeMode = (): PhaseEDogfoodXRRuntimeMode => {
   return value === 'webxr' ? 'webxr' : 'provider-smoke'
 }
 
-const copyPhaseEDogfoodReport = async (format: PhaseEDogfoodReportFormat) => {
-  if (!navigator.clipboard) {
-    statusMessage.value = 'Clipboard API is not available in this browser context'
-    return
-  }
-
-  const payload = serializePhaseEDogfoodReport(
-    phaseEDogfoodReportSnapshot.value,
-    format
-  )
-
-  await navigator.clipboard.writeText(payload.content)
-  statusMessage.value =
-    format === 'json'
-      ? 'Copied Phase E dogfood report JSON'
-      : format === 'markdown'
-        ? 'Copied Phase E dogfood report markdown'
-        : 'Copied Phase E dogfood report summary'
-}
-
-const downloadPhaseEDogfoodReport = (format: PhaseEDogfoodReportFormat) => {
-  const payload = serializePhaseEDogfoodReport(
-    phaseEDogfoodReportSnapshot.value,
-    format
-  )
-  const blob = new Blob([payload.content], {
-    type: payload.contentType,
-  })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-
-  link.href = url
-  link.download = createPhaseEDogfoodReportFileName(
-    phaseEDogfoodReportSnapshot.value.generatedAt,
-    format
-  )
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
-  statusMessage.value =
-    format === 'json'
-      ? 'Downloaded Phase E dogfood report JSON'
-      : format === 'markdown'
-        ? 'Downloaded Phase E dogfood report markdown'
-        : 'Downloaded Phase E dogfood report summary'
-}
-
-const downloadSceneSerializationSnapshot = () => {
-  const artifact = createSceneExportArtifact()
-
-  if (!artifact) {
-    statusMessage.value = 'Engine is not ready yet'
-    return
-  }
-
-  const snapshot = JSON.parse(artifact.text) as SceneSerializationSnapshot
-  const blob = new Blob([artifact.text], {
-    type: artifact.mimeType,
-  })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-
-  link.href = url
-  link.download = artifact.filename
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
-  statusMessage.value = `Downloaded scene export JSON (${snapshot.summary.totalObjects} objects / ${artifact.bytes.byteLength} bytes)`
-}
+const {
+  copyPhaseEDogfoodReport,
+  downloadPhaseEDogfoodReport,
+  downloadSceneSerializationSnapshot,
+} = createPlaygroundReportActions({
+  statusMessage,
+  getReportSnapshot: () => phaseEDogfoodReportSnapshot.value,
+  createSceneExportArtifact,
+})
 
 const runPlaygroundMeasurementProbe = async () => {
-  await runSampleMeasurementProbe()
+  await window.__CEREBRO3D_PLAYGROUND_AUTOMATION__?.runMeasurementProbe()
 }
 
 const clearPlaygroundMeasurements = () => {
@@ -2312,7 +1873,7 @@ const clearPlaygroundMeasurements = () => {
 }
 
 const runPlaygroundAnnotationOverlayProbe = async () => {
-  await runAnnotationOverlayProbe()
+  await window.__CEREBRO3D_PLAYGROUND_AUTOMATION__?.runAnnotationOverlayProbe()
 }
 
 const clearPlaygroundAnnotationOverlayProbes = () => {
@@ -2396,37 +1957,6 @@ const runPhaseEScenario = async (scenarioId: PhaseEScenarioId) => {
   }
 }
 
-const toPhaseEDogfoodCardTone = (
-  status: string,
-  reason?: string | null
-): PhaseEDogfoodCard['tone'] => {
-  if (reason) {
-    return 'blocked'
-  }
-
-  if (
-    status.includes('active') ||
-    status.includes('enabled') ||
-    status.includes('running') ||
-    status.includes('completed')
-  ) {
-    return 'running'
-  }
-
-  return 'ready'
-}
-
-const formatPhaseESupportLabel = (
-  mode: 'native' | 'degraded' | 'unsupported',
-  reason: string | null
-): string => {
-  if (mode === 'native') {
-    return 'native'
-  }
-
-  return reason ? `${mode}: ${reason}` : mode
-}
-
 const formatProviderModeLabel = (
   providerAttached: boolean | null | undefined,
   status: string | null | undefined,
@@ -2459,216 +1989,6 @@ const formatMeasurementSnapshotLabel = (
 
   return `last:${measurement.area.toFixed(3)} ${measurement.unit}`
 }
-
-const buildPhaseEDogfoodCards = (engine: CerebroEngine): PhaseEDogfoodCard[] => {
-  const tslState = engine.tsl.state
-  const computeState = engine.compute.state
-  const webgpuPostfxState = engine.webgpuPostfx.state
-  const xrState = engine.xr.state
-  const physicsState = engine.physics.state
-  const sampleGraph =
-    tslState.graphs.find((graph) => graph.id === PHASE_E_DOGFOOD_IDS.tslGraph) ?? null
-  const sampleTask =
-    computeState.tasks.find((task) => task.id === PHASE_E_DOGFOOD_IDS.computeTask) ?? null
-  const sampleEffect =
-    webgpuPostfxState.effects.find(
-      (effect) => effect.id === PHASE_E_DOGFOOD_IDS.webgpuEffect
-    ) ?? null
-  const sampleSession =
-    xrState.sessions.find((session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession) ?? null
-  const sampleWorld =
-    physicsState.worlds.find(
-      (world) => world.id === PHASE_E_DOGFOOD_IDS.physicsWorld
-    ) ?? null
-  const sampleBody =
-    physicsState.bodies.find((body) => body.id === PHASE_E_DOGFOOD_IDS.physicsBody) ?? null
-
-  return [
-    {
-      id: 'tsl',
-      title: 'TSL',
-      tone: toPhaseEDogfoodCardTone(
-        sampleGraph?.status ?? 'idle',
-        tslState.tslSupported ? null : `requires webgpu backend, current ${tslState.activeBackend}`
-      ),
-      status: sampleGraph?.status ?? 'idle',
-      summary: sampleGraph
-        ? `${sampleGraph.boundRuntimeBindingCount} runtime bindings / ${sampleGraph.boundObjectCount} material bindings`
-        : 'sample graph registered on demand from current selection',
-      detail: sampleGraph
-        ? sampleGraph.lastErrorMessage ??
-          `support ${tslState.tslSupported ? 'native' : `blocked by ${tslState.activeBackend}`}`
-        : `support ${tslState.tslSupported ? 'native' : `blocked by ${tslState.activeBackend}`}`,
-    },
-    {
-      id: 'compute',
-      title: 'Compute',
-      tone: toPhaseEDogfoodCardTone(
-        sampleTask?.status ?? 'idle',
-        computeState.computeSupported
-          ? null
-          : `requires webgpu backend, current ${computeState.activeBackend}`
-      ),
-      status: sampleTask?.status ?? 'idle',
-      summary: sampleTask
-        ? `${sampleTask.boundResourceCount} resources / ${sampleTask.boundRuntimeBindingCount} runtime bindings`
-        : `${computeState.registeredResourceCount} resources / ${computeState.registeredTaskCount} tasks`,
-      detail: sampleTask?.lastErrorMessage ??
-        `support ${computeState.computeSupported ? 'native' : `blocked by ${computeState.activeBackend}`}`,
-    },
-    {
-      id: 'webgpu-postfx',
-      title: 'WebGPU PostFX',
-      tone: toPhaseEDogfoodCardTone(
-        sampleEffect?.status ?? 'idle',
-        webgpuPostfxState.support.reason
-      ),
-      status: sampleEffect?.status ?? 'idle',
-      summary: sampleEffect
-        ? `${sampleEffect.boundPipelineCount} pipelines / ${sampleEffect.boundPostProcessingCount} post bindings`
-        : `${webgpuPostfxState.registeredPipelineCount} pipelines / ${webgpuPostfxState.registeredEffectCount} effects`,
-      detail:
-        sampleEffect?.lastErrorMessage ??
-        formatPhaseESupportLabel(
-          webgpuPostfxState.support.mode,
-          webgpuPostfxState.support.reason
-        ),
-    },
-    {
-      id: 'xr',
-      title: 'XR',
-      tone: toPhaseEDogfoodCardTone(sampleSession?.status ?? 'idle', xrState.support.reason),
-      status: sampleSession?.status ?? 'idle',
-      summary: sampleSession
-        ? `${sampleSession.boundCapabilityCount} capabilities / ${sampleSession.boundRuntimeBindingCount} runtime bindings`
-        : `${xrState.registeredCapabilityCount} capabilities / ${xrState.registeredSessionCount} sessions`,
-      detail:
-        sampleSession?.lastErrorMessage ??
-        `${formatPhaseESupportLabel(xrState.support.mode, xrState.support.reason)} / webxr api ${xrState.xrApiAvailable ? 'available' : 'missing'}`,
-    },
-    {
-      id: 'physics',
-      title: 'Physics',
-      tone: toPhaseEDogfoodCardTone(sampleWorld?.status ?? 'idle', physicsState.support.reason),
-      status: sampleWorld?.status ?? 'idle',
-      summary: sampleWorld
-        ? `${sampleWorld.boundBackendCount} backends / ${sampleWorld.boundRuntimeBindingCount} runtime bindings / ${sampleWorld.stepCount} steps`
-        : `${physicsState.registeredBackendCount} backends / ${physicsState.registeredWorldCount} worlds`,
-      detail:
-        sampleWorld?.lastErrorMessage ??
-        sampleBody?.resolvedObjectName ??
-        sampleBody?.objectName ??
-        formatPhaseESupportLabel(
-          physicsState.support.mode,
-          physicsState.support.reason
-        ),
-    },
-  ]
-}
-
-const PHASE_E_DIAGNOSTIC_MODULES = new Set([
-  'TSLManager',
-  'ComputeManager',
-  'WebGPUPostFXManager',
-  'XRManager',
-  'PhysicsManager',
-])
-
-const formatDiagnosticTime = (timestamp: number): string =>
-  new Date(timestamp).toLocaleTimeString('zh-CN', {
-    hour12: false,
-  })
-
-const formatDiagnosticContext = (context: Record<string, unknown> | undefined): string => {
-  if (!context) {
-    return ''
-  }
-
-  const entries = Object.entries(context).slice(0, 3)
-
-  if (entries.length === 0) {
-    return ''
-  }
-
-  return entries
-    .map(([key, value]) => {
-      if (Array.isArray(value)) {
-        return `${key}=${value.join(',')}`
-      }
-
-      if (value === null || value === undefined) {
-        return `${key}=null`
-      }
-
-      if (typeof value === 'object') {
-        return `${key}=[object]`
-      }
-
-      return `${key}=${String(value)}`
-    })
-    .join(' / ')
-}
-
-const buildPhaseERecentIssueEntries = (
-  diagnosticsSnapshot: ReturnType<CerebroEngine['diagnostics']['getSnapshot']>
-): PhaseEDiagnosticEntry[] => {
-  const degradationEntries = diagnosticsSnapshot.recentDegradations
-    .filter((entry) => PHASE_E_DIAGNOSTIC_MODULES.has(entry.module))
-    .map((entry) => ({
-      id: `degradation-${entry.timestamp}-${entry.module}-${entry.target}`,
-      tone:
-        entry.kind === 'fallback' || entry.kind === 'degraded'
-          ? ('warn' as const)
-          : ('error' as const),
-      title: `${entry.module} / ${entry.kind}`,
-      detail: [entry.reason, formatDiagnosticContext(entry.context)]
-        .filter((item) => item.length > 0)
-        .join(' / '),
-      timestampLabel: formatDiagnosticTime(entry.timestamp),
-      timestamp: entry.timestamp,
-    }))
-
-  const errorEntries = diagnosticsSnapshot.recentErrors
-    .filter((entry) => PHASE_E_DIAGNOSTIC_MODULES.has(entry.module))
-    .map((entry) => ({
-      id: `error-${entry.timestamp}-${entry.code}`,
-      tone: 'error' as const,
-      title: `${entry.module} / ${entry.code}`,
-      detail: [entry.message, formatDiagnosticContext(entry.context)]
-        .filter((item) => item.length > 0)
-        .join(' / '),
-      timestampLabel: formatDiagnosticTime(entry.timestamp),
-      timestamp: entry.timestamp,
-    }))
-
-  return [...degradationEntries, ...errorEntries]
-    .sort((left, right) => right.timestamp - left.timestamp)
-    .slice(0, 6)
-    .map(({ timestamp, ...entry }) => entry)
-}
-
-const buildPhaseERecentEventEntries = (
-  diagnosticsSnapshot: ReturnType<CerebroEngine['diagnostics']['getSnapshot']>
-): PhaseEDiagnosticEntry[] =>
-  diagnosticsSnapshot.recentEvents
-    .filter((entry) => PHASE_E_DIAGNOSTIC_MODULES.has(entry.module))
-    .slice()
-    .reverse()
-    .slice(0, 6)
-    .map((entry) => ({
-      id: `event-${entry.timestamp}-${entry.event}`,
-      tone:
-        entry.level === 'error' || entry.level === 'fatal'
-          ? 'error'
-          : entry.level === 'warn'
-            ? 'warn'
-            : 'info',
-      title: `${entry.module} / ${entry.event}`,
-      detail: [entry.message, formatDiagnosticContext(entry.context)]
-        .filter((item) => item.length > 0)
-        .join(' / '),
-      timestampLabel: formatDiagnosticTime(entry.timestamp),
-    }))
 
 const cleanupSubscriptions = () => {
   while (cleanupCallbacks.length > 0) {

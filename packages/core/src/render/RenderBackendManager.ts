@@ -436,7 +436,7 @@ export class RenderBackendManager implements LifecycleParticipant {
     try {
       backend.dispose()
     } catch {
-      // Ignore cleanup failures here and keep the original initialization error.
+      // 初始化失败才是主错误，清理异常不能覆盖真正的失败原因。
     }
   }
 
