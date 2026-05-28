@@ -1,6 +1,10 @@
 import {
+  CanvasTexture,
+  DataTexture,
+  RGBAFormat,
   SRGBColorSpace,
   TextureLoader,
+  VideoTexture,
   type Texture,
 } from 'three'
 import type { AssetCacheManager } from '../assets/AssetCacheManager'
@@ -13,7 +17,14 @@ import { TEXTURE_ERROR_CODES } from '../diagnostics/error-codes'
 import { markSharedResource } from '../assets/shared-resource'
 import type { MaterialManager } from '../materials/MaterialManager'
 import { ObjectManager } from '../scene/ObjectManager'
-import type { TextureChannel, TextureOverrideSnapshot, TextureState } from './types'
+import type {
+  DataTextureRegistrationOptions,
+  MediaTextureRegistrationOptions,
+  RegisteredTextureSnapshot,
+  TextureChannel,
+  TextureOverrideSnapshot,
+  TextureState,
+} from './types'
 
 interface TextureLoaderLike {
   loadAsync(url: string): Promise<Texture>
@@ -28,13 +39,33 @@ interface TextureOverrideRecord {
   metalnessMapUrl: string | null
 }
 
+interface RegisteredTextureRecord {
+  id: string
+  texture: Texture
+  snapshot: RegisteredTextureSnapshot
+}
+
+interface RuntimeTextureRegistrationInput {
+  id?: string
+  kind: RegisteredTextureSnapshot['kind']
+  label?: string | null
+  width: number | null
+  height: number | null
+  format: number | null
+  colorSpace?: string | null
+  sourceUrl?: string | null
+  createdAt?: number
+}
+
 /**
  * 提供最小纹理加载、缓存与应用能力。
  */
 export class TextureManager {
   private readonly loader: TextureLoaderLike
   private readonly overrides = new Map<string, TextureOverrideRecord>()
+  private readonly registeredTextures = new Map<string, RegisteredTextureRecord>()
   private readonly requestVersions = new Map<string, number>()
+  private registeredTextureSequence = 0
   private disposed = false
 
   constructor(
@@ -161,6 +192,98 @@ export class TextureManager {
     this.disposed = true
     this.requestVersions.clear()
     this.clearAll()
+    this.clearRegisteredTextures()
+  }
+
+  public registerDataTexture(
+    data: BufferSource,
+    options: DataTextureRegistrationOptions
+  ): RegisteredTextureSnapshot {
+    const format = options.format ?? RGBAFormat
+    const texture = new DataTexture(
+      this.toDataTextureData(data),
+      options.width,
+      options.height,
+      format as ConstructorParameters<typeof DataTexture>[3]
+    )
+
+    texture.colorSpace = options.colorSpace ?? SRGBColorSpace
+    texture.needsUpdate = true
+
+    return this.registerRuntimeTexture(texture, {
+      id: options.id,
+      kind: 'data',
+      label: options.label,
+      width: options.width,
+      height: options.height,
+      format,
+      colorSpace: texture.colorSpace || null,
+      sourceUrl: null,
+      createdAt: options.createdAt,
+    })
+  }
+
+  public registerCanvasTexture(
+    canvas: HTMLCanvasElement | OffscreenCanvas,
+    options: MediaTextureRegistrationOptions = {}
+  ): RegisteredTextureSnapshot {
+    const texture = new CanvasTexture(canvas)
+    texture.colorSpace = options.colorSpace ?? SRGBColorSpace
+    texture.needsUpdate = true
+
+    return this.registerRuntimeTexture(texture, {
+      id: options.id,
+      kind: 'canvas',
+      label: options.label,
+      width: options.width ?? canvas.width ?? null,
+      height: options.height ?? canvas.height ?? null,
+      format: null,
+      colorSpace: texture.colorSpace || null,
+      sourceUrl: options.sourceUrl ?? null,
+      createdAt: options.createdAt,
+    })
+  }
+
+  public registerVideoTexture(
+    video: HTMLVideoElement,
+    options: MediaTextureRegistrationOptions = {}
+  ): RegisteredTextureSnapshot {
+    const texture = new VideoTexture(video)
+    texture.colorSpace = options.colorSpace ?? SRGBColorSpace
+    texture.needsUpdate = true
+
+    return this.registerRuntimeTexture(texture, {
+      id: options.id,
+      kind: 'video',
+      label: options.label,
+      width: options.width ?? (video.videoWidth || null),
+      height: options.height ?? (video.videoHeight || null),
+      format: null,
+      colorSpace: texture.colorSpace || null,
+      sourceUrl: options.sourceUrl ?? (video.currentSrc || video.src || null),
+      createdAt: options.createdAt,
+    })
+  }
+
+  public getRegisteredTexture(id: string): Texture | null {
+    return this.registeredTextures.get(id)?.texture ?? null
+  }
+
+  public clearRegisteredTexture(id: string): boolean {
+    const record = this.registeredTextures.get(id)
+
+    if (!record) {
+      return false
+    }
+
+    record.texture.dispose()
+    return this.registeredTextures.delete(id)
+  }
+
+  public clearRegisteredTextures(): void {
+    ;[...this.registeredTextures.keys()].forEach((id) => {
+      this.clearRegisteredTexture(id)
+    })
   }
 
   public get state(): Readonly<TextureState> {
@@ -176,8 +299,58 @@ export class TextureManager {
     return {
       activeOverrideCount: overrides.length,
       cachedTextureCount: this.assetCacheManager.getState().textureEntryCount,
+      registeredTextureCount: this.registeredTextures.size,
       overrides,
+      registeredTextures: [...this.registeredTextures.values()].map((record) => ({
+        ...record.snapshot,
+      })),
     }
+  }
+
+  private registerRuntimeTexture(
+    texture: Texture,
+    input: RuntimeTextureRegistrationInput
+  ): RegisteredTextureSnapshot {
+    const id = input.id?.trim() || this.createRegisteredTextureId()
+    const snapshot: RegisteredTextureSnapshot = {
+      id,
+      kind: input.kind,
+      label: input.label ?? null,
+      width: input.width,
+      height: input.height,
+      format: input.format,
+      colorSpace: input.colorSpace ?? null,
+      sourceUrl: input.sourceUrl ?? null,
+      createdAt: input.createdAt ?? Date.now(),
+    }
+    const previous = this.registeredTextures.get(id)
+
+    previous?.texture.dispose()
+    markSharedResource(texture)
+    this.registeredTextures.set(id, {
+      id,
+      texture,
+      snapshot,
+    })
+
+    return { ...snapshot }
+  }
+
+  private createRegisteredTextureId(): string {
+    this.registeredTextureSequence += 1
+    return `texture-${this.registeredTextureSequence}`
+  }
+
+  private toDataTextureData(data: BufferSource): ConstructorParameters<typeof DataTexture>[0] {
+    if (ArrayBuffer.isView(data)) {
+      if (data instanceof DataView) {
+        return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      }
+
+      return data as ConstructorParameters<typeof DataTexture>[0]
+    }
+
+    return new Uint8Array(data)
   }
 
   private async loadTexture(url: string): Promise<Texture> {

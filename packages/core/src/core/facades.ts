@@ -6,25 +6,51 @@ import type {
   AnimationState,
   AnimationTransitionOptions,
 } from '../animation/types'
+import type {
+  AnnotationCreateOptions,
+  AnnotationPointInput,
+  AnnotationSnapshot,
+  AnnotationState,
+  AnnotationUpdateOptions,
+} from '../annotation/types'
 import type { SupportedModelExtension } from '../assets/types'
 import type {
   ComputeResourceDefinition,
   ComputeState,
   ComputeTaskDefinition,
 } from '../compute/types'
+import type { DebugPanelState } from '../debug/types'
 import type { CapabilitySummary } from '../diagnostics/types'
 import type { EnvironmentState } from '../environment/types'
 import type { EngineEventMap } from '../events/event-map'
 import type { EventHandler, EventKey } from '../events/event-types'
+import type {
+  ExportArtifact,
+  ExportArtifactKind,
+  ExporterState,
+  SceneJsonExportOptions,
+} from '../exporters/types'
 import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
 import type { HighlightState } from '../highlight/types'
+import type { InspectorState } from '../inspector/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
 import type {
+  AngleMeasurementSnapshot,
+  AreaMeasurementSnapshot,
   DistanceMeasurementSnapshot,
   MeasurementPointInput,
   MeasurementState,
 } from '../measurement/types'
+import type {
+  OverlayCreateOptions,
+  OverlayPoint3DInput,
+  OverlayScreenPointInput,
+  OverlaySnapshot,
+  OverlayState,
+  OverlayUpdateOptions,
+} from '../overlay/types'
+import type { PerformanceProfilerState } from '../performance/types'
 import type {
   PhysicsBackendDefinition,
   PhysicsBodyDefinition,
@@ -52,7 +78,13 @@ import type {
   PostProcessingVisualStyle,
   PostProcessingViewMode,
 } from '../postprocessing/types'
-import type { TextureChannel, TextureState } from '../textures/types'
+import type {
+  DataTextureRegistrationOptions,
+  MediaTextureRegistrationOptions,
+  RegisteredTextureSnapshot,
+  TextureChannel,
+  TextureState,
+} from '../textures/types'
 import type { RenderBackendState, ViewportState } from '../render/types'
 import type { SceneSerializationSnapshot } from '../scene/serialization'
 import type { TransformInput } from '../scene/types'
@@ -106,6 +138,80 @@ export interface HelperFacade {
 /**
  * 当前渲染后端与能力摘要。
  */
+export interface AnnotationFacade {
+  readonly state: Readonly<AnnotationState>
+
+  addWorldLabel(
+    text: string,
+    position: AnnotationPointInput,
+    options?: AnnotationCreateOptions
+  ): AnnotationSnapshot
+
+  addObjectLabel(
+    objectName: string,
+    text: string,
+    options?: AnnotationCreateOptions
+  ): AnnotationSnapshot | null
+
+  update(id: string, options: AnnotationUpdateOptions): AnnotationSnapshot | null
+
+  setVisible(id: string, visible: boolean): boolean
+
+  clear(id: string): boolean
+
+  clearAll(): void
+}
+
+export interface InspectorFacade {
+  readonly state: Readonly<InspectorState>
+}
+
+export interface PerformanceFacade {
+  readonly state: Readonly<PerformanceProfilerState>
+}
+
+export interface DebugFacade {
+  readonly state: Readonly<DebugPanelState>
+}
+
+export interface OverlayFacade {
+  readonly state: Readonly<OverlayState>
+
+  addCss3DWorld(
+    content: string,
+    position: OverlayPoint3DInput,
+    options?: OverlayCreateOptions
+  ): OverlaySnapshot
+
+  addCss3DObject(
+    objectName: string,
+    content: string,
+    options?: OverlayCreateOptions
+  ): OverlaySnapshot | null
+
+  addHudItem(
+    content: string,
+    position: OverlayScreenPointInput,
+    options?: OverlayCreateOptions
+  ): OverlaySnapshot
+
+  update(id: string, options: OverlayUpdateOptions): OverlaySnapshot | null
+
+  setVisible(id: string, visible: boolean): boolean
+
+  clear(id: string): boolean
+
+  clearAll(): void
+}
+
+export interface ExporterFacade {
+  readonly state: Readonly<ExporterState>
+
+  exportSceneJson(options?: SceneJsonExportOptions): ExportArtifact
+
+  supports(kind: ExportArtifactKind): boolean
+}
+
 export interface CapabilityState {
   backend: RenderBackendState
   features: string[]
@@ -352,6 +458,20 @@ export interface MeasurementFacade {
     options?: { id?: string; label?: string | null; createdAt?: number }
   ): DistanceMeasurementSnapshot | null
 
+  measureAngleBetweenPoints(
+    from: MeasurementPointInput,
+    vertex: MeasurementPointInput,
+    to: MeasurementPointInput,
+    options?: { id?: string; label?: string | null; createdAt?: number }
+  ): AngleMeasurementSnapshot
+
+  measureTriangleAreaBetweenPoints(
+    a: MeasurementPointInput,
+    b: MeasurementPointInput,
+    c: MeasurementPointInput,
+    options?: { id?: string; label?: string | null; createdAt?: number }
+  ): AreaMeasurementSnapshot
+
   clear(id: string): boolean
 
   clearAll(): void
@@ -440,6 +560,25 @@ export interface TextureFacade {
    * 对当前选中对象应用金属度贴图。
    */
   applyMetalnessMapToSelection(url: string): Promise<boolean>
+
+  registerDataTexture(
+    data: BufferSource,
+    options: DataTextureRegistrationOptions
+  ): RegisteredTextureSnapshot
+
+  registerCanvasTexture(
+    canvas: HTMLCanvasElement | OffscreenCanvas,
+    options?: MediaTextureRegistrationOptions
+  ): RegisteredTextureSnapshot
+
+  registerVideoTexture(
+    video: HTMLVideoElement,
+    options?: MediaTextureRegistrationOptions
+  ): RegisteredTextureSnapshot
+
+  clearRegisteredTexture(id: string): boolean
+
+  clearRegisteredTextures(): void
 
   /**
    * 按名称清理目标对象上的单个纹理通道覆盖。

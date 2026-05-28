@@ -216,6 +216,45 @@ describe('ModelLoaderManager diagnostics', () => {
     )
   })
 
+  it('accepts extended model loader extensions through the same dispatch path', async () => {
+    const { manager } = createTestHarness()
+    const sourceModel = new Mesh(undefined, new MeshStandardMaterial())
+    const loadByExtension = vi.fn(async () => sourceModel)
+
+    ;(manager as unknown as { loadByExtension: typeof loadByExtension }).loadByExtension =
+      loadByExtension
+
+    await expect(manager.loadFromURL('/models/cloud.ply')).resolves.toBeInstanceOf(Object3D)
+    await expect(manager.loadFromURL('/models/assembly.dae')).resolves.toBeInstanceOf(Object3D)
+    await expect(manager.loadFromURL('/models/print.3mf')).resolves.toBeInstanceOf(Object3D)
+    await expect(manager.loadFromURL('/models/scan.vtk')).resolves.toBeInstanceOf(Object3D)
+
+    expect(loadByExtension).toHaveBeenCalledWith('/models/cloud.ply', 'ply')
+    expect(loadByExtension).toHaveBeenCalledWith('/models/assembly.dae', 'dae')
+    expect(loadByExtension).toHaveBeenCalledWith('/models/print.3mf', '3mf')
+    expect(loadByExtension).toHaveBeenCalledWith('/models/scan.vtk', 'vtk')
+  })
+
+  it('rejects unsupported extensions before touching loader instances', async () => {
+    const { diagnosticsManager, manager } = createTestHarness()
+
+    await expect(manager.loadFromURL('/models/archive.zip')).rejects.toMatchObject({
+      payload: {
+        code: ASSET_ERROR_CODES.UNSUPPORTED_FORMAT,
+        action: 'loadModel',
+        context: {
+          url: '/models/archive.zip',
+          extension: 'zip',
+        },
+      },
+    })
+
+    expect((manager as unknown as { gltfLoader: unknown }).gltfLoader).toBeNull()
+    expect(diagnosticsManager.getSnapshot().resources.lastFailureCode).toBe(
+      ASSET_ERROR_CODES.UNSUPPORTED_FORMAT
+    )
+  })
+
   it('disposes retained draco decoder resources', () => {
     const { manager } = createTestHarness()
     const dispose = vi.fn()
@@ -228,5 +267,102 @@ describe('ModelLoaderManager diagnostics', () => {
 
     expect(dispose).toHaveBeenCalledTimes(1)
     expect((manager as unknown as { dracoLoader: unknown }).dracoLoader).toBeNull()
+  })
+
+  it('clears retained extended loader instances during dispose', () => {
+    const { manager } = createTestHarness()
+
+    ;(manager as unknown as {
+      plyLoader: object
+      colladaLoader: object
+      threeMFLoader: object
+      vtkLoader: object
+    }).plyLoader = {}
+    ;(manager as unknown as {
+      plyLoader: object
+      colladaLoader: object
+      threeMFLoader: object
+      vtkLoader: object
+    }).colladaLoader = {}
+    ;(manager as unknown as {
+      plyLoader: object
+      colladaLoader: object
+      threeMFLoader: object
+      vtkLoader: object
+    }).threeMFLoader = {}
+    ;(manager as unknown as {
+      plyLoader: object
+      colladaLoader: object
+      threeMFLoader: object
+      vtkLoader: object
+    }).vtkLoader = {}
+
+    manager.dispose()
+
+    expect((manager as unknown as { plyLoader: unknown }).plyLoader).toBeNull()
+    expect((manager as unknown as { colladaLoader: unknown }).colladaLoader).toBeNull()
+    expect((manager as unknown as { threeMFLoader: unknown }).threeMFLoader).toBeNull()
+    expect((manager as unknown as { vtkLoader: unknown }).vtkLoader).toBeNull()
+  })
+
+  it('wires configured ktx2 and meshopt support into gltf loader instances', () => {
+    const diagnosticsManager = new DiagnosticsManager(new Logger('debug'), {
+      enabled: true,
+      maxStoredErrors: 20,
+      maxStoredEvents: 20,
+      sdkVersion: 'test-sdk',
+    })
+    const eventBus = new EventBus(diagnosticsManager)
+    const meshoptDecoder = { ready: Promise.resolve() }
+    const configManager = new ConfigManager({
+      ktx2TranscoderPath: '/basis/',
+      meshoptDecoder,
+    })
+    const context = new EngineContext(
+      { innerHTML: '' } as HTMLElement,
+      configManager,
+      eventBus,
+      diagnosticsManager
+    )
+    const assetCacheManager = new AssetCacheManager()
+    const manager = new ModelLoaderManager(context, assetCacheManager)
+    const gltfLoader = {
+      setDRACOLoader: vi.fn(),
+      setKTX2Loader: vi.fn(),
+      setMeshoptDecoder: vi.fn(),
+    }
+    const dracoLoader = {
+      setDecoderPath: vi.fn(),
+    }
+    const ktx2Loader = {
+      setTranscoderPath: vi.fn(),
+      detectSupport: vi.fn(),
+    }
+    const renderer = { info: {} }
+
+    context.rendererManager = { nativeInstance: renderer } as never
+    ;(manager as unknown as { gltfLoader: typeof gltfLoader | null }).gltfLoader = null
+    ;(manager as unknown as { dracoLoader: typeof dracoLoader | null }).dracoLoader =
+      dracoLoader
+    ;(manager as unknown as {
+      createGLTFLoaderForRuntime: () => typeof gltfLoader
+    }).createGLTFLoaderForRuntime = vi.fn(() => gltfLoader)
+    ;(manager as unknown as {
+      createDRACOLoaderForRuntime: () => typeof dracoLoader
+    }).createDRACOLoaderForRuntime = vi.fn(() => dracoLoader)
+    ;(manager as unknown as {
+      createKTX2LoaderForRuntime: () => typeof ktx2Loader
+    }).createKTX2LoaderForRuntime = vi.fn(() => ktx2Loader)
+
+    const resolved = (manager as unknown as { getGLTFLoader: () => typeof gltfLoader })
+      .getGLTFLoader()
+
+    expect(resolved).toBe(gltfLoader)
+    expect(dracoLoader.setDecoderPath).toHaveBeenCalledWith('/draco/gltf/')
+    expect(gltfLoader.setDRACOLoader).toHaveBeenCalledWith(dracoLoader)
+    expect(ktx2Loader.setTranscoderPath).toHaveBeenCalledWith('/basis/')
+    expect(ktx2Loader.detectSupport).toHaveBeenCalledWith(renderer)
+    expect(gltfLoader.setKTX2Loader).toHaveBeenCalledWith(ktx2Loader)
+    expect(gltfLoader.setMeshoptDecoder).toHaveBeenCalledWith(meshoptDecoder)
   })
 })

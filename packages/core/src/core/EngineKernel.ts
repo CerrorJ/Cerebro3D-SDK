@@ -7,12 +7,20 @@ import type {
   AnimationState,
   AnimationTransitionOptions,
 } from '../animation/types'
+import type {
+  AnnotationCreateOptions,
+  AnnotationPointInput,
+  AnnotationSnapshot,
+  AnnotationState,
+  AnnotationUpdateOptions,
+} from '../annotation/types'
 import type { Object3D } from 'three'
 import type {
   ComputeResourceDefinition,
   ComputeState,
   ComputeTaskDefinition,
 } from '../compute/types'
+import type { DebugPanelState } from '../debug/types'
 import { ConfigManager } from '../config/ConfigManager'
 import type { EngineOptions } from '../config/types'
 import type {
@@ -35,7 +43,14 @@ import type { DiagnosticsSnapshot } from '../diagnostics/types'
 import { EventBus } from '../events/EventBus'
 import type { EventHandler, EventKey } from '../events/event-types'
 import type { EngineEventMap } from '../events/event-map'
+import { ExporterManager } from '../exporters/ExporterManager'
+import type {
+  ExportArtifact,
+  ExporterState,
+  SceneJsonExportOptions,
+} from '../exporters/types'
 import type { HighlightState } from '../highlight/types'
+import type { InspectorState } from '../inspector/types'
 import { LifecycleManager } from '../lifecycle/LifecycleManager'
 import { EngineContext } from './EngineContext'
 import type { EngineModules } from './EngineModules'
@@ -46,10 +61,21 @@ import type { GizmoMode, GizmoSpace, GizmoState } from '../gizmo/types'
 import type { SelectionSnapshot } from '../interaction/types'
 import type { MaterialState } from '../materials/types'
 import type {
+  AngleMeasurementSnapshot,
+  AreaMeasurementSnapshot,
   DistanceMeasurementSnapshot,
   MeasurementPointInput,
   MeasurementState,
 } from '../measurement/types'
+import type {
+  OverlayCreateOptions,
+  OverlayPoint3DInput,
+  OverlayScreenPointInput,
+  OverlaySnapshot,
+  OverlayState,
+  OverlayUpdateOptions,
+} from '../overlay/types'
+import type { PerformanceProfilerState } from '../performance/types'
 import type {
   WebGPUPostFXPipelineDefinition,
   WebGPUPostFXEffectDefinition,
@@ -75,7 +101,13 @@ import type { ViewportState } from '../render/types'
 import { SceneSerializer } from '../scene/SceneSerializer'
 import type { SceneSerializationSnapshot } from '../scene/serialization'
 import type { TransformInput } from '../scene/types'
-import type { TextureChannel, TextureState } from '../textures/types'
+import type {
+  DataTextureRegistrationOptions,
+  MediaTextureRegistrationOptions,
+  RegisteredTextureSnapshot,
+  TextureChannel,
+  TextureState,
+} from '../textures/types'
 import type { TimeState } from '../time/types'
 import type { TSLGraphDefinition, TSLState } from '../tsl/types'
 import type {
@@ -101,6 +133,9 @@ export class EngineKernel {
   private readonly lifecycleManager: LifecycleManager
   private readonly modules: EngineModules
   private readonly sceneSerializer = new SceneSerializer()
+  private readonly exporterManager = new ExporterManager({
+    serializeScene: () => this.serializeScene(),
+  })
 
   private runtimeState: EngineRuntimeState = 'idle'
   private readonly loadedModels = new Set<Object3D>()
@@ -282,9 +317,36 @@ export class EngineKernel {
     return this.modules.measurementManager.state
   }
 
+  public getAnnotationState(): Readonly<AnnotationState> {
+    this.assertRunning('getAnnotationState')
+    return this.modules.annotationManager.state
+  }
+
   public getHighlightState(): Readonly<HighlightState> {
     this.assertRunning('getHighlightState')
     return this.modules.highlightManager.state
+  }
+
+  public getInspectorState(): Readonly<InspectorState> {
+    this.assertRunning('getInspectorState')
+    return this.modules.inspectorManager.state
+  }
+
+  public getPerformanceState(): Readonly<PerformanceProfilerState> {
+    this.assertRunning('getPerformanceState')
+    return this.modules.performanceProfiler.state
+  }
+
+  public getDebugState(): Readonly<DebugPanelState> {
+    this.assertRunning('getDebugState')
+    this.syncManagedCapabilityDiagnostics()
+    this.syncSceneDiagnostics()
+    return this.modules.debugManager.state
+  }
+
+  public getOverlayState(): Readonly<OverlayState> {
+    this.assertRunning('getOverlayState')
+    return this.modules.overlayManager.state
   }
 
   public getTextureState(): Readonly<TextureState> {
@@ -1050,6 +1112,36 @@ export class EngineKernel {
     )
   }
 
+  public measureAngleBetweenPoints(
+    from: MeasurementPointInput,
+    vertex: MeasurementPointInput,
+    to: MeasurementPointInput,
+    options?: { id?: string; label?: string | null; createdAt?: number }
+  ): AngleMeasurementSnapshot {
+    this.assertRunning('measureAngleBetweenPoints')
+    return this.modules.measurementManager.measureAngleBetweenPoints(
+      from,
+      vertex,
+      to,
+      options
+    )
+  }
+
+  public measureTriangleAreaBetweenPoints(
+    a: MeasurementPointInput,
+    b: MeasurementPointInput,
+    c: MeasurementPointInput,
+    options?: { id?: string; label?: string | null; createdAt?: number }
+  ): AreaMeasurementSnapshot {
+    this.assertRunning('measureTriangleAreaBetweenPoints')
+    return this.modules.measurementManager.measureTriangleAreaBetweenPoints(
+      a,
+      b,
+      c,
+      options
+    )
+  }
+
   public clearMeasurement(id: string): boolean {
     this.assertRunning('clearMeasurement')
     return this.modules.measurementManager.clearMeasurement(id)
@@ -1058,6 +1150,97 @@ export class EngineKernel {
   public clearAllMeasurements(): void {
     this.assertRunning('clearAllMeasurements')
     this.modules.measurementManager.clearAll()
+  }
+
+  public addWorldAnnotationLabel(
+    text: string,
+    position: AnnotationPointInput,
+    options?: AnnotationCreateOptions
+  ): AnnotationSnapshot {
+    this.assertRunning('addWorldAnnotationLabel')
+    return this.modules.annotationManager.addWorldLabel(text, position, options)
+  }
+
+  public addObjectAnnotationLabel(
+    objectName: string,
+    text: string,
+    options?: AnnotationCreateOptions
+  ): AnnotationSnapshot | null {
+    this.assertRunning('addObjectAnnotationLabel')
+    return this.modules.annotationManager.addObjectLabel(objectName, text, options)
+  }
+
+  public updateAnnotation(
+    id: string,
+    options: AnnotationUpdateOptions
+  ): AnnotationSnapshot | null {
+    this.assertRunning('updateAnnotation')
+    return this.modules.annotationManager.updateAnnotation(id, options)
+  }
+
+  public setAnnotationVisible(id: string, visible: boolean): boolean {
+    this.assertRunning('setAnnotationVisible')
+    return this.modules.annotationManager.setVisible(id, visible)
+  }
+
+  public clearAnnotation(id: string): boolean {
+    this.assertRunning('clearAnnotation')
+    return this.modules.annotationManager.clearAnnotation(id)
+  }
+
+  public clearAllAnnotations(): void {
+    this.assertRunning('clearAllAnnotations')
+    this.modules.annotationManager.clearAll()
+  }
+
+  public addCss3DWorldOverlay(
+    content: string,
+    position: OverlayPoint3DInput,
+    options?: OverlayCreateOptions
+  ): OverlaySnapshot {
+    this.assertRunning('addCss3DWorldOverlay')
+    return this.modules.overlayManager.addCss3DWorld(content, position, options)
+  }
+
+  public addCss3DObjectOverlay(
+    objectName: string,
+    content: string,
+    options?: OverlayCreateOptions
+  ): OverlaySnapshot | null {
+    this.assertRunning('addCss3DObjectOverlay')
+    return this.modules.overlayManager.addCss3DObject(objectName, content, options)
+  }
+
+  public addHudOverlayItem(
+    content: string,
+    position: OverlayScreenPointInput,
+    options?: OverlayCreateOptions
+  ): OverlaySnapshot {
+    this.assertRunning('addHudOverlayItem')
+    return this.modules.overlayManager.addHudItem(content, position, options)
+  }
+
+  public updateOverlay(
+    id: string,
+    options: OverlayUpdateOptions
+  ): OverlaySnapshot | null {
+    this.assertRunning('updateOverlay')
+    return this.modules.overlayManager.updateOverlay(id, options)
+  }
+
+  public setOverlayVisible(id: string, visible: boolean): boolean {
+    this.assertRunning('setOverlayVisible')
+    return this.modules.overlayManager.setVisible(id, visible)
+  }
+
+  public clearOverlay(id: string): boolean {
+    this.assertRunning('clearOverlay')
+    return this.modules.overlayManager.clearOverlay(id)
+  }
+
+  public clearAllOverlays(): void {
+    this.assertRunning('clearAllOverlays')
+    this.modules.overlayManager.clearAll()
   }
 
   public async applyColorMapByName(name: string, url: string): Promise<boolean> {
@@ -1122,6 +1305,40 @@ export class EngineKernel {
     }
 
     return this.modules.textureManager.applyMetalnessMapById(selection.objectId, url)
+  }
+
+  public registerDataTexture(
+    data: BufferSource,
+    options: DataTextureRegistrationOptions
+  ): RegisteredTextureSnapshot {
+    this.assertRunning('registerDataTexture')
+    return this.modules.textureManager.registerDataTexture(data, options)
+  }
+
+  public registerCanvasTexture(
+    canvas: HTMLCanvasElement | OffscreenCanvas,
+    options?: MediaTextureRegistrationOptions
+  ): RegisteredTextureSnapshot {
+    this.assertRunning('registerCanvasTexture')
+    return this.modules.textureManager.registerCanvasTexture(canvas, options)
+  }
+
+  public registerVideoTexture(
+    video: HTMLVideoElement,
+    options?: MediaTextureRegistrationOptions
+  ): RegisteredTextureSnapshot {
+    this.assertRunning('registerVideoTexture')
+    return this.modules.textureManager.registerVideoTexture(video, options)
+  }
+
+  public clearRegisteredTexture(id: string): boolean {
+    this.assertRunning('clearRegisteredTexture')
+    return this.modules.textureManager.clearRegisteredTexture(id)
+  }
+
+  public clearRegisteredTextures(): void {
+    this.assertRunning('clearRegisteredTextures')
+    this.modules.textureManager.clearRegisteredTextures()
   }
 
   public clearTextureChannelByName(name: string, channel: TextureChannel): boolean {
@@ -1348,12 +1565,39 @@ export class EngineKernel {
 
   public serializeScene(): SceneSerializationSnapshot {
     this.assertRunning('serializeScene')
+    const debugState = this.modules.debugManager.state
+
     return this.sceneSerializer.serialize({
       root: this.modules.sceneManager.sceneGraph,
       loadedModels: this.loadedModels,
       summary: this.buildSceneSummary(),
+      platformState: {
+        measurements: this.modules.measurementManager.state,
+        annotations: this.modules.annotationManager.state,
+        overlays: this.modules.overlayManager.state,
+        textures: this.modules.textureManager.state,
+        assetCache: debugState.assetCache,
+        assetPipeline: debugState.assetPipeline,
+        inspector: this.modules.inspectorManager.state,
+        performance: this.modules.performanceProfiler.state,
+      },
       sdkVersion: SDK_VERSION,
     })
+  }
+
+  public getExporterState(): Readonly<ExporterState> {
+    this.assertRunning('getExporterState')
+    return this.exporterManager.state
+  }
+
+  public exportSceneJson(options?: SceneJsonExportOptions): ExportArtifact {
+    this.assertRunning('exportSceneJson')
+    return this.exporterManager.exportSceneJson(options)
+  }
+
+  public supportsExport(kind: ExporterState['supportedKinds'][number]): boolean {
+    this.assertRunning('supportsExport')
+    return this.exporterManager.supports(kind)
   }
 
   public clearModels(): void {
@@ -1464,6 +1708,7 @@ export class EngineKernel {
         loadedModelNames: [],
       })
       this.context.eventBus.clear()
+      this.exporterManager.dispose()
       this.container.innerHTML = ''
       this.setState('disposed')
     }
@@ -1739,6 +1984,8 @@ export class EngineKernel {
     this.modules.textureManager.clearAll()
     this.modules.materialManager.clearAllScopes()
     this.modules.measurementManager.clearAll()
+    this.modules.annotationManager.clearAll()
+    this.modules.overlayManager.clearAll()
 
     const models = [...this.loadedModels]
     models.forEach((model) => {

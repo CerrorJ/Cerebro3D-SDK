@@ -1,11 +1,31 @@
 import type { SceneSummary } from '../core/facades'
+import type { AnnotationState } from '../annotation/types'
+import type { AssetCacheState } from '../assets/AssetCacheManager'
+import type { DebugAssetPipelineState } from '../debug/types'
+import type { InspectorState } from '../inspector/types'
+import type { MeasurementState } from '../measurement/types'
+import type { OverlayState } from '../overlay/types'
+import type { PerformanceProfilerState } from '../performance/types'
+import type { TextureState } from '../textures/types'
 
 export interface SceneSerializationSnapshot {
   schemaVersion: 1
   sdkVersion: string
   generatedAt: number
   summary: SceneSummary
+  platformState: SceneSerializationPlatformStateSnapshot | null
   objects: SceneSerializationObjectSnapshot[]
+}
+
+export interface SceneSerializationPlatformStateSnapshot {
+  measurements: MeasurementState
+  annotations: AnnotationState
+  overlays: OverlayState
+  textures: TextureState
+  assetCache: AssetCacheState
+  assetPipeline: DebugAssetPipelineState
+  inspector: InspectorState
+  performance: PerformanceProfilerState
 }
 
 export interface SceneSerializationObjectSnapshot {

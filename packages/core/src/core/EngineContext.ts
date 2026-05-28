@@ -1,6 +1,7 @@
 import type { ConfigManager } from '../config/ConfigManager'
 import type { DiagnosticsManager } from '../diagnostics/DiagnosticsManager'
 import type { EventBus } from '../events/EventBus'
+import type { RendererManager } from '../render/RendererManager'
 
 /**
  * 内部共享运行上下文。
@@ -11,6 +12,7 @@ export class EngineContext {
   public readonly configManager: ConfigManager
   public readonly eventBus: EventBus
   public readonly diagnosticsManager: DiagnosticsManager
+  public rendererManager: RendererManager | null = null
 
   constructor(
     container: HTMLElement,

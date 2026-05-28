@@ -14,6 +14,7 @@
     "smoke:provider-browser:selftest": "node scripts/selftest-phase-f-provider-browser-smoke.mjs",
     "smoke:provider-browser:serve": "node scripts/run-phase-f-provider-browser-smoke.mjs --serve",
     "smoke:provider-browser:webgpu-fixture": "node scripts/run-phase-f-provider-browser-smoke.mjs --serve --backend webgpu --use-provider-smoke-fixture --min-provider-result-coverage 3 --summary-only",
+    "smoke:model-loader-extension:selftest": "node scripts/selftest-model-loader-extension-contract.mjs",
     "smoke:tsl-hardening-browser": "node scripts/run-phase-g-tsl-hardening-browser-smoke.mjs",
     "smoke:tsl-hardening-browser:serve": "node scripts/run-phase-g-tsl-hardening-browser-smoke.mjs --serve --summary-only",
     "smoke:postfx-hardening-browser": "node scripts/run-phase-g-postfx-hardening-browser-smoke.mjs",

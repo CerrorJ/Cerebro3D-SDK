@@ -6,6 +6,7 @@ import type {
   SceneSerializationJsonValue,
   SceneSerializationMaterialSnapshot,
   SceneSerializationObjectSnapshot,
+  SceneSerializationPlatformStateSnapshot,
   SceneSerializationSnapshot,
 } from './serialization'
 
@@ -37,6 +38,7 @@ export class SceneSerializer {
     root: Object3D
     loadedModels: ReadonlySet<Object3D>
     summary: SceneSummary
+    platformState?: SceneSerializationPlatformStateSnapshot | null
     sdkVersion: string
     generatedAt?: number
   }): SceneSerializationSnapshot {
@@ -50,6 +52,74 @@ export class SceneSerializer {
         loadedModelCount: options.summary.loadedModelCount,
         loadedModelNames: [...options.summary.loadedModelNames],
       },
+      platformState: options.platformState
+        ? {
+            measurements: {
+              count: options.platformState.measurements.count,
+              measurements: options.platformState.measurements.measurements.map(
+                (measurement) => ({ ...measurement })
+              ),
+            },
+            annotations: {
+              count: options.platformState.annotations.count,
+              visibleCount: options.platformState.annotations.visibleCount,
+              annotations: options.platformState.annotations.annotations.map(
+                (annotation) => ({ ...annotation })
+              ),
+            },
+            overlays: {
+              count: options.platformState.overlays.count,
+              visibleCount: options.platformState.overlays.visibleCount,
+              css3dCount: options.platformState.overlays.css3dCount,
+              hudCount: options.platformState.overlays.hudCount,
+              overlays: options.platformState.overlays.overlays.map((overlay) => ({
+                ...overlay,
+              })),
+            },
+            textures: {
+              activeOverrideCount: options.platformState.textures.activeOverrideCount,
+              cachedTextureCount: options.platformState.textures.cachedTextureCount,
+              registeredTextureCount:
+                options.platformState.textures.registeredTextureCount,
+              overrides: options.platformState.textures.overrides.map((override) => ({
+                ...override,
+              })),
+              registeredTextures:
+                options.platformState.textures.registeredTextures.map((texture) => ({
+                  ...texture,
+                })),
+            },
+            assetCache: {
+              ...options.platformState.assetCache,
+            },
+            assetPipeline: {
+              ...options.platformState.assetPipeline,
+              supportedModelExtensions: [
+                ...options.platformState.assetPipeline.supportedModelExtensions,
+              ],
+            },
+            inspector: {
+              objectCount: options.platformState.inspector.objectCount,
+              materialCount: options.platformState.inspector.materialCount,
+              textureCount: options.platformState.inspector.textureCount,
+              objects: options.platformState.inspector.objects.map((object) => ({
+                ...object,
+              })),
+              materials: options.platformState.inspector.materials.map((material) => ({
+                ...material,
+              })),
+              textures: options.platformState.inspector.textures.map((texture) => ({
+                ...texture,
+              })),
+            },
+            performance: {
+              ...options.platformState.performance,
+              renderInfo: {
+                ...options.platformState.performance.renderInfo,
+              },
+            },
+          }
+        : null,
       objects: options.root.children.map((object) =>
         this.serializeObject(object, options.loadedModels)
       ),

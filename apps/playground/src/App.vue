@@ -4,6 +4,7 @@ import {
   CerebroEngine,
   CerebroError,
   SDK_VERSION,
+  type AnnotationState,
   type AnimationClipSnapshot,
   type AnimationLoopMode,
   type AnimationPlaybackOptions,
@@ -12,8 +13,13 @@ import {
   type AnimationSequenceMode,
   type AnimationSequenceOptions,
   type AnimationTransitionOptions,
+  type DebugPanelState,
   type DistanceMeasurementSnapshot,
+  type ExportArtifact,
+  type InspectorState,
   type MeasurementState,
+  type OverlayState,
+  type PerformanceProfilerState,
   type PostProcessingOutputColorSpace,
   type PostProcessingPassOrder,
   type PostProcessingPreset,
@@ -30,6 +36,7 @@ import {
   type SceneSerializationSnapshot,
   type SupportedModelExtension,
   type TextureChannel,
+  type TextureState,
 } from '@cerebro3d/core'
 import {
   ensurePhaseEDogfoodBaseRegistrations,
@@ -112,7 +119,14 @@ interface PlaygroundAutomationSnapshot {
   statusMessage: string
   report: PhaseEDogfoodReportSnapshot
   sceneSerialization: SceneSerializationSnapshot | null
+  sceneExport: ExportArtifact | null
   measurementState: Readonly<MeasurementState> | null
+  annotationState: Readonly<AnnotationState> | null
+  overlayState: Readonly<OverlayState> | null
+  textureState: Readonly<TextureState> | null
+  inspectorState: Readonly<InspectorState> | null
+  performanceState: Readonly<PerformanceProfilerState> | null
+  debugState: Readonly<DebugPanelState> | null
   providerSmokeEvaluation: PhaseFProviderSmokeEvaluation
 }
 
@@ -125,6 +139,11 @@ interface PlaygroundAutomationMeasurementProbeResult
   extends PlaygroundAutomationSnapshot {
   ok: boolean
   measurement: DistanceMeasurementSnapshot | null
+}
+
+interface PlaygroundAutomationAnnotationOverlayProbeResult
+  extends PlaygroundAutomationSnapshot {
+  ok: boolean
 }
 
 interface PlaygroundAutomationProviderSmokeOptions {
@@ -142,8 +161,15 @@ interface PlaygroundAutomationBridge {
   version: 1
   getSnapshot: () => PlaygroundAutomationSnapshot
   getSceneSerializationSnapshot: () => SceneSerializationSnapshot | null
+  exportSceneJson: () => ExportArtifact | null
   getMeasurementStateSnapshot: () => Readonly<MeasurementState> | null
+  getAnnotationStateSnapshot: () => Readonly<AnnotationState> | null
+  getOverlayStateSnapshot: () => Readonly<OverlayState> | null
+  getTextureStateSnapshot: () => Readonly<TextureState> | null
+  getInspectorStateSnapshot: () => Readonly<InspectorState> | null
+  getPerformanceStateSnapshot: () => Readonly<PerformanceProfilerState> | null
   runMeasurementProbe: () => Promise<PlaygroundAutomationMeasurementProbeResult>
+  runAnnotationOverlayProbe: () => Promise<PlaygroundAutomationAnnotationOverlayProbeResult>
   runProviderSmoke: (
     options?: PlaygroundAutomationProviderSmokeOptions
   ) => Promise<PlaygroundAutomationProviderSmokeResult>
@@ -202,6 +228,15 @@ const computeProviderLabel = ref('-')
 const webgpuPostfxProviderLabel = ref('-')
 const xrProviderLabel = ref('-')
 const physicsProviderLabel = ref('-')
+const debugRuntimeLabel = ref('-')
+const debugSceneLabel = ref('-')
+const debugPerformanceLabel = ref('-')
+const debugAssetLabel = ref('-')
+const debugAssetPipelineLabel = ref('-')
+const debugDiagnosticsLabel = ref('-')
+const annotationOverlayLabel = ref('-')
+const inspectorLabel = ref('-')
+const performanceProfilerLabel = ref('-')
 const phaseEDogfoodCards = ref<PhaseEDogfoodCard[]>([])
 const phaseERecentIssueEntries = ref<PhaseEDiagnosticEntry[]>([])
 const phaseERecentEventEntries = ref<PhaseEDiagnosticEntry[]>([])
@@ -1821,7 +1856,25 @@ const createSceneSerializationSnapshot = (): SceneSerializationSnapshot | null =
     return null
   }
 
-  return engine.scene.serialize()
+  const artifact = engine.exporters.exportSceneJson({
+    filename: 'cerebro3d-playground-scene.json',
+    pretty: true,
+  })
+
+  return JSON.parse(artifact.text) as SceneSerializationSnapshot
+}
+
+const createSceneExportArtifact = (): ExportArtifact | null => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return null
+  }
+
+  return engine.exporters.exportSceneJson({
+    filename: 'cerebro3d-playground-scene.json',
+    pretty: true,
+  })
 }
 
 const createMeasurementStateSnapshot = (): Readonly<MeasurementState> | null => {
@@ -1832,6 +1885,67 @@ const createMeasurementStateSnapshot = (): Readonly<MeasurementState> | null => 
   }
 
   return engine.measurements.state
+}
+
+const createAnnotationStateSnapshot = (): Readonly<AnnotationState> | null => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return null
+  }
+
+  return engine.annotations.state
+}
+
+const createOverlayStateSnapshot = (): Readonly<OverlayState> | null => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return null
+  }
+
+  return engine.overlays.state
+}
+
+const createTextureStateSnapshot = (): Readonly<TextureState> | null => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return null
+  }
+
+  return engine.textures.state
+}
+
+const createInspectorStateSnapshot = (): Readonly<InspectorState> | null => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return null
+  }
+
+  return engine.inspector.state
+}
+
+const createPerformanceStateSnapshot =
+  (): Readonly<PerformanceProfilerState> | null => {
+    const engine = engineRef.value
+
+    if (!engine) {
+      return null
+    }
+
+    return engine.performance.state
+  }
+
+const createDebugStateSnapshot = (): Readonly<DebugPanelState> | null => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return null
+  }
+
+  return engine.debug.state
 }
 
 const runSampleMeasurementProbe = async (): Promise<PlaygroundAutomationMeasurementProbeResult> => {
@@ -1865,13 +1979,59 @@ const runSampleMeasurementProbe = async (): Promise<PlaygroundAutomationMeasurem
   }
 }
 
+const runAnnotationOverlayProbe = async (): Promise<PlaygroundAutomationAnnotationOverlayProbeResult> => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    return {
+      ok: false,
+      ...createPlaygroundAutomationSnapshot(),
+    }
+  }
+
+  engine.annotations.addWorldLabel('Playground CSS2D annotation probe', [0, 1.25, 0], {
+    id: 'playground-annotation-probe',
+    label: 'Annotation probe',
+    className: 'playground-annotation-probe',
+  })
+  engine.overlays.addHudItem('Playground HUD overlay probe', [24, 24], {
+    id: 'playground-hud-overlay-probe',
+    label: 'HUD overlay probe',
+    className: 'playground-hud-overlay-probe',
+  })
+  engine.overlays.addCss3DWorld('Playground CSS3D overlay probe', [0.75, 1, 0], {
+    id: 'playground-css3d-overlay-probe',
+    label: 'CSS3D overlay probe',
+    className: 'playground-css3d-overlay-probe',
+  })
+
+  const annotationState = engine.annotations.state
+  const overlayState = engine.overlays.state
+
+  statusMessage.value = `Created annotation/overlay probes (${annotationState.count} annotations / ${overlayState.count} overlays)`
+  syncRuntimeSnapshot(engine)
+  await nextTick()
+
+  return {
+    ok: true,
+    ...createPlaygroundAutomationSnapshot(),
+  }
+}
+
 const createPlaygroundAutomationSnapshot = (): PlaygroundAutomationSnapshot => ({
   bridgeVersion: 1,
   engineReady: engineRef.value !== null,
   statusMessage: statusMessage.value,
   report: phaseEDogfoodReportSnapshot.value,
   sceneSerialization: createSceneSerializationSnapshot(),
+  sceneExport: createSceneExportArtifact(),
   measurementState: createMeasurementStateSnapshot(),
+  annotationState: createAnnotationStateSnapshot(),
+  overlayState: createOverlayStateSnapshot(),
+  textureState: createTextureStateSnapshot(),
+  inspectorState: createInspectorStateSnapshot(),
+  performanceState: createPerformanceStateSnapshot(),
+  debugState: createDebugStateSnapshot(),
   providerSmokeEvaluation: phaseFProviderSmokeEvaluation.value,
 })
 
@@ -1880,8 +2040,15 @@ const publishPlaygroundAutomationBridge = () => {
     version: 1,
     getSnapshot: createPlaygroundAutomationSnapshot,
     getSceneSerializationSnapshot: createSceneSerializationSnapshot,
+    exportSceneJson: createSceneExportArtifact,
     getMeasurementStateSnapshot: createMeasurementStateSnapshot,
+    getAnnotationStateSnapshot: createAnnotationStateSnapshot,
+    getOverlayStateSnapshot: createOverlayStateSnapshot,
+    getTextureStateSnapshot: createTextureStateSnapshot,
+    getInspectorStateSnapshot: createInspectorStateSnapshot,
+    getPerformanceStateSnapshot: createPerformanceStateSnapshot,
     runMeasurementProbe: runSampleMeasurementProbe,
+    runAnnotationOverlayProbe,
     runProviderSmoke: async (options = {}) => {
       if (!engineRef.value) {
         return {
@@ -2104,27 +2271,27 @@ const downloadPhaseEDogfoodReport = (format: PhaseEDogfoodReportFormat) => {
 }
 
 const downloadSceneSerializationSnapshot = () => {
-  const snapshot = createSceneSerializationSnapshot()
+  const artifact = createSceneExportArtifact()
 
-  if (!snapshot) {
+  if (!artifact) {
     statusMessage.value = 'Engine is not ready yet'
     return
   }
 
-  const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
-    type: 'application/json;charset=utf-8',
+  const snapshot = JSON.parse(artifact.text) as SceneSerializationSnapshot
+  const blob = new Blob([artifact.text], {
+    type: artifact.mimeType,
   })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
-  const timestamp = new Date(snapshot.generatedAt).toISOString().replace(/[:.]/g, '-')
 
   link.href = url
-  link.download = `cerebro3d-scene-snapshot-${timestamp}.json`
+  link.download = artifact.filename
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
-  statusMessage.value = `Downloaded scene snapshot JSON (${snapshot.summary.totalObjects} objects)`
+  statusMessage.value = `Downloaded scene export JSON (${snapshot.summary.totalObjects} objects / ${artifact.bytes.byteLength} bytes)`
 }
 
 const runPlaygroundMeasurementProbe = async () => {
@@ -2141,6 +2308,25 @@ const clearPlaygroundMeasurements = () => {
 
   engine.measurements.clearAll()
   statusMessage.value = 'Cleared measurement snapshots'
+  syncRuntimeSnapshot(engine)
+}
+
+const runPlaygroundAnnotationOverlayProbe = async () => {
+  await runAnnotationOverlayProbe()
+}
+
+const clearPlaygroundAnnotationOverlayProbes = () => {
+  const engine = engineRef.value
+
+  if (!engine) {
+    statusMessage.value = 'Engine is not ready yet'
+    return
+  }
+
+  engine.annotations.clear('playground-annotation-probe')
+  engine.overlays.clear('playground-hud-overlay-probe')
+  engine.overlays.clear('playground-css3d-overlay-probe')
+  statusMessage.value = 'Cleared annotation/overlay probes'
   syncRuntimeSnapshot(engine)
 }
 
@@ -2258,6 +2444,20 @@ const formatProviderModeLabel = (
   }
 
   return parts.join(' / ')
+}
+
+const formatMeasurementSnapshotLabel = (
+  measurement: Readonly<MeasurementState>['measurements'][number]
+): string => {
+  if (measurement.kind === 'distance') {
+    return `last:${measurement.distance.toFixed(3)} ${measurement.unit}`
+  }
+
+  if (measurement.kind === 'angle') {
+    return `last:${measurement.angleDegrees.toFixed(1)} ${measurement.unit}`
+  }
+
+  return `last:${measurement.area.toFixed(3)} ${measurement.unit}`
 }
 
 const buildPhaseEDogfoodCards = (engine: CerebroEngine): PhaseEDogfoodCard[] => {
@@ -2479,6 +2679,7 @@ const cleanupSubscriptions = () => {
 
 const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   const diagnosticsSnapshot = engine.diagnostics.getSnapshot()
+  const debugState = engine.debug.state
   const cameraState = engine.camera.state
   const environmentState = engine.environment.state
   const materialState = engine.materials.state
@@ -2491,6 +2692,10 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   const timeState = engine.time.state
   const animationState = engine.animation.state
   const measurementState = engine.measurements.state
+  const annotationState = engine.annotations.state
+  const overlayState = engine.overlays.state
+  const inspectorState = engine.inspector.state
+  const performanceState = engine.performance.state
   syncSelectionAnimationOptions(engine)
   const firstActiveSequence = animationState.activeSequences[0]
   const latestMeasurement =
@@ -2524,8 +2729,27 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
     ? `${materialState.activeOverrideCount} overrides`
     : 'none'
   measurementLabel.value = latestMeasurement
-    ? `${measurementState.count} measurements / last:${latestMeasurement.distance.toFixed(3)} ${latestMeasurement.unit}`
+    ? `${measurementState.count} measurements / ${formatMeasurementSnapshotLabel(latestMeasurement)}`
     : 'none'
+  annotationOverlayLabel.value = [
+    `${annotationState.count} annotations`,
+    `${annotationState.visibleCount} visible`,
+    `${overlayState.count} overlays`,
+    `css3d:${overlayState.css3dCount}`,
+    `hud:${overlayState.hudCount}`,
+  ].join(' / ')
+  inspectorLabel.value = [
+    `${inspectorState.objectCount} objects`,
+    `${inspectorState.materialCount} materials`,
+    `${inspectorState.textureCount} textures`,
+  ].join(' / ')
+  performanceProfilerLabel.value = [
+    `${performanceState.frameCount} frames`,
+    `${performanceState.renderedFrameCount} rendered`,
+    performanceState.estimatedFps !== null
+      ? `${performanceState.estimatedFps.toFixed(1)} fps`
+      : 'fps:n/a',
+  ].join(' / ')
   highlightLabel.value = [
     highlightState.hoverEnabled ? 'hover:on' : 'hover:off',
     highlightState.selectionEnabled ? 'selection:on' : 'selection:off',
@@ -2680,6 +2904,41 @@ const syncRuntimeSnapshot = (engine: CerebroEngine) => {
     engine.physics.state.worlds.find((world) => world.id === PHASE_E_DOGFOOD_IDS.physicsWorld)
       ?.status
   )
+  debugRuntimeLabel.value = [
+    debugState.runtimeState.engineState,
+    debugState.runtimeState.rendererInitialized ? 'renderer:on' : 'renderer:off',
+    `backend:${debugState.backend}`,
+  ].join(' / ')
+  debugSceneLabel.value = [
+    `${debugState.counters.objects} objects`,
+    `${debugState.counters.materials} materials`,
+    `${debugState.counters.textures} textures`,
+  ].join(' / ')
+  debugPerformanceLabel.value = [
+    `${debugState.performance.frameCount} frames`,
+    `${debugState.performance.renderedFrameCount} rendered`,
+    debugState.performance.estimatedFps !== null
+      ? `${debugState.performance.estimatedFps.toFixed(1)} fps`
+      : 'fps:n/a',
+    debugState.performance.renderInfo.calls !== null
+      ? `${debugState.performance.renderInfo.calls} calls`
+      : 'calls:n/a',
+  ].join(' / ')
+  debugAssetLabel.value = [
+    `${debugState.counters.assetCacheEntries} cached`,
+    `${debugState.counters.pendingAssetCacheEntries} pending`,
+    `${debugState.counters.failedAssetCacheEntries} failed`,
+  ].join(' / ')
+  debugAssetPipelineLabel.value = [
+    `formats:${debugState.assetPipeline.supportedModelExtensions.join(',')}`,
+    `ktx2:${debugState.assetPipeline.ktx2Configured ? 'on' : 'off'}`,
+    `meshopt:${debugState.assetPipeline.meshoptDecoderConfigured ? 'on' : 'off'}`,
+  ].join(' / ')
+  debugDiagnosticsLabel.value = [
+    `${debugState.counters.recentEvents} events`,
+    `${debugState.counters.recentErrors} errors`,
+    `${debugState.counters.recentDegradations} degradations`,
+  ].join(' / ')
   phaseEDogfoodCards.value = buildPhaseEDogfoodCards(engine)
   phaseERecentIssueEntries.value =
     buildPhaseERecentIssueEntries(diagnosticsSnapshot)
@@ -2814,7 +3073,7 @@ const resolveErrorMessage = (error: unknown): string => {
 
       <div class="input-section">
         <label class="custom-file-upload">
-          <input type="file" accept=".glb,.gltf,.fbx,.obj,.stl" @change="handleFileUpload" />
+          <input type="file" accept=".glb,.gltf,.fbx,.obj,.stl,.ply,.dae,.3mf,.vtk" @change="handleFileUpload" />
           选择本地模型
         </label>
         <div v-if="fileName" class="file-info">
@@ -3346,23 +3605,23 @@ const resolveErrorMessage = (error: unknown): string => {
           </div>
           <pre class="phase-e-scenario-report-preview">{{ phaseEDogfoodReportPreview }}</pre>
         </article>
-        <div class="subsection-title">Scene Snapshot</div>
+        <div class="subsection-title">Scene Export</div>
         <article class="phase-e-scenario-action-card">
           <div class="phase-e-scenario-action-title-row">
-            <div class="phase-e-scenario-action-title">Scene Serialization JSON</div>
+            <div class="phase-e-scenario-action-title">Exporter Scene JSON</div>
             <span class="phase-e-scenario-action-badge" data-tone="neutral">
               P2
             </span>
           </div>
           <p class="phase-e-scenario-action-detail">
-            Export the current scene tree as a stable JSON snapshot with transforms, geometry summaries, material summaries, and sanitized userData.
+            Export the current scene tree through the stable exporter facade with transforms, geometry summaries, material summaries, and sanitized userData.
           </p>
           <button
             class="secondary-button"
             type="button"
             @click="downloadSceneSerializationSnapshot"
           >
-            Download Scene Snapshot JSON
+            Download Exporter Scene JSON
           </button>
         </article>
         <div class="subsection-title">Measurement Snapshot</div>
@@ -3391,6 +3650,69 @@ const resolveErrorMessage = (error: unknown): string => {
             >
               Clear Measurements
             </button>
+          </div>
+        </article>
+        <div class="subsection-title">Annotation / Overlay Snapshot</div>
+        <article class="phase-e-scenario-action-card">
+          <div class="phase-e-scenario-action-title-row">
+            <div class="phase-e-scenario-action-title">CSS2D / CSS3D Overlay Probe</div>
+            <span class="phase-e-scenario-action-badge" data-tone="neutral">
+              P2
+            </span>
+          </div>
+          <p class="phase-e-scenario-action-detail">
+            Create deterministic annotation, HUD, and CSS3D overlay snapshots so playground telemetry and automation can verify overlay facades.
+          </p>
+          <div class="phase-e-scenario-action-stack">
+            <button
+              class="secondary-button"
+              type="button"
+              @click="runPlaygroundAnnotationOverlayProbe"
+            >
+              Run Overlay Probe
+            </button>
+            <button
+              class="secondary-button"
+              type="button"
+              @click="clearPlaygroundAnnotationOverlayProbes"
+            >
+              Clear Overlay Probes
+            </button>
+          </div>
+        </article>
+        <div class="subsection-title">Debug Snapshot</div>
+        <article class="debug-panel-card">
+          <div class="phase-e-scenario-action-title-row">
+            <div class="phase-e-scenario-action-title">Runtime Debug Panel</div>
+            <span class="phase-e-scenario-action-badge" data-tone="neutral">
+              P2
+            </span>
+          </div>
+          <div class="debug-metric-grid">
+            <div class="debug-metric">
+              <span class="debug-metric-label">Runtime</span>
+              <span class="debug-metric-value">{{ debugRuntimeLabel }}</span>
+            </div>
+            <div class="debug-metric">
+              <span class="debug-metric-label">Scene</span>
+              <span class="debug-metric-value">{{ debugSceneLabel }}</span>
+            </div>
+            <div class="debug-metric">
+              <span class="debug-metric-label">Performance</span>
+              <span class="debug-metric-value">{{ debugPerformanceLabel }}</span>
+            </div>
+            <div class="debug-metric">
+              <span class="debug-metric-label">Assets</span>
+              <span class="debug-metric-value">{{ debugAssetLabel }}</span>
+            </div>
+            <div class="debug-metric">
+              <span class="debug-metric-label">Asset Pipeline</span>
+              <span class="debug-metric-value">{{ debugAssetPipelineLabel }}</span>
+            </div>
+            <div class="debug-metric">
+              <span class="debug-metric-label">Diagnostics</span>
+              <span class="debug-metric-value">{{ debugDiagnosticsLabel }}</span>
+            </div>
           </div>
         </article>
         <div class="subsection-title">Example Artifacts</div>
@@ -3459,6 +3781,9 @@ const resolveErrorMessage = (error: unknown): string => {
         <div class="telemetry-row"><span class="telemetry-label">Environment</span><span>{{ environmentLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Materials</span><span>{{ materialLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Measure</span><span>{{ measurementLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Overlay</span><span>{{ annotationOverlayLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Inspector</span><span>{{ inspectorLabel }}</span></div>
+        <div class="telemetry-row"><span class="telemetry-label">Profiler</span><span>{{ performanceProfilerLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Highlight</span><span>{{ highlightLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Textures</span><span>{{ textureLabel }}</span></div>
         <div class="telemetry-row"><span class="telemetry-label">Transform</span><span>{{ transformLabel }}</span></div>
@@ -4022,6 +4347,44 @@ h2 {
   background: rgba(4, 11, 19, 0.68);
   display: grid;
   gap: 10px;
+}
+
+.debug-panel-card {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(139, 211, 255, 0.12);
+  background: rgba(4, 11, 19, 0.68);
+  display: grid;
+  gap: 12px;
+}
+
+.debug-metric-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.debug-metric {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.debug-metric-label {
+  color: #7f97ae;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.debug-metric-value {
+  color: #dce8f4;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .phase-e-scenario-action-title-row {

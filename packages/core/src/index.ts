@@ -10,6 +10,7 @@ export { CerebroError } from './diagnostics/CerebroError'
  */
 export type { EngineContainer, EngineRuntimeState } from './core/types'
 export type {
+  AnnotationFacade,
   AnimationFacade,
   AssetFacade,
   CameraFacade,
@@ -17,13 +18,18 @@ export type {
   CapabilityFacade,
   CapabilityState,
   ComputeFacade,
+  DebugFacade,
   EnvironmentFacade,
   EventFacade,
+  ExporterFacade,
   GizmoFacade,
   HelperFacade,
   HighlightFacade,
+  InspectorFacade,
   MaterialFacade,
   MeasurementFacade,
+  OverlayFacade,
+  PerformanceFacade,
   PhysicsFacade,
   PostProcessingFacade,
   RenderFacade,
@@ -40,6 +46,7 @@ export type {
   WebGPUPostFXFacade,
   XRFacade,
 } from './core/facades'
+export type { DebugCounterState, DebugPanelState } from './debug/types'
 export type {
   CameraConfig,
   ControlsConfig,
@@ -52,7 +59,39 @@ export type {
 /**
  * 公共资源与事件类型。
  */
+export { SUPPORTED_MODEL_EXTENSIONS } from './assets/types'
 export type { SupportedModelExtension } from './assets/types'
+export type {
+  AnnotationAnchorKind,
+  AnnotationAnchorSnapshot,
+  AnnotationCreateOptions,
+  AnnotationLayerKind,
+  AnnotationPointInput,
+  AnnotationSnapshot,
+  AnnotationState,
+  AnnotationUpdateOptions,
+} from './annotation/types'
+export type {
+  InspectorMaterialSnapshot,
+  InspectorObjectSnapshot,
+  InspectorState,
+  InspectorTextureSnapshot,
+} from './inspector/types'
+export type {
+  PerformanceProfilerState,
+  PerformanceRenderInfoSnapshot,
+} from './performance/types'
+export type {
+  OverlayAnchorKind,
+  OverlayAnchorSnapshot,
+  OverlayCreateOptions,
+  OverlayLayerKind,
+  OverlayPoint3DInput,
+  OverlayScreenPointInput,
+  OverlaySnapshot,
+  OverlayState,
+  OverlayUpdateOptions,
+} from './overlay/types'
 export {
   createBasicComputeProvider,
 } from './compute/BasicComputeProvider'
@@ -235,11 +274,19 @@ export type {
 } from './events/event-map'
 export type { EventHandler, EventKey } from './events/event-types'
 export type { EnvironmentState } from './environment/types'
+export type {
+  ExportArtifact,
+  ExportArtifactKind,
+  ExporterState,
+  SceneJsonExportOptions,
+} from './exporters/types'
 export type { GizmoMode, GizmoSpace, GizmoState } from './gizmo/types'
 export type { HighlightState } from './highlight/types'
 export type { InteractionHitSnapshot, SelectionSnapshot } from './interaction/types'
 export type { MaterialOverrideSnapshot, MaterialState } from './materials/types'
 export type {
+  AngleMeasurementSnapshot,
+  AreaMeasurementSnapshot,
   DistanceMeasurementSnapshot,
   MeasurementKind,
   MeasurementPointInput,
@@ -395,7 +442,15 @@ export type {
   SceneSerializationTransformSnapshot,
 } from './scene/serialization'
 export type { TransformInput } from './scene/types'
-export type { TextureChannel, TextureOverrideSnapshot, TextureState } from './textures/types'
+export type {
+  DataTextureRegistrationOptions,
+  MediaTextureRegistrationOptions,
+  RegisteredTextureKind,
+  RegisteredTextureSnapshot,
+  TextureChannel,
+  TextureOverrideSnapshot,
+  TextureState,
+} from './textures/types'
 export type {
   AnimationSequenceMode,
   AnimationSequenceOptions,

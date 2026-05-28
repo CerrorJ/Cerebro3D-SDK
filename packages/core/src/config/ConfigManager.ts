@@ -18,6 +18,9 @@ export class ConfigManager {
   constructor(options: EngineOptions = {}) {
     this.resolvedConfig = deepFreeze({
       dracoPath: options.dracoPath ?? DEFAULT_ENGINE_CONFIG.dracoPath,
+      ktx2TranscoderPath:
+        options.ktx2TranscoderPath ?? DEFAULT_ENGINE_CONFIG.ktx2TranscoderPath,
+      meshoptDecoder: options.meshoptDecoder ?? DEFAULT_ENGINE_CONFIG.meshoptDecoder,
       renderer: this.mergeSection(DEFAULT_ENGINE_CONFIG.renderer, options.renderer),
       camera: this.mergeSection(DEFAULT_ENGINE_CONFIG.camera, options.camera),
       controls: this.mergeSection(DEFAULT_ENGINE_CONFIG.controls, options.controls),
@@ -38,6 +41,14 @@ export class ConfigManager {
 
   public get dracoPath(): string {
     return this.resolvedConfig.dracoPath
+  }
+
+  public get ktx2TranscoderPath(): string | null {
+    return this.resolvedConfig.ktx2TranscoderPath
+  }
+
+  public get meshoptDecoder(): unknown | null {
+    return this.resolvedConfig.meshoptDecoder
   }
 
   public get renderer(): Readonly<RendererConfig> {

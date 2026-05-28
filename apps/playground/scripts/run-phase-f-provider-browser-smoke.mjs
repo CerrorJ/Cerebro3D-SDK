@@ -21,6 +21,7 @@ const DEFAULT_DEBUG_PORT = 9222
 const DEFAULT_TIMEOUT_MS = 120_000
 const DEFAULT_FIXTURE_MODEL_URL = '/fixtures/phase-f-provider-smoke.obj'
 const DEFAULT_FIXTURE_SELECTION_NAME = 'PhaseFProviderSmokeFixture'
+const SUPPORTED_MODEL_EXTENSIONS = ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk']
 
 async function main() {
   const options = parseArgs(process.argv.slice(2))
@@ -68,8 +69,22 @@ async function main() {
         sceneSerializationSummary: createSceneSerializationSummary(
           result.sceneSerialization
         ),
+        sceneExport: result.sceneExport ?? null,
+        sceneExportSummary: createSceneExportSummary(result.sceneExport),
         measurementState: result.measurementState ?? null,
         measurementSummary: createMeasurementSummary(result.measurementState),
+        annotationState: result.annotationState ?? null,
+        annotationSummary: createAnnotationSummary(result.annotationState),
+        overlayState: result.overlayState ?? null,
+        overlaySummary: createOverlaySummary(result.overlayState),
+        textureState: result.textureState ?? null,
+        textureSummary: createTextureSummary(result.textureState),
+        inspectorState: result.inspectorState ?? null,
+        inspectorSummary: createInspectorSummary(result.inspectorState),
+        performanceState: result.performanceState ?? null,
+        performanceSummary: createPerformanceSummary(result.performanceState),
+        debugState: result.debugState ?? null,
+        debugSummary: createDebugSummary(result.debugState),
         providerResultCoverage: evaluation.providerResultCoverage,
         providerResultCoverageGate: coverageGate,
         evaluation,
@@ -236,12 +251,31 @@ async function runProviderSmokeInPage(client, options, url) {
             const measurementResult = bridge.runMeasurementProbe
               ? await bridge.runMeasurementProbe()
               : null
+            const annotationOverlayResult = bridge.runAnnotationOverlayProbe
+              ? await bridge.runAnnotationOverlayProbe()
+              : null
 
             return JSON.stringify({
               ...providerResult,
               measurement: measurementResult?.measurement ?? null,
               measurementState: measurementResult?.measurementState ??
-                providerResult.measurementState ?? null
+                providerResult.measurementState ?? null,
+              annotationState: annotationOverlayResult?.annotationState ??
+                providerResult.annotationState ?? null,
+              overlayState: annotationOverlayResult?.overlayState ??
+                providerResult.overlayState ?? null,
+              textureState: annotationOverlayResult?.textureState ??
+                measurementResult?.textureState ??
+                providerResult.textureState ?? null,
+              inspectorState: annotationOverlayResult?.inspectorState ??
+                measurementResult?.inspectorState ??
+                providerResult.inspectorState ?? null,
+              performanceState: annotationOverlayResult?.performanceState ??
+                measurementResult?.performanceState ??
+                providerResult.performanceState ?? null,
+              debugState: measurementResult?.debugState ??
+                annotationOverlayResult?.debugState ??
+                providerResult.debugState ?? null
             })
           }
         }
@@ -526,11 +560,11 @@ function resolveSmokeUrl(options) {
 
 function readModelExtension(value) {
   const normalized = value.toLowerCase()
-  const allowed = new Set(['gltf', 'glb', 'fbx', 'obj', 'stl'])
+  const allowed = new Set(SUPPORTED_MODEL_EXTENSIONS)
 
   if (!allowed.has(normalized)) {
     throw new Error(
-      'Expected --load-model-extension to be one of: gltf, glb, fbx, obj, stl.'
+      'Expected --load-model-extension to be one of: gltf, glb, fbx, obj, stl, ply, dae, 3mf, vtk.'
     )
   }
 
@@ -615,8 +649,19 @@ export function createSummaryOutput(output) {
     statusMessage: output.statusMessage,
     sceneSerializationSummary: output.sceneSerializationSummary ??
       createSceneSerializationSummary(output.sceneSerialization),
+    sceneExportSummary: output.sceneExportSummary ??
+      createSceneExportSummary(output.sceneExport),
     measurementSummary: output.measurementSummary ??
       createMeasurementSummary(output.measurementState),
+    annotationSummary: output.annotationSummary ??
+      createAnnotationSummary(output.annotationState),
+    overlaySummary: output.overlaySummary ?? createOverlaySummary(output.overlayState),
+    textureSummary: output.textureSummary ?? createTextureSummary(output.textureState),
+    inspectorSummary: output.inspectorSummary ??
+      createInspectorSummary(output.inspectorState),
+    performanceSummary: output.performanceSummary ??
+      createPerformanceSummary(output.performanceState),
+    debugSummary: output.debugSummary ?? createDebugSummary(output.debugState),
     scenarioMatched: Boolean(evaluation.scenarioMatched),
     automationReady: Boolean(evaluation.automationReady),
     status: evaluation.status ?? 'not-run',
@@ -648,6 +693,7 @@ function createSceneSerializationSummary(snapshot) {
       totalObjects: 0,
       loadedModelCount: 0,
       objectCount: 0,
+      ...createScenePlatformSummary(null),
     }
   }
 
@@ -663,6 +709,89 @@ function createSceneSerializationSummary(snapshot) {
     totalObjects: Number(summary.totalObjects ?? 0),
     loadedModelCount: Number(summary.loadedModelCount ?? 0),
     objectCount: Array.isArray(snapshot.objects) ? snapshot.objects.length : 0,
+    ...createScenePlatformSummary(snapshot.platformState),
+  }
+}
+
+function createSceneExportSummary(artifact) {
+  if (!artifact || typeof artifact !== 'object') {
+    return {
+      available: false,
+      kind: null,
+      filename: null,
+      mimeType: null,
+      byteLength: 0,
+      objectCount: 0,
+      loadedModelCount: 0,
+      ...createScenePlatformSummary(null),
+    }
+  }
+
+  let parsed = null
+
+  if (typeof artifact.text === 'string') {
+    try {
+      parsed = JSON.parse(artifact.text)
+    } catch {
+      parsed = null
+    }
+  }
+
+  const summary = parsed?.summary && typeof parsed.summary === 'object'
+    ? parsed.summary
+    : {}
+  const byteLength = Number(
+    artifact.bytes?.byteLength ?? artifact.bytes?.length ?? artifact.text?.length ?? 0
+  )
+
+  return {
+    available: true,
+    kind: typeof artifact.kind === 'string' ? artifact.kind : null,
+    filename: typeof artifact.filename === 'string' ? artifact.filename : null,
+    mimeType: typeof artifact.mimeType === 'string' ? artifact.mimeType : null,
+    byteLength: Number.isFinite(byteLength) ? byteLength : 0,
+    objectCount: Array.isArray(parsed?.objects) ? parsed.objects.length : 0,
+    loadedModelCount: Number(summary.loadedModelCount ?? 0),
+    ...createScenePlatformSummary(parsed?.platformState),
+  }
+}
+
+function createScenePlatformSummary(platformState) {
+  if (!platformState || typeof platformState !== 'object') {
+    return {
+      hasPlatformState: false,
+      measurementCount: 0,
+      annotationCount: 0,
+      overlayCount: 0,
+      textureOverrideCount: 0,
+      registeredTextureCount: 0,
+      assetCacheEntries: 0,
+      pendingAssetCacheEntries: 0,
+      failedAssetCacheEntries: 0,
+      supportedModelExtensions: [],
+      ktx2Configured: false,
+      meshoptDecoderConfigured: false,
+    }
+  }
+
+  return {
+    hasPlatformState: true,
+    measurementCount: Number(platformState.measurements?.count ?? 0),
+    annotationCount: Number(platformState.annotations?.count ?? 0),
+    overlayCount: Number(platformState.overlays?.count ?? 0),
+    textureOverrideCount: Number(platformState.textures?.activeOverrideCount ?? 0),
+    registeredTextureCount: Number(platformState.textures?.registeredTextureCount ?? 0),
+    assetCacheEntries: Number(platformState.assetCache?.totalEntryCount ?? 0),
+    pendingAssetCacheEntries: Number(platformState.assetCache?.pendingEntryCount ?? 0),
+    failedAssetCacheEntries: Number(platformState.assetCache?.failedEntryCount ?? 0),
+    supportedModelExtensions: Array.isArray(
+      platformState.assetPipeline?.supportedModelExtensions
+    )
+      ? platformState.assetPipeline.supportedModelExtensions.map(String)
+      : [],
+    ktx2Configured: platformState.assetPipeline?.ktx2Configured === true,
+    meshoptDecoderConfigured:
+      platformState.assetPipeline?.meshoptDecoderConfigured === true,
   }
 }
 
@@ -685,8 +814,258 @@ function createMeasurementSummary(state) {
     available: true,
     count: Number.isFinite(count) ? count : measurements.length,
     latestId: typeof latest?.id === 'string' ? latest.id : null,
+    latestKind: typeof latest?.kind === 'string' ? latest.kind : null,
     latestDistance: Number.isFinite(latest?.distance) ? latest.distance : null,
+    latestValue: resolveMeasurementLatestValue(latest),
     latestUnit: typeof latest?.unit === 'string' ? latest.unit : null,
+  }
+}
+
+function resolveMeasurementLatestValue(latest) {
+  if (!latest || typeof latest !== 'object') {
+    return null
+  }
+
+  if (latest.kind === 'distance' && Number.isFinite(latest.distance)) {
+    return latest.distance
+  }
+
+  if (latest.kind === 'angle' && Number.isFinite(latest.angleDegrees)) {
+    return latest.angleDegrees
+  }
+
+  if (latest.kind === 'area' && Number.isFinite(latest.area)) {
+    return latest.area
+  }
+
+  return null
+}
+
+function createAnnotationSummary(state) {
+  if (!state || typeof state !== 'object') {
+    return {
+      available: false,
+      count: 0,
+      visibleCount: 0,
+      latestId: null,
+      latestLayer: null,
+      latestAnchorKind: null,
+    }
+  }
+
+  const annotations = Array.isArray(state.annotations) ? state.annotations : []
+  const latest = annotations[annotations.length - 1]
+  const count = Number(state.count ?? annotations.length)
+  const visibleCount = Number(state.visibleCount ?? 0)
+
+  return {
+    available: true,
+    count: Number.isFinite(count) ? count : annotations.length,
+    visibleCount: Number.isFinite(visibleCount) ? visibleCount : 0,
+    latestId: typeof latest?.id === 'string' ? latest.id : null,
+    latestLayer: typeof latest?.layer === 'string' ? latest.layer : null,
+    latestAnchorKind: typeof latest?.anchor?.kind === 'string'
+      ? latest.anchor.kind
+      : null,
+  }
+}
+
+function createOverlaySummary(state) {
+  if (!state || typeof state !== 'object') {
+    return {
+      available: false,
+      count: 0,
+      visibleCount: 0,
+      css3dCount: 0,
+      hudCount: 0,
+      latestId: null,
+      latestLayer: null,
+      latestAnchorKind: null,
+    }
+  }
+
+  const overlays = Array.isArray(state.overlays) ? state.overlays : []
+  const latest = overlays[overlays.length - 1]
+  const count = Number(state.count ?? overlays.length)
+  const visibleCount = Number(state.visibleCount ?? 0)
+  const css3dCount = Number(state.css3dCount ?? 0)
+  const hudCount = Number(state.hudCount ?? 0)
+
+  return {
+    available: true,
+    count: Number.isFinite(count) ? count : overlays.length,
+    visibleCount: Number.isFinite(visibleCount) ? visibleCount : 0,
+    css3dCount: Number.isFinite(css3dCount) ? css3dCount : 0,
+    hudCount: Number.isFinite(hudCount) ? hudCount : 0,
+    latestId: typeof latest?.id === 'string' ? latest.id : null,
+    latestLayer: typeof latest?.layer === 'string' ? latest.layer : null,
+    latestAnchorKind: typeof latest?.anchor?.kind === 'string'
+      ? latest.anchor.kind
+      : null,
+  }
+}
+
+function createTextureSummary(state) {
+  if (!state || typeof state !== 'object') {
+    return {
+      available: false,
+      activeOverrideCount: 0,
+      cachedTextureCount: 0,
+      registeredTextureCount: 0,
+      firstOverrideChannels: [],
+      firstRegisteredKind: null,
+    }
+  }
+
+  const overrides = Array.isArray(state.overrides) ? state.overrides : []
+  const registeredTextures = Array.isArray(state.registeredTextures)
+    ? state.registeredTextures
+    : []
+  const firstOverride = overrides[0]
+  const firstRegisteredTexture = registeredTextures[0]
+
+  return {
+    available: true,
+    activeOverrideCount: Number(state.activeOverrideCount ?? overrides.length),
+    cachedTextureCount: Number(state.cachedTextureCount ?? 0),
+    registeredTextureCount: Number(
+      state.registeredTextureCount ?? registeredTextures.length
+    ),
+    firstOverrideChannels: firstOverride && typeof firstOverride === 'object'
+      ? [
+          firstOverride.colorMapUrl ? 'color-map' : null,
+          firstOverride.normalMapUrl ? 'normal-map' : null,
+          firstOverride.roughnessMapUrl ? 'roughness-map' : null,
+          firstOverride.metalnessMapUrl ? 'metalness-map' : null,
+        ].filter(Boolean)
+      : [],
+    firstRegisteredKind: typeof firstRegisteredTexture?.kind === 'string'
+      ? firstRegisteredTexture.kind
+      : null,
+  }
+}
+
+function createInspectorSummary(state) {
+  if (!state || typeof state !== 'object') {
+    return {
+      available: false,
+      objectCount: 0,
+      materialCount: 0,
+      textureCount: 0,
+      firstObjectName: null,
+      firstObjectType: null,
+    }
+  }
+
+  const objects = Array.isArray(state.objects) ? state.objects : []
+  const firstObject = objects[0]
+
+  return {
+    available: true,
+    objectCount: Number(state.objectCount ?? objects.length),
+    materialCount: Number(state.materialCount ?? 0),
+    textureCount: Number(state.textureCount ?? 0),
+    firstObjectName: typeof firstObject?.name === 'string'
+      ? firstObject.name
+      : null,
+    firstObjectType: typeof firstObject?.type === 'string'
+      ? firstObject.type
+      : null,
+  }
+}
+
+function createPerformanceSummary(state) {
+  if (!state || typeof state !== 'object') {
+    return {
+      available: false,
+      frameCount: 0,
+      renderedFrameCount: 0,
+      estimatedFps: null,
+      renderCalls: null,
+      triangles: null,
+    }
+  }
+
+  const renderInfo = state.renderInfo && typeof state.renderInfo === 'object'
+    ? state.renderInfo
+    : {}
+
+  return {
+    available: true,
+    frameCount: Number(state.frameCount ?? 0),
+    renderedFrameCount: Number(state.renderedFrameCount ?? 0),
+    estimatedFps: Number.isFinite(state.estimatedFps)
+      ? state.estimatedFps
+      : null,
+    renderCalls: Number.isFinite(renderInfo.calls) ? renderInfo.calls : null,
+    triangles: Number.isFinite(renderInfo.triangles) ? renderInfo.triangles : null,
+  }
+}
+
+function createDebugSummary(state) {
+  if (!state || typeof state !== 'object') {
+    return {
+      available: false,
+      backend: null,
+      engineState: null,
+      rendererInitialized: false,
+      objectCount: 0,
+      materialCount: 0,
+      textureCount: 0,
+      assetCacheEntries: 0,
+      pendingAssetCacheEntries: 0,
+      failedAssetCacheEntries: 0,
+      supportedModelExtensions: [],
+      ktx2Configured: false,
+      meshoptDecoderConfigured: false,
+      frameCount: 0,
+      renderedFrameCount: 0,
+      estimatedFps: null,
+      recentEvents: 0,
+      recentErrors: 0,
+      recentDegradations: 0,
+    }
+  }
+
+  const counters = state.counters && typeof state.counters === 'object'
+    ? state.counters
+    : {}
+  const runtimeState = state.runtimeState && typeof state.runtimeState === 'object'
+    ? state.runtimeState
+    : {}
+  const performance = state.performance && typeof state.performance === 'object'
+    ? state.performance
+    : {}
+  const assetPipeline = state.assetPipeline && typeof state.assetPipeline === 'object'
+    ? state.assetPipeline
+    : {}
+
+  return {
+    available: true,
+    backend: typeof state.backend === 'string' ? state.backend : null,
+    engineState: typeof runtimeState.engineState === 'string'
+      ? runtimeState.engineState
+      : null,
+    rendererInitialized: runtimeState.rendererInitialized === true,
+    objectCount: Number(counters.objects ?? 0),
+    materialCount: Number(counters.materials ?? 0),
+    textureCount: Number(counters.textures ?? 0),
+    assetCacheEntries: Number(counters.assetCacheEntries ?? 0),
+    pendingAssetCacheEntries: Number(counters.pendingAssetCacheEntries ?? 0),
+    failedAssetCacheEntries: Number(counters.failedAssetCacheEntries ?? 0),
+    supportedModelExtensions: Array.isArray(assetPipeline.supportedModelExtensions)
+      ? assetPipeline.supportedModelExtensions.map(String)
+      : [],
+    ktx2Configured: assetPipeline.ktx2Configured === true,
+    meshoptDecoderConfigured: assetPipeline.meshoptDecoderConfigured === true,
+    frameCount: Number(performance.frameCount ?? 0),
+    renderedFrameCount: Number(performance.renderedFrameCount ?? 0),
+    estimatedFps: Number.isFinite(performance.estimatedFps)
+      ? performance.estimatedFps
+      : null,
+    recentEvents: Number(counters.recentEvents ?? 0),
+    recentErrors: Number(counters.recentErrors ?? 0),
+    recentDegradations: Number(counters.recentDegradations ?? 0),
   }
 }
 
@@ -750,12 +1129,17 @@ Options:
                            Require at least n provider result signals, or all of them.
   --load-model-url <url>   Load a model through the public assets facade before smoke.
   --load-model-extension <extension>
-                           Optional model extension: gltf, glb, fbx, obj, or stl.
+                           Optional model extension: gltf, glb, fbx, obj, stl, ply, dae, 3mf, or vtk.
   --prepare-selection <name>
                            Select a scene object by name before running provider smoke.
   --use-provider-smoke-fixture
                            Load the built-in OBJ fixture and select it before smoke.
 `)
+}
+
+export {
+  SUPPORTED_MODEL_EXTENSIONS,
+  readModelExtension,
 }
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {

@@ -1,6 +1,7 @@
 import { AssetCacheManager } from '../src/assets/AssetCacheManager'
 import {
   BoxGeometry,
+  RGBAFormat,
   Mesh,
   MeshStandardMaterial,
   SRGBColorSpace,
@@ -89,6 +90,7 @@ describe('TextureManager', () => {
     expect(textureManager.state).toEqual({
       activeOverrideCount: 1,
       cachedTextureCount: 1,
+      registeredTextureCount: 0,
       overrides: [
         {
           objectId: mesh.uuid,
@@ -99,6 +101,7 @@ describe('TextureManager', () => {
           metalnessMapUrl: null,
         },
       ],
+      registeredTextures: [],
     })
 
     expect(textureManager.clearByName('robot')).toBe(true)
@@ -148,6 +151,7 @@ describe('TextureManager', () => {
     expect(textureManager.state).toEqual({
       activeOverrideCount: 2,
       cachedTextureCount: 1,
+      registeredTextureCount: 0,
       overrides: [
         {
           objectId: firstMesh.uuid,
@@ -166,6 +170,7 @@ describe('TextureManager', () => {
           metalnessMapUrl: null,
         },
       ],
+      registeredTextures: [],
     })
 
     expect(textureManager.clearByName('robot-a')).toBe(true)
@@ -250,6 +255,7 @@ describe('TextureManager', () => {
     expect(textureManager.state).toEqual({
       activeOverrideCount: 1,
       cachedTextureCount: 3,
+      registeredTextureCount: 0,
       overrides: [
         {
           objectId: mesh.uuid,
@@ -260,6 +266,7 @@ describe('TextureManager', () => {
           metalnessMapUrl: '/textures/metalness.png',
         },
       ],
+      registeredTextures: [],
     })
 
     objectManager.disposeObject(mesh)
@@ -324,5 +331,93 @@ describe('TextureManager', () => {
     expect(assetCacheManager.getState().textureEntryCount).toBe(0)
 
     objectManager.disposeObject(mesh)
+  })
+
+  it('registers data, canvas, and video texture snapshots independently of overrides', () => {
+    const { textureManager } = createHarness()
+    const canvas = {
+      width: 128,
+      height: 64,
+    } as HTMLCanvasElement
+    const video = {
+      videoWidth: 1920,
+      videoHeight: 1080,
+      currentSrc: 'https://cdn.example.com/video.mp4',
+      src: '',
+    } as HTMLVideoElement
+
+    const dataSnapshot = textureManager.registerDataTexture(
+      new Uint8Array([255, 0, 0, 255]),
+      {
+        id: 'data-albedo',
+        label: 'Data Albedo',
+        width: 1,
+        height: 1,
+        format: RGBAFormat,
+        createdAt: 123,
+      }
+    )
+    const canvasSnapshot = textureManager.registerCanvasTexture(canvas, {
+      id: 'canvas-ui',
+      label: 'Canvas UI',
+      createdAt: 456,
+    })
+    const videoSnapshot = textureManager.registerVideoTexture(video, {
+      id: 'video-feed',
+      label: 'Video Feed',
+      createdAt: 789,
+    })
+
+    expect(dataSnapshot).toMatchObject({
+      id: 'data-albedo',
+      kind: 'data',
+      label: 'Data Albedo',
+      width: 1,
+      height: 1,
+      format: RGBAFormat,
+      colorSpace: SRGBColorSpace,
+      sourceUrl: null,
+      createdAt: 123,
+    })
+    expect(canvasSnapshot).toMatchObject({
+      id: 'canvas-ui',
+      kind: 'canvas',
+      width: 128,
+      height: 64,
+      createdAt: 456,
+    })
+    expect(videoSnapshot).toMatchObject({
+      id: 'video-feed',
+      kind: 'video',
+      width: 1920,
+      height: 1080,
+      sourceUrl: 'https://cdn.example.com/video.mp4',
+      createdAt: 789,
+    })
+    expect(textureManager.getRegisteredTexture('data-albedo')).toBeInstanceOf(Texture)
+    expect(textureManager.state).toMatchObject({
+      registeredTextureCount: 3,
+      registeredTextures: [
+        {
+          id: 'data-albedo',
+          kind: 'data',
+        },
+        {
+          id: 'canvas-ui',
+          kind: 'canvas',
+        },
+        {
+          id: 'video-feed',
+          kind: 'video',
+        },
+      ],
+    })
+
+    dataSnapshot.width = 99
+    expect(textureManager.state.registeredTextures[0]?.width).toBe(1)
+    expect(textureManager.clearRegisteredTexture('data-albedo')).toBe(true)
+    expect(textureManager.clearRegisteredTexture('missing')).toBe(false)
+    textureManager.clearRegisteredTextures()
+    expect(textureManager.state.registeredTextureCount).toBe(0)
   })
 })

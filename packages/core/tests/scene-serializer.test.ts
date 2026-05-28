@@ -44,6 +44,148 @@ describe('SceneSerializer', () => {
       },
       sdkVersion: 'test-sdk',
       generatedAt: 123,
+      platformState: {
+        measurements: {
+          count: 1,
+          measurements: [
+            {
+              id: 'measure-1',
+              kind: 'distance',
+              label: 'Span',
+              from: {
+                objectId: null,
+                objectName: null,
+                position: [0, 0, 0],
+              },
+              to: {
+                objectId: null,
+                objectName: null,
+                position: [1, 0, 0],
+              },
+              distance: 1,
+              unit: 'world',
+              createdAt: 123,
+            },
+          ],
+        },
+        annotations: {
+          count: 1,
+          visibleCount: 1,
+          annotations: [
+            {
+              id: 'annotation-1',
+              layer: 'css2d',
+              text: 'Label',
+              label: null,
+              className: null,
+              visible: true,
+              anchor: {
+                kind: 'world',
+                objectId: null,
+                objectName: null,
+                position: [0, 1, 0],
+              },
+              createdAt: 123,
+              updatedAt: 123,
+            },
+          ],
+        },
+        overlays: {
+          count: 1,
+          visibleCount: 1,
+          css3dCount: 0,
+          hudCount: 1,
+          overlays: [
+            {
+              id: 'overlay-1',
+              layer: 'hud',
+              content: 'HUD',
+              label: null,
+              className: null,
+              visible: true,
+              anchor: {
+                kind: 'screen',
+                objectId: null,
+                objectName: null,
+                position: [8, 12],
+              },
+              createdAt: 123,
+              updatedAt: 123,
+            },
+          ],
+        },
+        textures: {
+          activeOverrideCount: 1,
+          cachedTextureCount: 1,
+          registeredTextureCount: 1,
+          overrides: [
+            {
+              objectId: mesh.uuid,
+              name: 'body',
+              colorMapUrl: '/textures/color.png',
+              normalMapUrl: null,
+              roughnessMapUrl: null,
+              metalnessMapUrl: null,
+            },
+          ],
+          registeredTextures: [
+            {
+              id: 'data-albedo',
+              kind: 'data',
+              label: 'Data albedo',
+              width: 1,
+              height: 1,
+              format: 1023,
+              colorSpace: 'srgb',
+              sourceUrl: null,
+              createdAt: 123,
+            },
+          ],
+        },
+        assetCache: {
+          totalEntryCount: 2,
+          textureEntryCount: 1,
+          modelEntryCount: 1,
+          environmentEntryCount: 0,
+          pendingEntryCount: 0,
+          failedEntryCount: 0,
+          failedTextureEntryCount: 0,
+          failedModelEntryCount: 0,
+          failedEnvironmentEntryCount: 0,
+        },
+        assetPipeline: {
+          supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+          dracoPath: '/draco/gltf/',
+          ktx2TranscoderPath: '/basis/',
+          ktx2Configured: true,
+          meshoptDecoderConfigured: true,
+        },
+        inspector: {
+          objectCount: 2,
+          materialCount: 1,
+          textureCount: 0,
+          objects: [],
+          materials: [],
+          textures: [],
+        },
+        performance: {
+          frameCount: 2,
+          renderedFrameCount: 1,
+          lastDeltaSeconds: 0.016,
+          averageDeltaSeconds: 0.016,
+          estimatedFps: 60,
+          lastFrameAt: 123,
+          lastRenderAt: 123,
+          renderInfo: {
+            calls: 1,
+            triangles: 12,
+            points: 0,
+            lines: 0,
+            geometries: 1,
+            textures: 0,
+          },
+        },
+      },
     })
 
     expect(snapshot).toMatchObject({
@@ -55,6 +197,39 @@ describe('SceneSerializer', () => {
         totalObjects: 3,
         loadedModelCount: 1,
         loadedModelNames: ['robot'],
+      },
+      platformState: {
+        measurements: {
+          count: 1,
+        },
+        annotations: {
+          visibleCount: 1,
+        },
+        overlays: {
+          hudCount: 1,
+        },
+        textures: {
+          activeOverrideCount: 1,
+          registeredTextureCount: 1,
+        },
+        assetCache: {
+          totalEntryCount: 2,
+          modelEntryCount: 1,
+        },
+        assetPipeline: {
+          supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+          ktx2Configured: true,
+          meshoptDecoderConfigured: true,
+        },
+        inspector: {
+          objectCount: 2,
+        },
+        performance: {
+          frameCount: 2,
+          renderInfo: {
+            calls: 1,
+          },
+        },
       },
       objects: [
         {

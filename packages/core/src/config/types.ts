@@ -101,6 +101,8 @@ export interface EngineConfig {
    * Draco 解码器静态资源路径。
    */
   dracoPath: string
+  ktx2TranscoderPath: string | null
+  meshoptDecoder: unknown | null
   renderer: RendererConfig
   camera: CameraConfig
   controls: ControlsConfig
@@ -117,6 +119,8 @@ export interface EngineConfig {
  */
 export interface EngineOptions {
   dracoPath?: string
+  ktx2TranscoderPath?: string | null
+  meshoptDecoder?: unknown | null
   renderer?: Partial<RendererConfig>
   camera?: Partial<CameraConfig>
   controls?: Partial<ControlsConfig>

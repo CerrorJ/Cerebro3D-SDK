@@ -5,6 +5,17 @@
   "scenarioId": "phase-g-physics-hardening",
   "workflowId": "physics-contact-pair-hardening",
   "fixtureModelUrl": "/fixtures/phase-g-physics-contact-pair.obj",
+  "supportedModelExtensions": [
+    "gltf",
+    "glb",
+    "fbx",
+    "obj",
+    "stl",
+    "ply",
+    "dae",
+    "3mf",
+    "vtk"
+  ],
   "requiredStepLabels": [
     "Physics hardening provider attachment",
     "Physics hardening contact pair preparation",

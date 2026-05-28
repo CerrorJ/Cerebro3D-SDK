@@ -15,6 +15,7 @@ const DEFAULT_TIMEOUT_MS = 120_000
 const DEFAULT_FIXTURE_MODEL_URL = '/fixtures/phase-f-provider-smoke.obj'
 const DEFAULT_FIXTURE_SELECTION_NAME = 'PhaseFProviderSmokeFixture'
 const OUTPUT_SCHEMA_VERSION = 1
+const SUPPORTED_MODEL_EXTENSIONS = ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk']
 const SCENARIO_ID = 'phase-g-tsl-hardening'
 const WORKFLOW_ID = 'tsl-graph-detail-hardening'
 const REQUIRED_STEP_LABELS = [
@@ -593,10 +594,11 @@ function readBackend(value) {
 }
 
 function readModelExtension(value) {
-  if (!['gltf', 'glb', 'fbx', 'obj', 'stl'].includes(value)) {
-    throw new Error('Expected --load-model-extension to be one of: gltf, glb, fbx, obj, stl.')
+  const normalized = value.toLowerCase()
+  if (!SUPPORTED_MODEL_EXTENSIONS.includes(normalized)) {
+    throw new Error('Expected --load-model-extension to be one of: gltf, glb, fbx, obj, stl, ply, dae, 3mf, vtk.')
   }
-  return value
+  return normalized
 }
 
 function findBrowserExecutable() {
@@ -684,7 +686,7 @@ Options:
   --headed                        Launch a visible browser instead of headless.
   --serve                         Start a temporary Vite playground server before smoke.
   --load-model-url <url>          Fixture model URL. Default: ${DEFAULT_FIXTURE_MODEL_URL}
-  --load-model-extension <ext>    Fixture extension. Default: obj.
+  --load-model-extension <ext>    Fixture extension. Supports gltf, glb, fbx, obj, stl, ply, dae, 3mf, vtk. Default: obj.
   --prepare-selection <name>      Select fixture object before running. Default: ${DEFAULT_FIXTURE_SELECTION_NAME}
   --no-fixture                    Do not load or select the default fixture.
   --output <path>                 Write full report/evaluation JSON.
@@ -694,7 +696,9 @@ Options:
 }
 
 export {
+  SUPPORTED_MODEL_EXTENSIONS,
   evaluateTSLHardeningReport,
+  readModelExtension,
   resolveTSLHardeningRunOutcome,
   createSummaryOutput,
 }

@@ -1,7 +1,13 @@
 import type {
+  AnnotationFacade,
   AnimationFacade,
   ComputeFacade,
+  DebugFacade,
+  ExporterFacade,
   GizmoFacade,
+  InspectorFacade,
+  OverlayFacade,
+  PerformanceFacade,
   PhysicsFacade,
   PostProcessingFacade,
   ShadowFacade,
@@ -96,6 +102,8 @@ export class CerebroEngine {
    */
   public readonly scene: SceneFacade
 
+  public readonly exporters: ExporterFacade
+
   /**
    * 相机相关稳定门面。
    */
@@ -125,6 +133,16 @@ export class CerebroEngine {
    * Measurement facade.
    */
   public readonly measurements: MeasurementFacade
+
+  public readonly annotations: AnnotationFacade
+
+  public readonly inspector: InspectorFacade
+
+  public readonly performance: PerformanceFacade
+
+  public readonly debug: DebugFacade
+
+  public readonly overlays: OverlayFacade
 
   /**
    * 高亮相关稳定门面。
@@ -229,6 +247,14 @@ export class CerebroEngine {
       serialize: () => kernel.serializeScene(),
     }
 
+    this.exporters = {
+      get state() {
+        return kernel.getExporterState()
+      },
+      exportSceneJson: (options) => kernel.exportSceneJson(options),
+      supports: (kind) => kernel.supportsExport(kind),
+    }
+
     this.camera = {
       get state() {
         return kernel.getCameraState()
@@ -302,8 +328,62 @@ export class CerebroEngine {
         kernel.measureDistanceBetweenPoints(from, to, options),
       measureDistanceBetweenObjects: (fromName, toName, options) =>
         kernel.measureDistanceBetweenObjects(fromName, toName, options),
+      measureAngleBetweenPoints: (from, vertex, to, options) =>
+        kernel.measureAngleBetweenPoints(from, vertex, to, options),
+      measureTriangleAreaBetweenPoints: (a, b, c, options) =>
+        kernel.measureTriangleAreaBetweenPoints(a, b, c, options),
       clear: (id: string): boolean => kernel.clearMeasurement(id),
       clearAll: (): void => kernel.clearAllMeasurements(),
+    }
+
+    this.annotations = {
+      get state() {
+        return kernel.getAnnotationState()
+      },
+      addWorldLabel: (text, position, options) =>
+        kernel.addWorldAnnotationLabel(text, position, options),
+      addObjectLabel: (objectName, text, options) =>
+        kernel.addObjectAnnotationLabel(objectName, text, options),
+      update: (id, options) => kernel.updateAnnotation(id, options),
+      setVisible: (id: string, visible: boolean): boolean =>
+        kernel.setAnnotationVisible(id, visible),
+      clear: (id: string): boolean => kernel.clearAnnotation(id),
+      clearAll: (): void => kernel.clearAllAnnotations(),
+    }
+
+    this.inspector = {
+      get state() {
+        return kernel.getInspectorState()
+      },
+    }
+
+    this.performance = {
+      get state() {
+        return kernel.getPerformanceState()
+      },
+    }
+
+    this.debug = {
+      get state() {
+        return kernel.getDebugState()
+      },
+    }
+
+    this.overlays = {
+      get state() {
+        return kernel.getOverlayState()
+      },
+      addCss3DWorld: (content, position, options) =>
+        kernel.addCss3DWorldOverlay(content, position, options),
+      addCss3DObject: (objectName, content, options) =>
+        kernel.addCss3DObjectOverlay(objectName, content, options),
+      addHudItem: (content, position, options) =>
+        kernel.addHudOverlayItem(content, position, options),
+      update: (id, options) => kernel.updateOverlay(id, options),
+      setVisible: (id: string, visible: boolean): boolean =>
+        kernel.setOverlayVisible(id, visible),
+      clear: (id: string): boolean => kernel.clearOverlay(id),
+      clearAll: (): void => kernel.clearAllOverlays(),
     }
 
     this.highlight = {
@@ -339,6 +419,15 @@ export class CerebroEngine {
         kernel.applyMetalnessMapByName(name, url),
       applyMetalnessMapToSelection: async (url: string): Promise<boolean> =>
         kernel.applyMetalnessMapToSelection(url),
+      registerDataTexture: (data, options) =>
+        kernel.registerDataTexture(data, options),
+      registerCanvasTexture: (canvas, options) =>
+        kernel.registerCanvasTexture(canvas, options),
+      registerVideoTexture: (video, options) =>
+        kernel.registerVideoTexture(video, options),
+      clearRegisteredTexture: (id: string): boolean =>
+        kernel.clearRegisteredTexture(id),
+      clearRegisteredTextures: (): void => kernel.clearRegisteredTextures(),
       clearChannelByName: (name: string, channel: TextureChannel): boolean =>
         kernel.clearTextureChannelByName(name, channel),
       clearSelectionChannel: (channel: TextureChannel): boolean =>

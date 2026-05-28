@@ -47,6 +47,82 @@ function createMockModules() {
       clear: vi.fn(),
       dispose: vi.fn(),
     },
+    annotationManager: {
+      state: {
+        count: 1,
+        visibleCount: 1,
+        annotations: [
+          {
+            id: 'annotation-1',
+            layer: 'css2d',
+            text: 'Robot label',
+            label: 'robot',
+            className: 'pin-label',
+            visible: true,
+            anchor: {
+              kind: 'object',
+              objectId: 'mesh-1',
+              objectName: 'robot',
+              position: [1, 2, 3],
+            },
+            createdAt: 123,
+            updatedAt: 123,
+          },
+        ],
+      },
+      addWorldLabel: vi.fn(() => ({
+        id: 'annotation-world',
+        layer: 'css2d',
+        text: 'World label',
+        label: 'world',
+        className: null,
+        visible: true,
+        anchor: {
+          kind: 'world',
+          objectId: null,
+          objectName: null,
+          position: [0, 1, 2],
+        },
+        createdAt: 456,
+        updatedAt: 456,
+      })),
+      addObjectLabel: vi.fn(() => ({
+        id: 'annotation-object',
+        layer: 'css2d',
+        text: 'Object label',
+        label: 'object',
+        className: null,
+        visible: true,
+        anchor: {
+          kind: 'object',
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          position: [1, 2, 3],
+        },
+        createdAt: 789,
+        updatedAt: 789,
+      })),
+      updateAnnotation: vi.fn(() => ({
+        id: 'annotation-1',
+        layer: 'css2d',
+        text: 'Updated label',
+        label: 'updated',
+        className: 'selected',
+        visible: false,
+        anchor: {
+          kind: 'world',
+          objectId: null,
+          objectName: null,
+          position: [3, 2, 1],
+        },
+        createdAt: 123,
+        updatedAt: 999,
+      })),
+      setVisible: vi.fn(() => true),
+      clearAnnotation: vi.fn(() => true),
+      clearAll: vi.fn(),
+      dispose: vi.fn(),
+    },
     assetCacheManager: {
       clear: vi.fn(),
       dispose: vi.fn(),
@@ -282,6 +358,221 @@ function createMockModules() {
       setGridVisible: vi.fn(),
       setAxesVisible: vi.fn(),
     },
+    inspectorManager: {
+      state: {
+        objectCount: 2,
+        materialCount: 1,
+        textureCount: 1,
+        objects: [
+          {
+            id: 'scene-root',
+            parentId: null,
+            name: null,
+            type: 'Scene',
+            visible: true,
+            childCount: 1,
+            geometryType: null,
+            materialIds: [],
+          },
+          {
+            id: 'mesh-1',
+            parentId: 'scene-root',
+            name: 'robot',
+            type: 'Mesh',
+            visible: true,
+            childCount: 0,
+            geometryType: 'BoxGeometry',
+            materialIds: ['material-1'],
+          },
+        ],
+        materials: [
+          {
+            id: 'material-1',
+            name: 'paint',
+            type: 'MeshStandardMaterial',
+            transparent: false,
+            opacity: 1,
+            textureIds: ['texture-1'],
+          },
+        ],
+        textures: [
+          {
+            id: 'texture-1',
+            name: 'albedo',
+            type: 1009,
+          },
+        ],
+      },
+      dispose: vi.fn(),
+    },
+    performanceProfiler: {
+      state: {
+        frameCount: 120,
+        renderedFrameCount: 118,
+        lastDeltaSeconds: 0.016,
+        averageDeltaSeconds: 0.017,
+        estimatedFps: 58.8235294117647,
+        lastFrameAt: 1000,
+        lastRenderAt: 1016,
+        renderInfo: {
+          calls: 12,
+          triangles: 2048,
+          points: 0,
+          lines: 8,
+          geometries: 4,
+          textures: 3,
+        },
+      },
+      dispose: vi.fn(),
+    },
+    debugManager: {
+      state: {
+        capturedAt: 1234,
+        runtimeState: {
+          engineState: 'running',
+          rendererInitialized: true,
+          viewport: {
+            width: 800,
+            height: 600,
+            pixelRatio: 1,
+          },
+        },
+        backend: 'webgl',
+        viewport: {
+          width: 800,
+          height: 600,
+          pixelRatio: 1,
+        },
+        capability: {
+          backend: 'webgl',
+          features: ['webgl-available'],
+          summary: {
+            requestedBackend: 'auto',
+            resolvedBackend: 'webgl',
+            selectionMode: 'auto-default',
+            selectionReason: 'auto-prefer-webgl-stable-default',
+            webgl: true,
+            webgpu: false,
+            webgl2: true,
+            antialias: true,
+            precision: 'highp',
+            fallbackApplied: false,
+            fallbackReason: null,
+          },
+        },
+        diagnostics: {
+          sdkVersion: 'test-sdk',
+          backend: 'webgl',
+          features: ['webgl-available'],
+          capabilities: {
+            requestedBackend: 'auto',
+            resolvedBackend: 'webgl',
+            selectionMode: 'auto-default',
+            selectionReason: 'auto-prefer-webgl-stable-default',
+            webgl: true,
+            webgpu: false,
+            webgl2: true,
+            antialias: true,
+            precision: 'highp',
+            fallbackApplied: false,
+            fallbackReason: null,
+          },
+          featureConfig: {
+            environment: { enabled: true },
+            postprocessing: { enabled: true },
+            shadow: { enabled: false },
+            webgpuPostfx: { enabled: true },
+            xr: { enabled: true },
+            physics: { enabled: true },
+          },
+          resources: {
+            started: 0,
+            succeeded: 0,
+            failed: 0,
+            lastResourceUrl: null,
+            lastFailureCode: null,
+          },
+          environment: {
+            language: null,
+            platform: null,
+            userAgent: null,
+          },
+          scene: {
+            rootChildren: 1,
+            totalObjects: 2,
+            loadedModelCount: 1,
+            loadedModelNames: ['robot'],
+          },
+          runtime: {
+            engineState: 'running',
+            rendererInitialized: true,
+            viewport: {
+              width: 800,
+              height: 600,
+              pixelRatio: 1,
+            },
+          },
+          recentDegradations: [],
+          recentEvents: [],
+          recentErrors: [],
+        },
+        inspector: {
+          objectCount: 2,
+          materialCount: 1,
+          textureCount: 1,
+          objects: [],
+          materials: [],
+          textures: [],
+        },
+        performance: {
+          frameCount: 120,
+          renderedFrameCount: 118,
+          lastDeltaSeconds: 0.016,
+          averageDeltaSeconds: 0.017,
+          estimatedFps: 58.8235294117647,
+          lastFrameAt: 1000,
+          lastRenderAt: 1016,
+          renderInfo: {
+            calls: 12,
+            triangles: 2048,
+            points: 0,
+            lines: 8,
+            geometries: 4,
+            textures: 3,
+          },
+        },
+        assetCache: {
+          totalEntryCount: 0,
+          textureEntryCount: 0,
+          modelEntryCount: 0,
+          environmentEntryCount: 0,
+          pendingEntryCount: 0,
+          failedEntryCount: 0,
+          failedTextureEntryCount: 0,
+          failedModelEntryCount: 0,
+          failedEnvironmentEntryCount: 0,
+        },
+        assetPipeline: {
+          supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+          dracoPath: '/draco/gltf/',
+          ktx2TranscoderPath: null,
+          ktx2Configured: false,
+          meshoptDecoderConfigured: false,
+        },
+        counters: {
+          objects: 2,
+          materials: 1,
+          textures: 1,
+          assetCacheEntries: 0,
+          pendingAssetCacheEntries: 0,
+          failedAssetCacheEntries: 0,
+          recentEvents: 0,
+          recentErrors: 0,
+          recentDegradations: 0,
+        },
+      },
+      dispose: vi.fn(),
+    },
     highlightManager: {
       state: {
         hoverEnabled: true,
@@ -375,6 +666,55 @@ function createMockModules() {
         unit: 'world',
         createdAt: 789,
       })),
+      measureAngleBetweenPoints: vi.fn(() => ({
+        id: 'measure-angle',
+        kind: 'angle',
+        label: 'angle',
+        from: {
+          objectId: null,
+          objectName: null,
+          position: [1, 0, 0],
+        },
+        vertex: {
+          objectId: null,
+          objectName: null,
+          position: [0, 0, 0],
+        },
+        to: {
+          objectId: null,
+          objectName: null,
+          position: [0, 1, 0],
+        },
+        angleRadians: Math.PI / 2,
+        angleDegrees: 90,
+        unit: 'degree',
+        createdAt: 790,
+      })),
+      measureTriangleAreaBetweenPoints: vi.fn(() => ({
+        id: 'measure-area',
+        kind: 'area',
+        label: 'area',
+        points: [
+          {
+            objectId: null,
+            objectName: null,
+            position: [0, 0, 0],
+          },
+          {
+            objectId: null,
+            objectName: null,
+            position: [4, 0, 0],
+          },
+          {
+            objectId: null,
+            objectName: null,
+            position: [0, 3, 0],
+          },
+        ],
+        area: 6,
+        unit: 'world-square',
+        createdAt: 791,
+      })),
       clearMeasurement: vi.fn(() => true),
       clearAll: vi.fn(),
       dispose: vi.fn(),
@@ -389,6 +729,116 @@ function createMockModules() {
       disposeObject: vi.fn(),
       findById: vi.fn(),
       findByName: vi.fn(),
+    },
+    overlayManager: {
+      state: {
+        count: 2,
+        visibleCount: 2,
+        css3dCount: 1,
+        hudCount: 1,
+        overlays: [
+          {
+            id: 'overlay-css3d',
+            layer: 'css3d',
+            content: '<div>Robot</div>',
+            label: 'robot panel',
+            className: 'robot-card',
+            visible: true,
+            anchor: {
+              kind: 'object',
+              objectId: 'mesh-1',
+              objectName: 'robot',
+              position: [1, 2, 3],
+            },
+            createdAt: 123,
+            updatedAt: 123,
+          },
+          {
+            id: 'overlay-hud',
+            layer: 'hud',
+            content: 'FPS: 60',
+            label: 'fps',
+            className: null,
+            visible: true,
+            anchor: {
+              kind: 'screen',
+              objectId: null,
+              objectName: null,
+              position: [16, 24],
+            },
+            createdAt: 456,
+            updatedAt: 456,
+          },
+        ],
+      },
+      addCss3DWorld: vi.fn(() => ({
+        id: 'overlay-world',
+        layer: 'css3d',
+        content: '<div>World</div>',
+        label: 'world',
+        className: null,
+        visible: true,
+        anchor: {
+          kind: 'world',
+          objectId: null,
+          objectName: null,
+          position: [0, 1, 2],
+        },
+        createdAt: 789,
+        updatedAt: 789,
+      })),
+      addCss3DObject: vi.fn(() => ({
+        id: 'overlay-object',
+        layer: 'css3d',
+        content: '<div>Object</div>',
+        label: 'object',
+        className: null,
+        visible: true,
+        anchor: {
+          kind: 'object',
+          objectId: 'mesh-1',
+          objectName: 'robot',
+          position: [1, 2, 3],
+        },
+        createdAt: 790,
+        updatedAt: 790,
+      })),
+      addHudItem: vi.fn(() => ({
+        id: 'overlay-hud-new',
+        layer: 'hud',
+        content: 'HUD',
+        label: 'hud',
+        className: null,
+        visible: true,
+        anchor: {
+          kind: 'screen',
+          objectId: null,
+          objectName: null,
+          position: [8, 12],
+        },
+        createdAt: 791,
+        updatedAt: 791,
+      })),
+      updateOverlay: vi.fn(() => ({
+        id: 'overlay-css3d',
+        layer: 'css3d',
+        content: '<div>Updated</div>',
+        label: 'updated',
+        className: 'selected',
+        visible: false,
+        anchor: {
+          kind: 'world',
+          objectId: null,
+          objectName: null,
+          position: [3, 2, 1],
+        },
+        createdAt: 123,
+        updatedAt: 999,
+      })),
+      setVisible: vi.fn(() => true),
+      clearOverlay: vi.fn(() => true),
+      clearAll: vi.fn(),
+      dispose: vi.fn(),
     },
     postProcessingManager: {
       state: {
@@ -732,6 +1182,7 @@ function createMockModules() {
       state: {
         activeOverrideCount: 0,
         cachedTextureCount: 0,
+        registeredTextureCount: 0,
         overrides: [] as Array<{
           objectId: string
           name: string | null
@@ -739,6 +1190,17 @@ function createMockModules() {
           normalMapUrl: string | null
           roughnessMapUrl: string | null
           metalnessMapUrl: string | null
+        }>,
+        registeredTextures: [] as Array<{
+          id: string
+          kind: 'data' | 'canvas' | 'video'
+          label: string | null
+          width: number | null
+          height: number | null
+          format: number | null
+          colorSpace: string | null
+          sourceUrl: string | null
+          createdAt: number
         }>,
       },
       applyColorMapByName: vi.fn(async () => false),
@@ -749,6 +1211,11 @@ function createMockModules() {
       applyRoughnessMapById: vi.fn(async () => false),
       applyMetalnessMapByName: vi.fn(async () => false),
       applyMetalnessMapById: vi.fn(async () => false),
+      registerDataTexture: vi.fn(),
+      registerCanvasTexture: vi.fn(),
+      registerVideoTexture: vi.fn(),
+      clearRegisteredTexture: vi.fn(() => false),
+      clearRegisteredTextures: vi.fn(),
       clearChannelByName: vi.fn(() => false),
       clearChannelById: vi.fn(() => false),
       clearByName: vi.fn(() => false),
@@ -1212,6 +1679,45 @@ describe('EngineKernel high-risk boundaries', () => {
         loadedModelCount: 1,
         loadedModelNames: ['robot'],
       },
+      platformState: {
+        measurements: {
+          count: 1,
+        },
+        annotations: {
+          count: 1,
+          visibleCount: 1,
+        },
+        overlays: {
+          count: 2,
+          css3dCount: 1,
+          hudCount: 1,
+        },
+        textures: {
+          activeOverrideCount: 0,
+          registeredTextureCount: 0,
+        },
+        assetCache: {
+          totalEntryCount: 0,
+          failedEntryCount: 0,
+        },
+        assetPipeline: {
+          supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+          dracoPath: '/draco/gltf/',
+          ktx2Configured: false,
+          meshoptDecoderConfigured: false,
+        },
+        inspector: {
+          objectCount: 2,
+          materialCount: 1,
+          textureCount: 1,
+        },
+        performance: {
+          frameCount: 120,
+          renderInfo: {
+            calls: 12,
+          },
+        },
+      },
       objects: [
         {
           id: model.uuid,
@@ -1247,6 +1753,83 @@ describe('EngineKernel high-risk boundaries', () => {
     })
     expect(JSON.stringify(snapshot)).not.toContain('ignored')
     expect(JSON.stringify(snapshot)).not.toContain('geometry":{"uuid"')
+  })
+
+  it('exports scene snapshots as json artifacts through the exporter manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    const sceneRoot = new Group()
+    const model = new Group()
+    model.name = 'robot'
+    sceneRoot.add(model)
+
+    ;(modules.sceneManager as unknown as { sceneGraph: Group }).sceneGraph = sceneRoot
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getExporterState()).toEqual({
+      supportedKinds: ['scene-json'],
+      lastExport: null,
+    })
+    expect(kernel.supportsExport('scene-json')).toBe(true)
+
+    const artifact = kernel.exportSceneJson({
+      filename: 'robot.scene.json',
+      pretty: false,
+      createdAt: 456,
+    })
+
+    expect(artifact).toMatchObject({
+      kind: 'scene-json',
+      filename: 'robot.scene.json',
+      mimeType: 'application/vnd.cerebro3d.scene+json',
+      createdAt: 456,
+    })
+    expect(JSON.parse(artifact.text)).toMatchObject({
+      schemaVersion: 1,
+      sdkVersion: '1.0.0-alpha.0',
+      summary: {
+        rootChildren: 1,
+        totalObjects: 2,
+        loadedModelCount: 0,
+        loadedModelNames: [],
+      },
+      platformState: {
+        measurements: {
+          count: 1,
+        },
+        annotations: {
+          count: 1,
+        },
+        overlays: {
+          count: 2,
+        },
+        textures: {
+          cachedTextureCount: 0,
+        },
+        assetCache: {
+          totalEntryCount: 0,
+        },
+        assetPipeline: {
+          supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+          ktx2Configured: false,
+          meshoptDecoderConfigured: false,
+        },
+      },
+      objects: [
+        {
+          id: model.uuid,
+          name: 'robot',
+        },
+      ],
+    })
+    expect(kernel.getExporterState().lastExport).toMatchObject({
+      kind: 'scene-json',
+      filename: 'robot.scene.json',
+      byteLength: artifact.bytes.byteLength,
+      createdAt: 456,
+    })
   })
 
   it('drops late model loads after dispose instead of integrating them back into the scene', async () => {
@@ -3386,6 +3969,7 @@ describe('EngineKernel high-risk boundaries', () => {
     modules.textureManager.state = {
       activeOverrideCount: 1,
       cachedTextureCount: 2,
+      registeredTextureCount: 1,
       overrides: [
         {
           objectId: 'mesh-1',
@@ -3394,6 +3978,19 @@ describe('EngineKernel high-risk boundaries', () => {
           normalMapUrl: '/textures/normal.png',
           roughnessMapUrl: null,
           metalnessMapUrl: null,
+        },
+      ],
+      registeredTextures: [
+        {
+          id: 'data-albedo',
+          kind: 'data',
+          label: 'Data Albedo',
+          width: 1,
+          height: 1,
+          format: 1023,
+          colorSpace: 'srgb',
+          sourceUrl: null,
+          createdAt: 123,
         },
       ],
     }
@@ -3405,6 +4002,41 @@ describe('EngineKernel high-risk boundaries', () => {
     modules.textureManager.applyRoughnessMapById = vi.fn(async () => true)
     modules.textureManager.applyMetalnessMapByName = vi.fn(async () => true)
     modules.textureManager.applyMetalnessMapById = vi.fn(async () => true)
+    modules.textureManager.registerDataTexture = vi.fn(() => ({
+      id: 'data-albedo',
+      kind: 'data',
+      label: 'Data Albedo',
+      width: 1,
+      height: 1,
+      format: 1023,
+      colorSpace: 'srgb',
+      sourceUrl: null,
+      createdAt: 123,
+    }))
+    modules.textureManager.registerCanvasTexture = vi.fn(() => ({
+      id: 'canvas-ui',
+      kind: 'canvas',
+      label: 'Canvas UI',
+      width: 128,
+      height: 64,
+      format: null,
+      colorSpace: 'srgb',
+      sourceUrl: null,
+      createdAt: 456,
+    }))
+    modules.textureManager.registerVideoTexture = vi.fn(() => ({
+      id: 'video-feed',
+      kind: 'video',
+      label: 'Video Feed',
+      width: 1920,
+      height: 1080,
+      format: null,
+      colorSpace: 'srgb',
+      sourceUrl: '/video/feed.mp4',
+      createdAt: 789,
+    }))
+    modules.textureManager.clearRegisteredTexture = vi.fn(() => true)
+    modules.textureManager.clearRegisteredTextures = vi.fn()
     modules.textureManager.clearChannelByName = vi.fn(() => true)
     modules.textureManager.clearChannelById = vi.fn(() => true)
     modules.textureManager.clearByName = vi.fn(() => true)
@@ -3425,6 +4057,7 @@ describe('EngineKernel high-risk boundaries', () => {
     expect(kernel.getTextureState()).toEqual({
       activeOverrideCount: 1,
       cachedTextureCount: 2,
+      registeredTextureCount: 1,
       overrides: [
         {
           objectId: 'mesh-1',
@@ -3433,6 +4066,19 @@ describe('EngineKernel high-risk boundaries', () => {
           normalMapUrl: '/textures/normal.png',
           roughnessMapUrl: null,
           metalnessMapUrl: null,
+        },
+      ],
+      registeredTextures: [
+        {
+          id: 'data-albedo',
+          kind: 'data',
+          label: 'Data Albedo',
+          width: 1,
+          height: 1,
+          format: 1023,
+          colorSpace: 'srgb',
+          sourceUrl: null,
+          createdAt: 123,
         },
       ],
     })
@@ -3454,6 +4100,44 @@ describe('EngineKernel high-risk boundaries', () => {
     await expect(
       kernel.applyMetalnessMapToSelection('/textures/metalness.png')
     ).resolves.toBe(true)
+    expect(
+      kernel.registerDataTexture(new Uint8Array([255, 0, 0, 255]), {
+        id: 'data-albedo',
+        label: 'Data Albedo',
+        width: 1,
+        height: 1,
+        createdAt: 123,
+      })
+    ).toMatchObject({
+      id: 'data-albedo',
+      kind: 'data',
+    })
+    expect(
+      kernel.registerCanvasTexture({ width: 128, height: 64 } as HTMLCanvasElement, {
+        id: 'canvas-ui',
+        label: 'Canvas UI',
+        createdAt: 456,
+      })
+    ).toMatchObject({
+      id: 'canvas-ui',
+      kind: 'canvas',
+    })
+    expect(
+      kernel.registerVideoTexture({
+        videoWidth: 1920,
+        videoHeight: 1080,
+      } as HTMLVideoElement, {
+        id: 'video-feed',
+        label: 'Video Feed',
+        sourceUrl: '/video/feed.mp4',
+        createdAt: 789,
+      })
+    ).toMatchObject({
+      id: 'video-feed',
+      kind: 'video',
+    })
+    expect(kernel.clearRegisteredTexture('data-albedo')).toBe(true)
+    kernel.clearRegisteredTextures()
     expect(kernel.clearTextureChannelByName('robot', 'normal-map')).toBe(true)
     expect(kernel.clearSelectionTextureChannel('roughness-map')).toBe(true)
     expect(kernel.clearTextureByName('robot')).toBe(true)
@@ -3492,6 +4176,13 @@ describe('EngineKernel high-risk boundaries', () => {
       'mesh-1',
       '/textures/metalness.png'
     )
+    expect(modules.textureManager.registerDataTexture).toHaveBeenCalled()
+    expect(modules.textureManager.registerCanvasTexture).toHaveBeenCalled()
+    expect(modules.textureManager.registerVideoTexture).toHaveBeenCalled()
+    expect(modules.textureManager.clearRegisteredTexture).toHaveBeenCalledWith(
+      'data-albedo'
+    )
+    expect(modules.textureManager.clearRegisteredTextures).toHaveBeenCalled()
     expect(modules.textureManager.clearChannelByName).toHaveBeenCalledWith(
       'robot',
       'normal-map'
@@ -3629,6 +4320,28 @@ describe('EngineKernel high-risk boundaries', () => {
       id: 'measure-objects',
       distance: 3,
     })
+    expect(
+      kernel.measureAngleBetweenPoints(
+        [1, 0, 0],
+        [0, 0, 0],
+        [0, 1, 0],
+        { id: 'measure-angle', label: 'angle', createdAt: 790 }
+      )
+    ).toMatchObject({
+      id: 'measure-angle',
+      angleDegrees: 90,
+    })
+    expect(
+      kernel.measureTriangleAreaBetweenPoints(
+        [0, 0, 0],
+        [4, 0, 0],
+        [0, 3, 0],
+        { id: 'measure-area', label: 'area', createdAt: 791 }
+      )
+    ).toMatchObject({
+      id: 'measure-area',
+      area: 6,
+    })
     expect(kernel.clearMeasurement('measure-1')).toBe(true)
     kernel.clearAllMeasurements()
 
@@ -3650,8 +4363,342 @@ describe('EngineKernel high-risk boundaries', () => {
         createdAt: 789,
       }
     )
+    expect(modules.measurementManager.measureAngleBetweenPoints).toHaveBeenCalledWith(
+      [1, 0, 0],
+      [0, 0, 0],
+      [0, 1, 0],
+      {
+        id: 'measure-angle',
+        label: 'angle',
+        createdAt: 790,
+      }
+    )
+    expect(
+      modules.measurementManager.measureTriangleAreaBetweenPoints
+    ).toHaveBeenCalledWith(
+      [0, 0, 0],
+      [4, 0, 0],
+      [0, 3, 0],
+      {
+        id: 'measure-area',
+        label: 'area',
+        createdAt: 791,
+      }
+    )
     expect(modules.measurementManager.clearMeasurement).toHaveBeenCalledWith('measure-1')
     expect(modules.measurementManager.clearAll).toHaveBeenCalled()
+  })
+
+  it('bridges annotation operations through the annotation manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getAnnotationState()).toMatchObject({
+      count: 1,
+      visibleCount: 1,
+      annotations: [
+        {
+          id: 'annotation-1',
+          layer: 'css2d',
+          text: 'Robot label',
+        },
+      ],
+    })
+    expect(
+      kernel.addWorldAnnotationLabel('World label', [0, 1, 2], {
+        id: 'annotation-world',
+        label: 'world',
+        createdAt: 456,
+      })
+    ).toMatchObject({
+      id: 'annotation-world',
+      anchor: {
+        kind: 'world',
+      },
+    })
+    expect(
+      kernel.addObjectAnnotationLabel('robot', 'Object label', {
+        id: 'annotation-object',
+        label: 'object',
+        createdAt: 789,
+      })
+    ).toMatchObject({
+      id: 'annotation-object',
+      anchor: {
+        kind: 'object',
+        objectName: 'robot',
+      },
+    })
+    expect(
+      kernel.updateAnnotation('annotation-1', {
+        text: 'Updated label',
+        label: 'updated',
+        className: 'selected',
+        visible: false,
+        position: [3, 2, 1],
+        updatedAt: 999,
+      })
+    ).toMatchObject({
+      id: 'annotation-1',
+      text: 'Updated label',
+      visible: false,
+    })
+    expect(kernel.setAnnotationVisible('annotation-1', false)).toBe(true)
+    expect(kernel.clearAnnotation('annotation-1')).toBe(true)
+    kernel.clearAllAnnotations()
+
+    expect(modules.annotationManager.addWorldLabel).toHaveBeenCalledWith(
+      'World label',
+      [0, 1, 2],
+      {
+        id: 'annotation-world',
+        label: 'world',
+        createdAt: 456,
+      }
+    )
+    expect(modules.annotationManager.addObjectLabel).toHaveBeenCalledWith(
+      'robot',
+      'Object label',
+      {
+        id: 'annotation-object',
+        label: 'object',
+        createdAt: 789,
+      }
+    )
+    expect(modules.annotationManager.updateAnnotation).toHaveBeenCalledWith(
+      'annotation-1',
+      {
+        text: 'Updated label',
+        label: 'updated',
+        className: 'selected',
+        visible: false,
+        position: [3, 2, 1],
+        updatedAt: 999,
+      }
+    )
+    expect(modules.annotationManager.setVisible).toHaveBeenCalledWith(
+      'annotation-1',
+      false
+    )
+    expect(modules.annotationManager.clearAnnotation).toHaveBeenCalledWith(
+      'annotation-1'
+    )
+    expect(modules.annotationManager.clearAll).toHaveBeenCalled()
+  })
+
+  it('bridges inspector state through the inspector manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getInspectorState()).toMatchObject({
+      objectCount: 2,
+      materialCount: 1,
+      textureCount: 1,
+      objects: [
+        {
+          id: 'scene-root',
+          type: 'Scene',
+        },
+        {
+          id: 'mesh-1',
+          name: 'robot',
+          geometryType: 'BoxGeometry',
+          materialIds: ['material-1'],
+        },
+      ],
+      materials: [
+        {
+          id: 'material-1',
+          textureIds: ['texture-1'],
+        },
+      ],
+    })
+  })
+
+  it('bridges performance profiler state through the performance profiler', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getPerformanceState()).toMatchObject({
+      frameCount: 120,
+      renderedFrameCount: 118,
+      estimatedFps: 58.8235294117647,
+      renderInfo: {
+        calls: 12,
+        triangles: 2048,
+        textures: 3,
+      },
+    })
+  })
+
+  it('bridges debug panel state through the debug manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getDebugState()).toMatchObject({
+      backend: 'webgl',
+      runtimeState: {
+        engineState: 'running',
+        rendererInitialized: true,
+      },
+      counters: {
+        objects: 2,
+        materials: 1,
+        textures: 1,
+      },
+      assetPipeline: {
+        supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+        ktx2Configured: false,
+        meshoptDecoderConfigured: false,
+      },
+      performance: {
+        frameCount: 120,
+        renderedFrameCount: 118,
+      },
+      inspector: {
+        objectCount: 2,
+      },
+    })
+  })
+
+  it('bridges overlay operations through the overlay manager', async () => {
+    const container = { innerHTML: 'active' } as HTMLElement
+    const modules = createMockModules()
+    mockCreateEngineModules.mockImplementation(() => modules)
+
+    const kernel = await EngineKernel.create(container)
+
+    expect(kernel.getOverlayState()).toMatchObject({
+      count: 2,
+      visibleCount: 2,
+      css3dCount: 1,
+      hudCount: 1,
+      overlays: [
+        {
+          id: 'overlay-css3d',
+          layer: 'css3d',
+          anchor: {
+            kind: 'object',
+            objectName: 'robot',
+          },
+        },
+        {
+          id: 'overlay-hud',
+          layer: 'hud',
+          anchor: {
+            kind: 'screen',
+            position: [16, 24],
+          },
+        },
+      ],
+    })
+    expect(
+      kernel.addCss3DWorldOverlay('<div>World</div>', [0, 1, 2], {
+        id: 'overlay-world',
+        label: 'world',
+        createdAt: 789,
+      })
+    ).toMatchObject({
+      id: 'overlay-world',
+      anchor: {
+        kind: 'world',
+      },
+    })
+    expect(
+      kernel.addCss3DObjectOverlay('robot', '<div>Object</div>', {
+        id: 'overlay-object',
+        label: 'object',
+        createdAt: 790,
+      })
+    ).toMatchObject({
+      id: 'overlay-object',
+      anchor: {
+        kind: 'object',
+      },
+    })
+    expect(
+      kernel.addHudOverlayItem('HUD', [8, 12], {
+        id: 'overlay-hud-new',
+        label: 'hud',
+        createdAt: 791,
+      })
+    ).toMatchObject({
+      id: 'overlay-hud-new',
+      anchor: {
+        kind: 'screen',
+      },
+    })
+    expect(
+      kernel.updateOverlay('overlay-css3d', {
+        content: '<div>Updated</div>',
+        label: 'updated',
+        className: 'selected',
+        visible: false,
+        position: [3, 2, 1],
+        updatedAt: 999,
+      })
+    ).toMatchObject({
+      id: 'overlay-css3d',
+      visible: false,
+    })
+    expect(kernel.setOverlayVisible('overlay-css3d', false)).toBe(true)
+    expect(kernel.clearOverlay('overlay-css3d')).toBe(true)
+    kernel.clearAllOverlays()
+
+    expect(modules.overlayManager.addCss3DWorld).toHaveBeenCalledWith(
+      '<div>World</div>',
+      [0, 1, 2],
+      {
+        id: 'overlay-world',
+        label: 'world',
+        createdAt: 789,
+      }
+    )
+    expect(modules.overlayManager.addCss3DObject).toHaveBeenCalledWith(
+      'robot',
+      '<div>Object</div>',
+      {
+        id: 'overlay-object',
+        label: 'object',
+        createdAt: 790,
+      }
+    )
+    expect(modules.overlayManager.addHudItem).toHaveBeenCalledWith('HUD', [8, 12], {
+      id: 'overlay-hud-new',
+      label: 'hud',
+      createdAt: 791,
+    })
+    expect(modules.overlayManager.updateOverlay).toHaveBeenCalledWith(
+      'overlay-css3d',
+      {
+        content: '<div>Updated</div>',
+        label: 'updated',
+        className: 'selected',
+        visible: false,
+        position: [3, 2, 1],
+        updatedAt: 999,
+      }
+    )
+    expect(modules.overlayManager.setVisible).toHaveBeenCalledWith(
+      'overlay-css3d',
+      false
+    )
+    expect(modules.overlayManager.clearOverlay).toHaveBeenCalledWith(
+      'overlay-css3d'
+    )
+    expect(modules.overlayManager.clearAll).toHaveBeenCalled()
   })
 
   it('bridges post-processing controls through the post-processing manager', async () => {

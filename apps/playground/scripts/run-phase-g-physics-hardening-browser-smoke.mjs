@@ -14,6 +14,7 @@ const DEFAULT_DEBUG_PORT = 9223
 const DEFAULT_TIMEOUT_MS = 120_000
 const DEFAULT_FIXTURE_MODEL_URL = '/fixtures/phase-g-physics-contact-pair.obj'
 const OUTPUT_SCHEMA_VERSION = 1
+const SUPPORTED_MODEL_EXTENSIONS = ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk']
 const SCENARIO_ID = 'phase-g-physics-hardening'
 const WORKFLOW_ID = 'physics-contact-pair-hardening'
 const REQUIRED_STEP_LABELS = [
@@ -658,11 +659,11 @@ function resolveSmokeUrl(options) {
 
 function readModelExtension(value) {
   const normalized = value.toLowerCase()
-  const allowed = new Set(['gltf', 'glb', 'fbx', 'obj', 'stl'])
+  const allowed = new Set(SUPPORTED_MODEL_EXTENSIONS)
 
   if (!allowed.has(normalized)) {
     throw new Error(
-      'Expected --load-model-extension to be one of: gltf, glb, fbx, obj, stl.'
+      'Expected --load-model-extension to be one of: gltf, glb, fbx, obj, stl, ply, dae, 3mf, vtk.'
     )
   }
 
@@ -786,12 +787,14 @@ Options:
   --summary-only           Print compact evaluation JSON to stdout; --output still writes full JSON.
   --load-model-url <url>   Load a model through the public assets facade before smoke.
   --load-model-extension <extension>
-                           Optional model extension: gltf, glb, fbx, obj, or stl.
+                           Optional model extension: gltf, glb, fbx, obj, stl, ply, dae, 3mf, or vtk.
 `)
 }
 
 export {
+  SUPPORTED_MODEL_EXTENSIONS,
   evaluatePhysicsHardeningReport,
+  readModelExtension,
   resolvePhysicsHardeningRunOutcome,
   createSummaryOutput,
 }

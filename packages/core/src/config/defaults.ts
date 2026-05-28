@@ -6,6 +6,8 @@ import type { EngineConfig } from './types'
  */
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   dracoPath: '/draco/gltf/',
+  ktx2TranscoderPath: null,
+  meshoptDecoder: null,
   renderer: {
     backend: 'auto',
     antialias: true,

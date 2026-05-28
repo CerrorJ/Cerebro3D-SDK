@@ -7,6 +7,17 @@
   "description": "Browser smoke contract for Phase G G3 TSL graph detail hardening.",
   "fixtureModelUrl": "/fixtures/phase-f-provider-smoke.obj",
   "fixtureSelectionName": "PhaseFProviderSmokeFixture",
+  "supportedModelExtensions": [
+    "gltf",
+    "glb",
+    "fbx",
+    "obj",
+    "stl",
+    "ply",
+    "dae",
+    "3mf",
+    "vtk"
+  ],
   "requiredStepLabels": [
     "TSL hardening fixture selection",
     "TSL hardening provider attachment",

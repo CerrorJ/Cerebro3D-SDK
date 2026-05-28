@@ -23,6 +23,9 @@ interface EngineKernelStub {
   findSceneObjectByName: ReturnType<typeof vi.fn>
   getSceneBoundsByName: ReturnType<typeof vi.fn>
   serializeScene: ReturnType<typeof vi.fn>
+  getExporterState: ReturnType<typeof vi.fn>
+  exportSceneJson: ReturnType<typeof vi.fn>
+  supportsExport: ReturnType<typeof vi.fn>
   getCameraState: ReturnType<typeof vi.fn>
   getEnvironmentState: ReturnType<typeof vi.fn>
   setBackgroundColor: ReturnType<typeof vi.fn>
@@ -55,8 +58,28 @@ interface EngineKernelStub {
   getMeasurementState: ReturnType<typeof vi.fn>
   measureDistanceBetweenPoints: ReturnType<typeof vi.fn>
   measureDistanceBetweenObjects: ReturnType<typeof vi.fn>
+  measureAngleBetweenPoints: ReturnType<typeof vi.fn>
+  measureTriangleAreaBetweenPoints: ReturnType<typeof vi.fn>
   clearMeasurement: ReturnType<typeof vi.fn>
   clearAllMeasurements: ReturnType<typeof vi.fn>
+  getAnnotationState: ReturnType<typeof vi.fn>
+  addWorldAnnotationLabel: ReturnType<typeof vi.fn>
+  addObjectAnnotationLabel: ReturnType<typeof vi.fn>
+  updateAnnotation: ReturnType<typeof vi.fn>
+  setAnnotationVisible: ReturnType<typeof vi.fn>
+  clearAnnotation: ReturnType<typeof vi.fn>
+  clearAllAnnotations: ReturnType<typeof vi.fn>
+  getInspectorState: ReturnType<typeof vi.fn>
+  getPerformanceState: ReturnType<typeof vi.fn>
+  getDebugState: ReturnType<typeof vi.fn>
+  getOverlayState: ReturnType<typeof vi.fn>
+  addCss3DWorldOverlay: ReturnType<typeof vi.fn>
+  addCss3DObjectOverlay: ReturnType<typeof vi.fn>
+  addHudOverlayItem: ReturnType<typeof vi.fn>
+  updateOverlay: ReturnType<typeof vi.fn>
+  setOverlayVisible: ReturnType<typeof vi.fn>
+  clearOverlay: ReturnType<typeof vi.fn>
+  clearAllOverlays: ReturnType<typeof vi.fn>
   getHighlightState: ReturnType<typeof vi.fn>
   setHoverHighlightEnabled: ReturnType<typeof vi.fn>
   setSelectionHighlightEnabled: ReturnType<typeof vi.fn>
@@ -72,6 +95,11 @@ interface EngineKernelStub {
   applyRoughnessMapToSelection: ReturnType<typeof vi.fn>
   applyMetalnessMapByName: ReturnType<typeof vi.fn>
   applyMetalnessMapToSelection: ReturnType<typeof vi.fn>
+  registerDataTexture: ReturnType<typeof vi.fn>
+  registerCanvasTexture: ReturnType<typeof vi.fn>
+  registerVideoTexture: ReturnType<typeof vi.fn>
+  clearRegisteredTexture: ReturnType<typeof vi.fn>
+  clearRegisteredTextures: ReturnType<typeof vi.fn>
   clearTextureChannelByName: ReturnType<typeof vi.fn>
   clearSelectionTextureChannel: ReturnType<typeof vi.fn>
   clearTextureByName: ReturnType<typeof vi.fn>
@@ -357,6 +385,74 @@ function createKernelStub(): EngineKernelStub {
       sdkVersion: '1.0.0-test',
       generatedAt: 123,
       summary: snapshot.scene,
+      platformState: {
+        measurements: {
+          count: 1,
+          measurements: [],
+        },
+        annotations: {
+          count: 1,
+          visibleCount: 1,
+          annotations: [],
+        },
+        overlays: {
+          count: 2,
+          visibleCount: 2,
+          css3dCount: 1,
+          hudCount: 1,
+          overlays: [],
+        },
+        textures: {
+          activeOverrideCount: 1,
+          cachedTextureCount: 1,
+          registeredTextureCount: 1,
+          overrides: [],
+          registeredTextures: [],
+        },
+        assetCache: {
+          totalEntryCount: 2,
+          textureEntryCount: 1,
+          modelEntryCount: 1,
+          environmentEntryCount: 0,
+          pendingEntryCount: 0,
+          failedEntryCount: 0,
+          failedTextureEntryCount: 0,
+          failedModelEntryCount: 0,
+          failedEnvironmentEntryCount: 0,
+        },
+        assetPipeline: {
+          supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+          dracoPath: '/draco/gltf/',
+          ktx2TranscoderPath: '/basis/',
+          ktx2Configured: true,
+          meshoptDecoderConfigured: true,
+        },
+        inspector: {
+          objectCount: 2,
+          materialCount: 1,
+          textureCount: 1,
+          objects: [],
+          materials: [],
+          textures: [],
+        },
+        performance: {
+          frameCount: 120,
+          renderedFrameCount: 118,
+          lastDeltaSeconds: 0.016,
+          averageDeltaSeconds: 0.017,
+          estimatedFps: 58.8235294117647,
+          lastFrameAt: 1000,
+          lastRenderAt: 1016,
+          renderInfo: {
+            calls: 12,
+            triangles: 2048,
+            points: 0,
+            lines: 8,
+            geometries: 4,
+            textures: 3,
+          },
+        },
+      },
       objects: [
         {
           id: 'mesh-1',
@@ -377,6 +473,25 @@ function createKernelStub(): EngineKernelStub {
         },
       ],
     })),
+    getExporterState: vi.fn(() => ({
+      supportedKinds: ['scene-json'],
+      lastExport: {
+        kind: 'scene-json',
+        filename: 'robot.scene.json',
+        mimeType: 'application/vnd.cerebro3d.scene+json',
+        byteLength: 128,
+        createdAt: 456,
+      },
+    })),
+    exportSceneJson: vi.fn(() => ({
+      kind: 'scene-json',
+      filename: 'robot.scene.json',
+      mimeType: 'application/vnd.cerebro3d.scene+json',
+      text: '{"schemaVersion":1}',
+      bytes: new Uint8Array([123, 125]),
+      createdAt: 456,
+    })),
+    supportsExport: vi.fn(() => true),
     getCameraState: vi.fn(() => ({
       position: [1, 2, 3],
       aspect: 1.5,
@@ -506,8 +621,364 @@ function createKernelStub(): EngineKernelStub {
       unit: 'world',
       createdAt: 789,
     })),
+    measureAngleBetweenPoints: vi.fn(() => ({
+      id: 'measure-angle',
+      kind: 'angle',
+      label: 'angle',
+      from: {
+        objectId: null,
+        objectName: null,
+        position: [1, 0, 0],
+      },
+      vertex: {
+        objectId: null,
+        objectName: null,
+        position: [0, 0, 0],
+      },
+      to: {
+        objectId: null,
+        objectName: null,
+        position: [0, 1, 0],
+      },
+      angleRadians: Math.PI / 2,
+      angleDegrees: 90,
+      unit: 'degree',
+      createdAt: 790,
+    })),
+    measureTriangleAreaBetweenPoints: vi.fn(() => ({
+      id: 'measure-area',
+      kind: 'area',
+      label: 'area',
+      points: [
+        {
+          objectId: null,
+          objectName: null,
+          position: [0, 0, 0],
+        },
+        {
+          objectId: null,
+          objectName: null,
+          position: [4, 0, 0],
+        },
+        {
+          objectId: null,
+          objectName: null,
+          position: [0, 3, 0],
+        },
+      ],
+      area: 6,
+      unit: 'world-square',
+      createdAt: 791,
+    })),
     clearMeasurement: vi.fn(() => true),
     clearAllMeasurements: vi.fn(),
+    getAnnotationState: vi.fn(() => ({
+      count: 1,
+      visibleCount: 1,
+      annotations: [
+        {
+          id: 'annotation-1',
+          layer: 'css2d',
+          text: 'Robot label',
+          label: 'robot',
+          className: 'pin-label',
+          visible: true,
+          anchor: {
+            kind: 'object',
+            objectId: 'mesh-1',
+            objectName: 'robot',
+            position: [1, 2, 3],
+          },
+          createdAt: 123,
+          updatedAt: 123,
+        },
+      ],
+    })),
+    addWorldAnnotationLabel: vi.fn(() => ({
+      id: 'annotation-2',
+      layer: 'css2d',
+      text: 'World label',
+      label: 'world',
+      className: null,
+      visible: true,
+      anchor: {
+        kind: 'world',
+        objectId: null,
+        objectName: null,
+        position: [0, 1, 2],
+      },
+      createdAt: 456,
+      updatedAt: 456,
+    })),
+    addObjectAnnotationLabel: vi.fn(() => ({
+      id: 'annotation-3',
+      layer: 'css2d',
+      text: 'Object label',
+      label: 'object',
+      className: null,
+      visible: true,
+      anchor: {
+        kind: 'object',
+        objectId: 'mesh-1',
+        objectName: 'robot',
+        position: [1, 2, 3],
+      },
+      createdAt: 789,
+      updatedAt: 789,
+    })),
+    updateAnnotation: vi.fn(() => ({
+      id: 'annotation-1',
+      layer: 'css2d',
+      text: 'Updated label',
+      label: 'updated',
+      className: 'selected',
+      visible: false,
+      anchor: {
+        kind: 'world',
+        objectId: null,
+        objectName: null,
+        position: [3, 2, 1],
+      },
+      createdAt: 123,
+      updatedAt: 999,
+    })),
+    setAnnotationVisible: vi.fn(() => true),
+    clearAnnotation: vi.fn(() => true),
+    clearAllAnnotations: vi.fn(),
+    getInspectorState: vi.fn(() => ({
+      objectCount: 2,
+      materialCount: 1,
+      textureCount: 1,
+      objects: [
+        {
+          id: 'scene-root',
+          parentId: null,
+          name: null,
+          type: 'Scene',
+          visible: true,
+          childCount: 1,
+          geometryType: null,
+          materialIds: [],
+        },
+        {
+          id: 'mesh-1',
+          parentId: 'scene-root',
+          name: 'robot',
+          type: 'Mesh',
+          visible: true,
+          childCount: 0,
+          geometryType: 'BoxGeometry',
+          materialIds: ['material-1'],
+        },
+      ],
+      materials: [
+        {
+          id: 'material-1',
+          name: 'paint',
+          type: 'MeshStandardMaterial',
+          transparent: false,
+          opacity: 1,
+          textureIds: ['texture-1'],
+        },
+      ],
+      textures: [
+        {
+          id: 'texture-1',
+          name: 'albedo',
+          type: 1009,
+        },
+      ],
+    })),
+    getPerformanceState: vi.fn(() => ({
+      frameCount: 120,
+      renderedFrameCount: 118,
+      lastDeltaSeconds: 0.016,
+      averageDeltaSeconds: 0.017,
+      estimatedFps: 58.8235294117647,
+      lastFrameAt: 1000,
+      lastRenderAt: 1016,
+      renderInfo: {
+        calls: 12,
+        triangles: 2048,
+        points: 0,
+        lines: 8,
+        geometries: 4,
+        textures: 3,
+      },
+    })),
+    getDebugState: vi.fn(() => ({
+      capturedAt: 1234,
+      runtimeState: snapshot.runtime,
+      backend: 'webgl',
+      viewport: snapshot.runtime.viewport,
+      capability: {
+        backend: 'webgl',
+        features: ['baseline-webgl'],
+        summary: snapshot.capabilities,
+      },
+      diagnostics: snapshot,
+      inspector: {
+        objectCount: 2,
+        materialCount: 1,
+        textureCount: 1,
+        objects: [],
+        materials: [],
+        textures: [],
+      },
+      performance: {
+        frameCount: 120,
+        renderedFrameCount: 118,
+        lastDeltaSeconds: 0.016,
+        averageDeltaSeconds: 0.017,
+        estimatedFps: 58.8235294117647,
+        lastFrameAt: 1000,
+        lastRenderAt: 1016,
+        renderInfo: {
+          calls: 12,
+          triangles: 2048,
+          points: 0,
+          lines: 8,
+          geometries: 4,
+          textures: 3,
+        },
+      },
+      assetCache: {
+        totalEntryCount: 2,
+        textureEntryCount: 1,
+        modelEntryCount: 1,
+        environmentEntryCount: 0,
+        pendingEntryCount: 0,
+        failedEntryCount: 0,
+        failedTextureEntryCount: 0,
+        failedModelEntryCount: 0,
+        failedEnvironmentEntryCount: 0,
+      },
+      assetPipeline: {
+        supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+        dracoPath: '/draco/gltf/',
+        ktx2TranscoderPath: '/basis/',
+        ktx2Configured: true,
+        meshoptDecoderConfigured: true,
+      },
+      counters: {
+        objects: 2,
+        materials: 1,
+        textures: 1,
+        assetCacheEntries: 2,
+        pendingAssetCacheEntries: 0,
+        failedAssetCacheEntries: 0,
+        recentEvents: 0,
+        recentErrors: 0,
+        recentDegradations: 0,
+      },
+    })),
+    getOverlayState: vi.fn(() => ({
+      count: 2,
+      visibleCount: 2,
+      css3dCount: 1,
+      hudCount: 1,
+      overlays: [
+        {
+          id: 'overlay-css3d',
+          layer: 'css3d',
+          content: '<div>Robot</div>',
+          label: 'robot panel',
+          className: 'robot-card',
+          visible: true,
+          anchor: {
+            kind: 'object',
+            objectId: 'mesh-1',
+            objectName: 'robot',
+            position: [1, 2, 3],
+          },
+          createdAt: 123,
+          updatedAt: 123,
+        },
+        {
+          id: 'overlay-hud',
+          layer: 'hud',
+          content: 'FPS: 60',
+          label: 'fps',
+          className: null,
+          visible: true,
+          anchor: {
+            kind: 'screen',
+            objectId: null,
+            objectName: null,
+            position: [16, 24],
+          },
+          createdAt: 456,
+          updatedAt: 456,
+        },
+      ],
+    })),
+    addCss3DWorldOverlay: vi.fn(() => ({
+      id: 'overlay-world',
+      layer: 'css3d',
+      content: '<div>World</div>',
+      label: 'world',
+      className: null,
+      visible: true,
+      anchor: {
+        kind: 'world',
+        objectId: null,
+        objectName: null,
+        position: [0, 1, 2],
+      },
+      createdAt: 789,
+      updatedAt: 789,
+    })),
+    addCss3DObjectOverlay: vi.fn(() => ({
+      id: 'overlay-object',
+      layer: 'css3d',
+      content: '<div>Object</div>',
+      label: 'object',
+      className: null,
+      visible: true,
+      anchor: {
+        kind: 'object',
+        objectId: 'mesh-1',
+        objectName: 'robot',
+        position: [1, 2, 3],
+      },
+      createdAt: 790,
+      updatedAt: 790,
+    })),
+    addHudOverlayItem: vi.fn(() => ({
+      id: 'overlay-hud-new',
+      layer: 'hud',
+      content: 'HUD',
+      label: 'hud',
+      className: null,
+      visible: true,
+      anchor: {
+        kind: 'screen',
+        objectId: null,
+        objectName: null,
+        position: [8, 12],
+      },
+      createdAt: 791,
+      updatedAt: 791,
+    })),
+    updateOverlay: vi.fn(() => ({
+      id: 'overlay-css3d',
+      layer: 'css3d',
+      content: '<div>Updated</div>',
+      label: 'updated',
+      className: 'selected',
+      visible: false,
+      anchor: {
+        kind: 'world',
+        objectId: null,
+        objectName: null,
+        position: [3, 2, 1],
+      },
+      createdAt: 123,
+      updatedAt: 999,
+    })),
+    setOverlayVisible: vi.fn(() => true),
+    clearOverlay: vi.fn(() => true),
+    clearAllOverlays: vi.fn(),
     getHighlightState: vi.fn(() => ({
       hoverEnabled: true,
       selectionEnabled: true,
@@ -524,6 +995,7 @@ function createKernelStub(): EngineKernelStub {
     getTextureState: vi.fn(() => ({
       activeOverrideCount: 1,
       cachedTextureCount: 1,
+      registeredTextureCount: 1,
       overrides: [
         {
           objectId: 'mesh-1',
@@ -532,6 +1004,19 @@ function createKernelStub(): EngineKernelStub {
           normalMapUrl: null,
           roughnessMapUrl: null,
           metalnessMapUrl: null,
+        },
+      ],
+      registeredTextures: [
+        {
+          id: 'data-albedo',
+          kind: 'data',
+          label: 'Data Albedo',
+          width: 1,
+          height: 1,
+          format: 1023,
+          colorSpace: 'srgb',
+          sourceUrl: null,
+          createdAt: 123,
         },
       ],
     })),
@@ -543,6 +1028,41 @@ function createKernelStub(): EngineKernelStub {
     applyRoughnessMapToSelection: vi.fn(async () => true),
     applyMetalnessMapByName: vi.fn(async () => true),
     applyMetalnessMapToSelection: vi.fn(async () => true),
+    registerDataTexture: vi.fn(() => ({
+      id: 'data-albedo',
+      kind: 'data',
+      label: 'Data Albedo',
+      width: 1,
+      height: 1,
+      format: 1023,
+      colorSpace: 'srgb',
+      sourceUrl: null,
+      createdAt: 123,
+    })),
+    registerCanvasTexture: vi.fn(() => ({
+      id: 'canvas-ui',
+      kind: 'canvas',
+      label: 'Canvas UI',
+      width: 128,
+      height: 64,
+      format: null,
+      colorSpace: 'srgb',
+      sourceUrl: null,
+      createdAt: 456,
+    })),
+    registerVideoTexture: vi.fn(() => ({
+      id: 'video-feed',
+      kind: 'video',
+      label: 'Video Feed',
+      width: 1920,
+      height: 1080,
+      format: null,
+      colorSpace: 'srgb',
+      sourceUrl: '/video/feed.mp4',
+      createdAt: 789,
+    })),
+    clearRegisteredTexture: vi.fn(() => true),
+    clearRegisteredTextures: vi.fn(),
     clearTextureChannelByName: vi.fn(() => true),
     clearSelectionTextureChannel: vi.fn(() => true),
     clearTextureByName: vi.fn(() => true),
@@ -1085,6 +1605,19 @@ describe('CerebroEngine facade', () => {
     expect(engine.scene.serialize()).toMatchObject({
       schemaVersion: 1,
       sdkVersion: '1.0.0-test',
+      platformState: {
+        measurements: {
+          count: 1,
+        },
+        textures: {
+          registeredTextureCount: 1,
+        },
+        assetPipeline: {
+          supportedModelExtensions: ['gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3mf', 'vtk'],
+          ktx2Configured: true,
+          meshoptDecoderConfigured: true,
+        },
+      },
       objects: [
         {
           id: 'mesh-1',
@@ -1093,6 +1626,25 @@ describe('CerebroEngine facade', () => {
         },
       ],
     })
+    expect(engine.exporters.state).toMatchObject({
+      supportedKinds: ['scene-json'],
+      lastExport: {
+        filename: 'robot.scene.json',
+        byteLength: 128,
+      },
+    })
+    expect(
+      engine.exporters.exportSceneJson({
+        filename: 'robot.scene.json',
+        pretty: false,
+        createdAt: 456,
+      })
+    ).toMatchObject({
+      kind: 'scene-json',
+      filename: 'robot.scene.json',
+      text: '{"schemaVersion":1}',
+    })
+    expect(engine.exporters.supports('scene-json')).toBe(true)
     expect(engine.camera.state.position).toEqual([1, 2, 3])
     expect(engine.environment.state).toMatchObject({ backgroundColor: '#1a1a1a' })
     engine.environment.setBackgroundColor('#224466')
@@ -1146,8 +1698,212 @@ describe('CerebroEngine facade', () => {
       id: 'measure-3',
       distance: 3,
     })
+    expect(
+      engine.measurements.measureAngleBetweenPoints(
+        [1, 0, 0],
+        [0, 0, 0],
+        [0, 1, 0],
+        { id: 'measure-angle', label: 'angle', createdAt: 790 }
+      )
+    ).toMatchObject({
+      id: 'measure-angle',
+      angleDegrees: 90,
+    })
+    expect(
+      engine.measurements.measureTriangleAreaBetweenPoints(
+        [0, 0, 0],
+        [4, 0, 0],
+        [0, 3, 0],
+        { id: 'measure-area', label: 'area', createdAt: 791 }
+      )
+    ).toMatchObject({
+      id: 'measure-area',
+      area: 6,
+    })
     expect(engine.measurements.clear('measure-1')).toBe(true)
     engine.measurements.clearAll()
+    expect(engine.annotations.state).toMatchObject({
+      count: 1,
+      visibleCount: 1,
+      annotations: [
+        {
+          id: 'annotation-1',
+          layer: 'css2d',
+          text: 'Robot label',
+        },
+      ],
+    })
+    expect(
+      engine.annotations.addWorldLabel('World label', [0, 1, 2], {
+        id: 'annotation-2',
+        label: 'world',
+        createdAt: 456,
+      })
+    ).toMatchObject({
+      id: 'annotation-2',
+      anchor: {
+        kind: 'world',
+      },
+    })
+    expect(
+      engine.annotations.addObjectLabel('robot', 'Object label', {
+        id: 'annotation-3',
+        label: 'object',
+        createdAt: 789,
+      })
+    ).toMatchObject({
+      id: 'annotation-3',
+      anchor: {
+        kind: 'object',
+        objectName: 'robot',
+      },
+    })
+    expect(
+      engine.annotations.update('annotation-1', {
+        text: 'Updated label',
+        label: 'updated',
+        className: 'selected',
+        visible: false,
+        position: [3, 2, 1],
+        updatedAt: 999,
+      })
+    ).toMatchObject({
+      id: 'annotation-1',
+      text: 'Updated label',
+      visible: false,
+    })
+    expect(engine.annotations.setVisible('annotation-1', false)).toBe(true)
+    expect(engine.annotations.clear('annotation-1')).toBe(true)
+    engine.annotations.clearAll()
+    expect(engine.inspector.state).toMatchObject({
+      objectCount: 2,
+      materialCount: 1,
+      textureCount: 1,
+      objects: [
+        {
+          id: 'scene-root',
+          type: 'Scene',
+        },
+        {
+          id: 'mesh-1',
+          name: 'robot',
+          geometryType: 'BoxGeometry',
+          materialIds: ['material-1'],
+        },
+      ],
+      materials: [
+        {
+          id: 'material-1',
+          textureIds: ['texture-1'],
+        },
+      ],
+    })
+    expect(engine.performance.state).toMatchObject({
+      frameCount: 120,
+      renderedFrameCount: 118,
+      estimatedFps: 58.8235294117647,
+      renderInfo: {
+        calls: 12,
+        triangles: 2048,
+        textures: 3,
+      },
+    })
+    expect(engine.debug.state).toMatchObject({
+      backend: 'webgl',
+      runtimeState: {
+        engineState: 'running',
+        rendererInitialized: true,
+      },
+      counters: {
+        objects: 2,
+        materials: 1,
+        textures: 1,
+        assetCacheEntries: 2,
+      },
+      assetPipeline: {
+        ktx2Configured: true,
+        meshoptDecoderConfigured: true,
+      },
+      performance: {
+        frameCount: 120,
+        renderedFrameCount: 118,
+      },
+    })
+    expect(engine.overlays.state).toMatchObject({
+      count: 2,
+      css3dCount: 1,
+      hudCount: 1,
+      overlays: [
+        {
+          id: 'overlay-css3d',
+          layer: 'css3d',
+          anchor: {
+            kind: 'object',
+            objectName: 'robot',
+          },
+        },
+        {
+          id: 'overlay-hud',
+          layer: 'hud',
+          anchor: {
+            kind: 'screen',
+            position: [16, 24],
+          },
+        },
+      ],
+    })
+    expect(
+      engine.overlays.addCss3DWorld('<div>World</div>', [0, 1, 2], {
+        id: 'overlay-world',
+        label: 'world',
+        createdAt: 789,
+      })
+    ).toMatchObject({
+      id: 'overlay-world',
+      anchor: {
+        kind: 'world',
+      },
+    })
+    expect(
+      engine.overlays.addCss3DObject('robot', '<div>Object</div>', {
+        id: 'overlay-object',
+        label: 'object',
+        createdAt: 790,
+      })
+    ).toMatchObject({
+      id: 'overlay-object',
+      anchor: {
+        kind: 'object',
+      },
+    })
+    expect(
+      engine.overlays.addHudItem('HUD', [8, 12], {
+        id: 'overlay-hud-new',
+        label: 'hud',
+        createdAt: 791,
+      })
+    ).toMatchObject({
+      id: 'overlay-hud-new',
+      anchor: {
+        kind: 'screen',
+      },
+    })
+    expect(
+      engine.overlays.update('overlay-css3d', {
+        content: '<div>Updated</div>',
+        label: 'updated',
+        className: 'selected',
+        visible: false,
+        position: [3, 2, 1],
+        updatedAt: 999,
+      })
+    ).toMatchObject({
+      id: 'overlay-css3d',
+      visible: false,
+    })
+    expect(engine.overlays.setVisible('overlay-css3d', false)).toBe(true)
+    expect(engine.overlays.clear('overlay-css3d')).toBe(true)
+    engine.overlays.clearAll()
     expect(engine.highlight.state.hoverEnabled).toBe(true)
     engine.highlight.setHoverEnabled(false)
     engine.highlight.setSelectionEnabled(false)
@@ -1155,6 +1911,7 @@ describe('CerebroEngine facade', () => {
     engine.highlight.setSelectionColor('#ffaa22')
     engine.highlight.clear()
     expect(engine.textures.state.cachedTextureCount).toBe(1)
+    expect(engine.textures.state.registeredTextureCount).toBe(1)
     await expect(engine.textures.applyColorMapByName('robot', 'data:image/svg+xml;base64,test'))
       .resolves.toBe(true)
     await expect(engine.textures.applyColorMapToSelection('data:image/svg+xml;base64,test'))
@@ -1175,6 +1932,44 @@ describe('CerebroEngine facade', () => {
     await expect(
       engine.textures.applyMetalnessMapToSelection('data:image/svg+xml;base64,metalness')
     ).resolves.toBe(true)
+    expect(
+      engine.textures.registerDataTexture(new Uint8Array([255, 0, 0, 255]), {
+        id: 'data-albedo',
+        label: 'Data Albedo',
+        width: 1,
+        height: 1,
+        createdAt: 123,
+      })
+    ).toMatchObject({
+      id: 'data-albedo',
+      kind: 'data',
+    })
+    expect(
+      engine.textures.registerCanvasTexture({ width: 128, height: 64 } as HTMLCanvasElement, {
+        id: 'canvas-ui',
+        label: 'Canvas UI',
+        createdAt: 456,
+      })
+    ).toMatchObject({
+      id: 'canvas-ui',
+      kind: 'canvas',
+    })
+    expect(
+      engine.textures.registerVideoTexture({
+        videoWidth: 1920,
+        videoHeight: 1080,
+      } as HTMLVideoElement, {
+        id: 'video-feed',
+        label: 'Video Feed',
+        sourceUrl: '/video/feed.mp4',
+        createdAt: 789,
+      })
+    ).toMatchObject({
+      id: 'video-feed',
+      kind: 'video',
+    })
+    expect(engine.textures.clearRegisteredTexture('data-albedo')).toBe(true)
+    engine.textures.clearRegisteredTextures()
     expect(engine.textures.clearChannelByName('robot', 'normal-map')).toBe(true)
     expect(engine.textures.clearSelectionChannel('roughness-map')).toBe(true)
     expect(engine.textures.clearByName('robot')).toBe(true)
@@ -1390,6 +2185,11 @@ describe('CerebroEngine facade', () => {
     expect(kernel.applyMetalnessMapToSelection).toHaveBeenCalledWith(
       'data:image/svg+xml;base64,metalness'
     )
+    expect(kernel.registerDataTexture).toHaveBeenCalled()
+    expect(kernel.registerCanvasTexture).toHaveBeenCalled()
+    expect(kernel.registerVideoTexture).toHaveBeenCalled()
+    expect(kernel.clearRegisteredTexture).toHaveBeenCalledWith('data-albedo')
+    expect(kernel.clearRegisteredTextures).toHaveBeenCalled()
     expect(kernel.clearTextureChannelByName).toHaveBeenCalledWith('robot', 'normal-map')
     expect(kernel.clearSelectionTextureChannel).toHaveBeenCalledWith('roughness-map')
     expect(kernel.clearTextureByName).toHaveBeenCalledWith('robot')

@@ -15,6 +15,17 @@
     "xr",
     "physics"
   ],
+  "supportedModelExtensions": [
+    "gltf",
+    "glb",
+    "fbx",
+    "obj",
+    "stl",
+    "ply",
+    "dae",
+    "3mf",
+    "vtk"
+  ],
   "providerResultSignals": {
     "tsl": "activation:",
     "compute": "dispatch:",
@@ -85,7 +96,14 @@
     "bridgeVersion",
     "statusMessage",
     "sceneSerializationSummary",
+    "sceneExportSummary",
     "measurementSummary",
+    "annotationSummary",
+    "overlaySummary",
+    "textureSummary",
+    "inspectorSummary",
+    "performanceSummary",
+    "debugSummary",
     "scenarioMatched",
     "automationReady",
     "status",

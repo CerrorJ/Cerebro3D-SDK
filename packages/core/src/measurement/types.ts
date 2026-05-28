@@ -1,4 +1,4 @@
-export type MeasurementKind = 'distance'
+export type MeasurementKind = 'distance' | 'angle' | 'area'
 
 export type MeasurementPointInput = [number, number, number]
 
@@ -19,7 +19,37 @@ export interface DistanceMeasurementSnapshot {
   createdAt: number
 }
 
-export type MeasurementSnapshot = DistanceMeasurementSnapshot
+export interface AngleMeasurementSnapshot {
+  id: string
+  kind: 'angle'
+  label: string | null
+  from: MeasurementPointSnapshot
+  vertex: MeasurementPointSnapshot
+  to: MeasurementPointSnapshot
+  angleRadians: number
+  angleDegrees: number
+  unit: 'degree'
+  createdAt: number
+}
+
+export interface AreaMeasurementSnapshot {
+  id: string
+  kind: 'area'
+  label: string | null
+  points: [
+    MeasurementPointSnapshot,
+    MeasurementPointSnapshot,
+    MeasurementPointSnapshot,
+  ]
+  area: number
+  unit: 'world-square'
+  createdAt: number
+}
+
+export type MeasurementSnapshot =
+  | DistanceMeasurementSnapshot
+  | AngleMeasurementSnapshot
+  | AreaMeasurementSnapshot
 
 export interface MeasurementState {
   count: number
