@@ -4,135 +4,57 @@ import type { DiagnosticsManager } from '../diagnostics/DiagnosticsManager'
 import type { CerebroErrorPayload, DiagnosticDegradationRecord } from '../diagnostics/types'
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { CapabilityManager } from '../capabilities/CapabilityManager'
-import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
+import type { RenderBackendState } from '../render/types'
+import {
+  clonePhysicsBodyTransformSnapshot,
+  createPhysicsSupportState,
+  toBodyActivationSnapshot,
+  toBodyFilterSnapshot,
+  toBodyMaterialSnapshot,
+  toBodyShapeSnapshot,
+  toBodyTransformSnapshot,
+  toWorldSimulationSnapshot,
+} from './physics-snapshots'
+import {
+  toProviderBodyStateSnapshot,
+  toProviderDebugColor,
+  toProviderDebugPoint,
+  toProviderStepMetricsSnapshot,
+} from './physics-provider-results'
+import type {
+  InternalActiveBackendClaim,
+  InternalPhysicsBackendEntry,
+  InternalPhysicsBodyEntry,
+  InternalPhysicsWorldEntry,
+  PhysicsManagerOptions,
+  PhysicsRuntimeObject,
+  PhysicsRuntimeObjectResolver,
+  ResolvedPhysicsBackendBinding,
+  ResolvedPhysicsBodyRuntimeBinding,
+} from './physics-internal-types'
 import type {
   PhysicsBackendDefinition,
   PhysicsBackendLifecycleContext,
-  PhysicsProvider,
   PhysicsProviderBodyContext,
-  PhysicsProviderBodyState,
   PhysicsProviderStepResult,
   PhysicsProviderStepContext,
   PhysicsProviderWorldContext,
-  PhysicsProviderStepMetrics,
   PhysicsBackendSnapshot,
   PhysicsBodyDefinition,
   PhysicsBodyActivationDefinition,
-  PhysicsBodyActivationSnapshot,
-  PhysicsBodyProviderStateSnapshot,
-  PhysicsDebugLineSnapshot,
-  PhysicsStepMetricsSnapshot,
   PhysicsBodyFilterDefinition,
-  PhysicsBodyFilterSnapshot,
-  PhysicsBodyMaterialDefinition,
-  PhysicsBodyMaterialSnapshot,
   PhysicsContactEventSnapshot,
   PhysicsBodyRuntimeBindingContext,
   PhysicsBodyRuntimeBindingSnapshot,
-  PhysicsBodyShapeDefinition,
-  PhysicsBodyShapeSnapshot,
   PhysicsBodyTransformSnapshot,
   PhysicsBodySnapshot,
-  PhysicsBodyType,
   PhysicsState,
   PhysicsWorldBackendBindingDefinition,
   PhysicsWorldBackendBindingSnapshot,
   PhysicsWorldDefinition,
-  PhysicsWorldSimulationDefinition,
   PhysicsWorldSimulationSnapshot,
   PhysicsWorldSnapshot,
-  PhysicsWorldStatus,
 } from './types'
-
-const DEFAULT_PHYSICS_WORLD_SIMULATION: PhysicsWorldSimulationSnapshot = {
-  gravity: [0, -9.81, 0],
-  fixedTimeStepSeconds: null,
-  maxSubSteps: null,
-}
-
-interface InternalPhysicsBackendEntry {
-  id: string
-  label: string | null
-  kind: PhysicsBackendDefinition['kind']
-  provider: PhysicsProvider | null
-  acquire: PhysicsBackendDefinition['acquire']
-  release: PhysicsBackendDefinition['release']
-  lastAcquiredAt: number | null
-  lastReleasedAt: number | null
-  lastErrorMessage: string | null
-}
-
-interface InternalPhysicsWorldEntry {
-  id: string
-  label: string | null
-  simulation: PhysicsWorldSimulationDefinition | null
-  backendBindings: PhysicsWorldBackendBindingDefinition[]
-  start: PhysicsWorldDefinition['start']
-  step: PhysicsWorldDefinition['step']
-  stop: PhysicsWorldDefinition['stop']
-  status: PhysicsWorldStatus
-  startCount: number
-  stepCount: number
-  lastStartedAt: number | null
-  lastStoppedAt: number | null
-  lastSteppedAt: number | null
-  lastDurationMs: number | null
-  lastStepDeltaSeconds: number | null
-  lastErrorMessage: string | null
-  boundBackends: PhysicsWorldBackendBindingSnapshot[]
-  boundRuntimeBindings: PhysicsBodyRuntimeBindingSnapshot[]
-  recentContacts: PhysicsContactEventSnapshot[]
-  recentDebugLines: PhysicsDebugLineSnapshot[]
-  recentStepMetrics: PhysicsStepMetricsSnapshot | null
-}
-
-interface InternalPhysicsBodyEntry {
-  id: string
-  worldId: string
-  objectId: string
-  objectName: string | null
-  bodyType: PhysicsBodyType
-  mass: number | null
-  shape: PhysicsBodyShapeDefinition | null
-  material: PhysicsBodyMaterialDefinition | null
-  filter: PhysicsBodyFilterDefinition | null
-  activation: PhysicsBodyActivationDefinition | null
-  coordinate: PhysicsBodyDefinition['coordinate']
-  decoordinate: PhysicsBodyDefinition['decoordinate']
-  boundRuntimeBinding: PhysicsBodyRuntimeBindingSnapshot | null
-  providerState: PhysicsBodyProviderStateSnapshot | null
-}
-
-interface InternalActiveBackendClaim {
-  worldId: string
-}
-
-interface ResolvedPhysicsBackendBinding {
-  backend: InternalPhysicsBackendEntry
-  snapshot: PhysicsWorldBackendBindingSnapshot
-}
-
-interface ResolvedPhysicsBodyRuntimeBinding {
-  body: InternalPhysicsBodyEntry
-  snapshot: PhysicsBodyRuntimeBindingSnapshot
-}
-
-interface PhysicsRuntimeObject {
-  name: string
-  position: { x: number; y: number; z: number }
-  rotation: { x: number; y: number; z: number }
-  scale: { x: number; y: number; z: number }
-}
-
-interface PhysicsRuntimeObjectResolver {
-  findById(objectId: string): PhysicsRuntimeObject | null
-  findByName(objectName: string): PhysicsRuntimeObject | null
-}
-
-interface PhysicsManagerOptions {
-  featureEnabled?: boolean
-  objectResolver?: PhysicsRuntimeObjectResolver
-}
 
 export class PhysicsManager implements LifecycleParticipant {
   private readonly backends = new Map<string, InternalPhysicsBackendEntry>()
@@ -556,7 +478,7 @@ export class PhysicsManager implements LifecycleParticipant {
         worldId,
         startCount,
         registeredBodyCount,
-        simulation: this.toWorldSimulationSnapshot(entry.simulation),
+        simulation: toWorldSimulationSnapshot(entry.simulation),
         backendBindings: resolvedBindings.map((binding) => binding.snapshot),
         bodies: this.getBodySnapshotsForWorld(worldId, worldId),
         runtimeBindings: entry.boundRuntimeBindings,
@@ -666,7 +588,7 @@ export class PhysicsManager implements LifecycleParticipant {
       worldId,
       startCount: entry.startCount,
       stepCount: entry.stepCount,
-      simulation: this.toWorldSimulationSnapshot(entry.simulation),
+      simulation: toWorldSimulationSnapshot(entry.simulation),
       backendBindings: entry.boundBackends,
       bodies,
       runtimeBindings: entry.boundRuntimeBindings,
@@ -809,7 +731,7 @@ export class PhysicsManager implements LifecycleParticipant {
         stepCount,
         deltaSeconds,
         bodyCount,
-        simulation: this.toWorldSimulationSnapshot(entry.simulation),
+        simulation: toWorldSimulationSnapshot(entry.simulation),
         backendBindings: entry.boundBackends,
         bodies,
         runtimeBindings,
@@ -887,7 +809,7 @@ export class PhysicsManager implements LifecycleParticipant {
           worldId,
           startCount: world.startCount,
           stepCount: world.stepCount,
-          simulation: this.toWorldSimulationSnapshot(world.simulation),
+          simulation: toWorldSimulationSnapshot(world.simulation),
           backendBindings: world.boundBackends,
           bodies: this.getBodySnapshotsForWorld(worldId, worldId),
           runtimeBindings: world.boundRuntimeBindings,
@@ -935,7 +857,7 @@ export class PhysicsManager implements LifecycleParticipant {
       registeredBodyCount: this.getRegisteredBodyCountForWorld(world.id),
       activeBodyCount:
         world.status === 'active' ? this.getRegisteredBodyCountForWorld(world.id) : 0,
-      simulation: this.toWorldSimulationSnapshot(world.simulation),
+      simulation: toWorldSimulationSnapshot(world.simulation),
       lastStartedAt: world.lastStartedAt,
       lastStoppedAt: world.lastStoppedAt,
       lastSteppedAt: world.lastSteppedAt,
@@ -959,7 +881,7 @@ export class PhysicsManager implements LifecycleParticipant {
     body: InternalPhysicsBodyEntry,
     activeWorldId: string | null
   ): PhysicsBodySnapshot {
-    const activation = this.toBodyActivationSnapshot(body.activation)
+    const activation = toBodyActivationSnapshot(body.activation)
 
     return {
       id: body.id,
@@ -968,9 +890,9 @@ export class PhysicsManager implements LifecycleParticipant {
       objectName: body.objectName,
       bodyType: body.bodyType,
       mass: body.mass,
-      shape: this.toBodyShapeSnapshot(body.shape),
-      material: this.toBodyMaterialSnapshot(body.material),
-      filter: this.toBodyFilterSnapshot(body.filter),
+      shape: toBodyShapeSnapshot(body.shape),
+      material: toBodyMaterialSnapshot(body.material),
+      filter: toBodyFilterSnapshot(body.filter),
       ...(activation ? { activation } : {}),
       ...(body.providerState ? { providerState: body.providerState } : {}),
       active: activeWorldId === body.worldId,
@@ -1253,7 +1175,7 @@ export class PhysicsManager implements LifecycleParticipant {
       }
 
       const resolvedObjectName = object.name || null
-      const transform = this.toBodyTransformSnapshot(object)
+      const transform = toBodyTransformSnapshot(object)
       this.assertValidBodyRuntimeTransform(
         body,
         world.id,
@@ -1286,7 +1208,7 @@ export class PhysicsManager implements LifecycleParticipant {
       }
 
       resolvedObjects.add(object)
-      const activation = this.toBodyActivationSnapshot(body.activation)
+      const activation = toBodyActivationSnapshot(body.activation)
 
       return {
         body,
@@ -1297,9 +1219,9 @@ export class PhysicsManager implements LifecycleParticipant {
           resolvedObjectName,
           bodyType: body.bodyType,
           mass: body.mass,
-          shape: this.toBodyShapeSnapshot(body.shape),
-          material: this.toBodyMaterialSnapshot(body.material),
-          filter: this.toBodyFilterSnapshot(body.filter),
+          shape: toBodyShapeSnapshot(body.shape),
+          material: toBodyMaterialSnapshot(body.material),
+          filter: toBodyFilterSnapshot(body.filter),
           ...(activation ? { activation } : {}),
           transform,
         },
@@ -2264,7 +2186,7 @@ export class PhysicsManager implements LifecycleParticipant {
         })
       }
 
-      const transform = this.toClonedBodyTransformSnapshot(update.transform)
+      const transform = clonePhysicsBodyTransformSnapshot(update.transform)
       this.assertValidBodyRuntimeTransform(
         body,
         world.id,
@@ -2333,250 +2255,21 @@ export class PhysicsManager implements LifecycleParticipant {
       }
 
       updatedBodyIds.add(bodyId)
-      body.providerState = {
-        sleeping: this.toProviderBodyStateBoolean(
-          world,
-          activeBackend,
-          stepCount,
-          deltaSeconds,
-          backend,
-          update.sleeping,
-          'sleeping'
-        ),
-        moving: this.toProviderBodyStateBoolean(
-          world,
-          activeBackend,
-          stepCount,
-          deltaSeconds,
-          backend,
-          update.moving,
-          'moving'
-        ),
-        ccdEnabled: this.toProviderBodyStateBoolean(
-          world,
-          activeBackend,
-          stepCount,
-          deltaSeconds,
-          backend,
-          update.ccdEnabled,
-          'ccdEnabled'
-        ),
-        linearVelocity: this.toProviderBodyStateVector(
-          world,
-          activeBackend,
-          stepCount,
-          deltaSeconds,
-          backend,
-          update.linearVelocity,
-          'linearVelocity'
-        ),
-        angularVelocity: this.toProviderBodyStateVector(
-          world,
-          activeBackend,
-          stepCount,
-          deltaSeconds,
-          backend,
-          update.angularVelocity,
-          'angularVelocity'
-        ),
-        material: this.toProviderBodyStateMaterial(
-          world,
-          activeBackend,
-          stepCount,
-          deltaSeconds,
-          backend,
-          update.material
-        ),
-        filter: this.toProviderBodyStateFilter(
-          world,
-          activeBackend,
-          stepCount,
-          deltaSeconds,
-          backend,
-          update.filter
-        ),
-        backendId: backend.backendId,
+      body.providerState = toProviderBodyStateSnapshot(
+        update,
+        backend.backendId,
         stepCount,
-      }
-    }
-  }
-
-  private toProviderBodyStateMaterial(
-    world: InternalPhysicsWorldEntry,
-    activeBackend: RenderBackendState,
-    stepCount: number,
-    deltaSeconds: number,
-    backend: PhysicsWorldBackendBindingSnapshot,
-    material: PhysicsProviderBodyState['material']
-  ): PhysicsBodyMaterialSnapshot | null {
-    if (material === undefined || material === null) {
-      return null
-    }
-
-    const friction = material.friction ?? null
-    const restitution = material.restitution ?? null
-    const density = material.density ?? null
-
-    if (
-      !isNullableFiniteNumber(friction) ||
-      !isNullableFiniteNumber(restitution) ||
-      !isNullableFiniteNumber(density)
-    ) {
-      this.throwInvalidProviderStepResult(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        `Physics provider step result for backend "${backend.backendId}" contains an invalid body state material snapshot.`
+        (message) =>
+          this.throwInvalidProviderStepResult(
+            world,
+            activeBackend,
+            stepCount,
+            deltaSeconds,
+            backend,
+            message
+          )
       )
     }
-
-    return {
-      friction,
-      restitution,
-      density,
-    }
-  }
-
-  private toProviderBodyStateFilter(
-    world: InternalPhysicsWorldEntry,
-    activeBackend: RenderBackendState,
-    stepCount: number,
-    deltaSeconds: number,
-    backend: PhysicsWorldBackendBindingSnapshot,
-    filter: PhysicsProviderBodyState['filter']
-  ): PhysicsBodyFilterSnapshot | null {
-    if (filter === undefined || filter === null) {
-      return null
-    }
-
-    return {
-      collisionMemberships: this.toProviderBodyStateFilterGroups(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        filter.collisionMemberships,
-        'collisionMemberships'
-      ),
-      collisionFilters: this.toProviderBodyStateFilterGroups(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        filter.collisionFilters,
-        'collisionFilters'
-      ),
-      solverMemberships: this.toProviderBodyStateFilterGroups(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        filter.solverMemberships,
-        'solverMemberships'
-      ),
-      solverFilters: this.toProviderBodyStateFilterGroups(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        filter.solverFilters,
-        'solverFilters'
-      ),
-    }
-  }
-
-  private toProviderBodyStateFilterGroups(
-    world: InternalPhysicsWorldEntry,
-    activeBackend: RenderBackendState,
-    stepCount: number,
-    deltaSeconds: number,
-    backend: PhysicsWorldBackendBindingSnapshot,
-    groups: number[] | null | undefined,
-    field: string
-  ): number[] | null {
-    if (groups === undefined || groups === null) {
-      return null
-    }
-
-    if (
-      !Array.isArray(groups) ||
-      groups.some((group) => !Number.isInteger(group) || group < 0 || group > 15)
-    ) {
-      this.throwInvalidProviderStepResult(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        `Physics provider step result for backend "${backend.backendId}" contains an invalid body state filter ${field} snapshot.`
-      )
-    }
-
-    return [...groups]
-  }
-
-  private toProviderBodyStateBoolean(
-    world: InternalPhysicsWorldEntry,
-    activeBackend: RenderBackendState,
-    stepCount: number,
-    deltaSeconds: number,
-    backend: PhysicsWorldBackendBindingSnapshot,
-    value: boolean | null | undefined,
-    field: string
-  ): boolean | null {
-    if (value === undefined || value === null) {
-      return null
-    }
-
-    if (typeof value !== 'boolean') {
-      this.throwInvalidProviderStepResult(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        `Physics provider step result for backend "${backend.backendId}" contains an invalid body state ${field} value.`
-      )
-    }
-
-    return value
-  }
-
-  private toProviderBodyStateVector(
-    world: InternalPhysicsWorldEntry,
-    activeBackend: RenderBackendState,
-    stepCount: number,
-    deltaSeconds: number,
-    backend: PhysicsWorldBackendBindingSnapshot,
-    value: [number, number, number] | null | undefined,
-    field: string
-  ): [number, number, number] | null {
-    if (value === undefined || value === null) {
-      return null
-    }
-
-    if (
-      !Array.isArray(value) ||
-      value.length !== 3 ||
-      value.some((component) => !Number.isFinite(component))
-    ) {
-      this.throwInvalidProviderStepResult(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        `Physics provider step result for backend "${backend.backendId}" contains an invalid body state ${field} vector.`
-      )
-    }
-
-    return [value[0], value[1], value[2]]
   }
 
   private applyProviderContactEvents(
@@ -2716,32 +2409,28 @@ export class PhysicsManager implements LifecycleParticipant {
     }
 
     world.recentDebugLines = result.debugLines.map((line) => {
-      const from = this.toProviderDebugPoint(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
+      const invalid = (message: string): never =>
+        this.throwInvalidProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          message
+        )
+      const from = toProviderDebugPoint(
         line.from,
-        'from'
+        'from',
+        backend.backendId,
+        invalid
       )
-      const to = this.toProviderDebugPoint(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
+      const to = toProviderDebugPoint(
         line.to,
-        'to'
+        'to',
+        backend.backendId,
+        invalid
       )
-      const color = this.toProviderDebugColor(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        line.color
-      )
+      const color = toProviderDebugColor(line.color, backend.backendId, invalid)
 
       return {
         from,
@@ -2751,63 +2440,6 @@ export class PhysicsManager implements LifecycleParticipant {
         stepCount,
       }
     })
-  }
-
-  private toProviderDebugPoint(
-    world: InternalPhysicsWorldEntry,
-    activeBackend: RenderBackendState,
-    stepCount: number,
-    deltaSeconds: number,
-    backend: PhysicsWorldBackendBindingSnapshot,
-    point: [number, number, number],
-    field: 'from' | 'to'
-  ): [number, number, number] {
-    if (
-      !Array.isArray(point) ||
-      point.length !== 3 ||
-      point.some((value) => !Number.isFinite(value))
-    ) {
-      this.throwInvalidProviderStepResult(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        `Physics provider step result for backend "${backend.backendId}" contains an invalid debug line ${field} point.`
-      )
-    }
-
-    return [point[0], point[1], point[2]]
-  }
-
-  private toProviderDebugColor(
-    world: InternalPhysicsWorldEntry,
-    activeBackend: RenderBackendState,
-    stepCount: number,
-    deltaSeconds: number,
-    backend: PhysicsWorldBackendBindingSnapshot,
-    color: [number, number, number, number] | null | undefined
-  ): [number, number, number, number] | null {
-    if (color === undefined || color === null) {
-      return null
-    }
-
-    if (
-      !Array.isArray(color) ||
-      color.length !== 4 ||
-      color.some((value) => !Number.isFinite(value) || value < 0 || value > 1)
-    ) {
-      this.throwInvalidProviderStepResult(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        `Physics provider step result for backend "${backend.backendId}" contains an invalid debug line color.`
-      )
-    }
-
-    return [color[0], color[1], color[2], color[3]]
   }
 
   private applyProviderStepMetrics(
@@ -2834,111 +2466,20 @@ export class PhysicsManager implements LifecycleParticipant {
       )
     }
 
-    world.recentStepMetrics = {
-      totalMs: this.toProviderStepMetricValue(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        result.stepMetrics,
-        'totalMs'
-      ),
-      collisionDetectionMs: this.toProviderStepMetricValue(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        result.stepMetrics,
-        'collisionDetectionMs'
-      ),
-      broadPhaseMs: this.toProviderStepMetricValue(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        result.stepMetrics,
-        'broadPhaseMs'
-      ),
-      narrowPhaseMs: this.toProviderStepMetricValue(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        result.stepMetrics,
-        'narrowPhaseMs'
-      ),
-      solverMs: this.toProviderStepMetricValue(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        result.stepMetrics,
-        'solverMs'
-      ),
-      ccdMs: this.toProviderStepMetricValue(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        result.stepMetrics,
-        'ccdMs'
-      ),
-      islandConstructionMs: this.toProviderStepMetricValue(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        result.stepMetrics,
-        'islandConstructionMs'
-      ),
-      userChangesMs: this.toProviderStepMetricValue(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        result.stepMetrics,
-        'userChangesMs'
-      ),
-      backendId: backend.backendId,
+    world.recentStepMetrics = toProviderStepMetricsSnapshot(
+      result.stepMetrics,
+      backend.backendId,
       stepCount,
-    }
-  }
-
-  private toProviderStepMetricValue(
-    world: InternalPhysicsWorldEntry,
-    activeBackend: RenderBackendState,
-    stepCount: number,
-    deltaSeconds: number,
-    backend: PhysicsWorldBackendBindingSnapshot,
-    metrics: PhysicsProviderStepMetrics,
-    field: keyof PhysicsProviderStepMetrics
-  ): number | null {
-    const value = metrics[field]
-
-    if (value === undefined || value === null) {
-      return null
-    }
-
-    if (!Number.isFinite(value) || value < 0) {
-      this.throwInvalidProviderStepResult(
-        world,
-        activeBackend,
-        stepCount,
-        deltaSeconds,
-        backend,
-        `Physics provider step result for backend "${backend.backendId}" contains an invalid step metric ${field}.`
-      )
-    }
-
-    return value
+      (message) =>
+        this.throwInvalidProviderStepResult(
+          world,
+          activeBackend,
+          stepCount,
+          deltaSeconds,
+          backend,
+          message
+        )
+    )
   }
 
   private throwInvalidProviderStepResult(
@@ -3202,103 +2743,7 @@ export class PhysicsManager implements LifecycleParticipant {
   }
 
   private getWorldSimulationSnapshot(worldId: string): PhysicsWorldSimulationSnapshot {
-    return this.toWorldSimulationSnapshot(this.worlds.get(worldId)?.simulation ?? null)
-  }
-
-  private toWorldSimulationSnapshot(
-    simulation: PhysicsWorldSimulationDefinition | null
-  ): PhysicsWorldSimulationSnapshot {
-    return {
-      gravity: [
-        simulation?.gravity?.[0] ?? DEFAULT_PHYSICS_WORLD_SIMULATION.gravity[0],
-        simulation?.gravity?.[1] ?? DEFAULT_PHYSICS_WORLD_SIMULATION.gravity[1],
-        simulation?.gravity?.[2] ?? DEFAULT_PHYSICS_WORLD_SIMULATION.gravity[2],
-      ],
-      fixedTimeStepSeconds:
-        simulation?.fixedTimeStepSeconds ?? DEFAULT_PHYSICS_WORLD_SIMULATION.fixedTimeStepSeconds,
-      maxSubSteps: simulation?.maxSubSteps ?? DEFAULT_PHYSICS_WORLD_SIMULATION.maxSubSteps,
-    }
-  }
-
-  private toBodyShapeSnapshot(
-    shape: PhysicsBodyShapeDefinition | null
-  ): PhysicsBodyShapeSnapshot | null {
-    if (!shape) {
-      return null
-    }
-
-    if (shape.kind === 'box') {
-      return {
-        kind: 'box',
-        size: [...shape.size],
-      }
-    }
-
-    if (shape.kind === 'sphere') {
-      return {
-        kind: 'sphere',
-        radius: shape.radius,
-      }
-    }
-
-    return {
-      kind: 'capsule',
-      radius: shape.radius,
-      height: shape.height,
-    }
-  }
-
-  private toBodyMaterialSnapshot(
-    material: PhysicsBodyMaterialDefinition | null
-  ): PhysicsBodyMaterialSnapshot | null {
-    if (!material) {
-      return null
-    }
-
-    return {
-      friction: material.friction ?? null,
-      restitution: material.restitution ?? null,
-      density: material.density ?? null,
-    }
-  }
-
-  private toBodyFilterSnapshot(
-    filter: PhysicsBodyFilterDefinition | null
-  ): PhysicsBodyFilterSnapshot | null {
-    if (!filter) {
-      return null
-    }
-
-    return {
-      collisionMemberships: toBodyFilterGroupSnapshot(filter.collisionMemberships),
-      collisionFilters: toBodyFilterGroupSnapshot(filter.collisionFilters),
-      solverMemberships: toBodyFilterGroupSnapshot(filter.solverMemberships),
-      solverFilters: toBodyFilterGroupSnapshot(filter.solverFilters),
-    }
-  }
-
-  private toBodyActivationSnapshot(
-    activation: PhysicsBodyActivationDefinition | null
-  ): PhysicsBodyActivationSnapshot | null {
-    if (!activation) {
-      return null
-    }
-
-    return {
-      canSleep: activation.canSleep ?? null,
-      startAsleep: activation.startAsleep ?? null,
-      ccdEnabled: activation.ccdEnabled ?? null,
-    }
-  }
-
-  private toClonedBodyTransformSnapshot(
-    transform: PhysicsBodyTransformSnapshot
-  ): PhysicsBodyTransformSnapshot {
-    return {
-      position: [...transform.position],
-      rotation: [...transform.rotation],
-      scale: [...transform.scale],
-    }
+    return toWorldSimulationSnapshot(this.worlds.get(worldId)?.simulation ?? null)
   }
 
   private applyBodyTransformToRuntimeObject(
@@ -3314,18 +2759,6 @@ export class PhysicsManager implements LifecycleParticipant {
     object.scale.x = transform.scale[0]
     object.scale.y = transform.scale[1]
     object.scale.z = transform.scale[2]
-  }
-
-  private toBodyTransformSnapshot(object: {
-    position: { x: number; y: number; z: number }
-    rotation: { x: number; y: number; z: number }
-    scale: { x: number; y: number; z: number }
-  }): PhysicsBodyTransformSnapshot {
-    return {
-      position: [object.position.x, object.position.y, object.position.z],
-      rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
-      scale: [object.scale.x, object.scale.y, object.scale.z],
-    }
   }
 
   private recordDegradation(
@@ -3361,32 +2794,5 @@ export class PhysicsManager implements LifecycleParticipant {
   ): never {
     this.diagnosticsManager.recordError(payload)
     throw new CerebroError(payload)
-  }
-}
-
-function toBodyFilterGroupSnapshot(groups: number[] | null | undefined): number[] | null {
-  return Array.isArray(groups) ? [...groups] : null
-}
-
-function isNullableFiniteNumber(value: number | null): boolean {
-  return value === null || Number.isFinite(value)
-}
-
-function createPhysicsSupportState(
-  activeBackend: RenderBackendState,
-  featureEnabled: boolean
-): RenderFeatureSupportState {
-  if (!featureEnabled) {
-    return {
-      activeBackend,
-      mode: 'unsupported',
-      reason: 'PhysicsManager is disabled by config.features.physics.enabled.',
-    }
-  }
-
-  return {
-    activeBackend,
-    mode: 'native',
-    reason: null,
   }
 }
