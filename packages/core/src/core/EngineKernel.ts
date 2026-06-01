@@ -1,7 +1,6 @@
 import type {
   AnimationClipSnapshot,
   AnimationPlaybackOptions,
-  AnimationRandomTransitionMode,
   AnimationRandomTransitionOptions,
   AnimationSequenceOptions,
   AnimationState,
@@ -30,6 +29,18 @@ import type {
   PhysicsWorldDefinition,
 } from '../physics/types'
 import { createEngineModules, registerEngineLifecycle } from './EngineModules'
+import {
+  buildSceneSummary,
+  discardEngineModel,
+  disposeEngineLoadedModels,
+  getPreferredActiveClipName,
+  integrateEngineModel,
+  resolveAdjacentClipName,
+  resolveEngineContainer,
+  resolveRandomClipName,
+  toSceneBoundsSnapshot,
+  toSceneObjectSnapshot,
+} from './engine-kernel-helpers'
 import { SDK_VERSION } from './constants'
 import {
   CerebroError,
@@ -169,7 +180,7 @@ export class EngineKernel {
     container: EngineContainer,
     options: EngineOptions = {}
   ): Promise<EngineKernel> {
-    const resolvedContainer = resolveContainer(container)
+    const resolvedContainer = resolveEngineContainer(container)
     const kernel = new EngineKernel(resolvedContainer, options)
     await kernel.initialize()
     return kernel
@@ -1544,7 +1555,7 @@ export class EngineKernel {
       return null
     }
 
-    return this.toSceneObjectSnapshot(object)
+    return toSceneObjectSnapshot(object)
   }
 
   public getSceneBoundsByName(name: string): SceneBoundsSnapshot | null {
@@ -1555,12 +1566,7 @@ export class EngineKernel {
       return null
     }
 
-    const bounds = this.modules.boundsManager.calculate(object)
-    return {
-      center: [bounds.center.x, bounds.center.y, bounds.center.z],
-      size: [bounds.size.x, bounds.size.y, bounds.size.z],
-      maxDim: bounds.maxDim,
-    }
+    return toSceneBoundsSnapshot(this.modules.boundsManager.calculate(object))
   }
 
   public serializeScene(): SceneSerializationSnapshot {
@@ -1775,11 +1781,7 @@ export class EngineKernel {
   }
 
   private integrateModel(model: Object3D): void {
-    this.modules.objectManager.add(model)
-    this.loadedModels.add(model)
-    this.modules.animationManager.registerObject(model)
-    const bounds = this.modules.boundsManager.calculate(model)
-    this.modules.lightingManager.adjustToBounds(bounds)
+    const bounds = integrateEngineModel(model, this.modules, this.loadedModels)
     this.syncSceneDiagnostics()
 
     this.context.eventBus.emit('modelBoundsCalculated', {
@@ -1790,31 +1792,8 @@ export class EngineKernel {
     })
   }
 
-  private toSceneObjectSnapshot(object: Object3D): SceneObjectSnapshot {
-    return {
-      name: object.name.length > 0 ? object.name : null,
-      type: object.type,
-      visible: object.visible,
-      childCount: object.children.length,
-    }
-  }
-
   private buildSceneSummary(): SceneSummary {
-    const sceneGraph = this.modules.sceneManager.sceneGraph
-    let totalObjects = 0
-
-    sceneGraph.traverse(() => {
-      totalObjects += 1
-    })
-
-    return {
-      rootChildren: sceneGraph.children.length,
-      totalObjects,
-      loadedModelCount: this.loadedModels.size,
-      loadedModelNames: [...this.loadedModels]
-        .map((model) => model.name)
-        .filter((name): name is string => name.length > 0),
-    }
+    return buildSceneSummary(this.modules.sceneManager.sceneGraph, this.loadedModels)
   }
 
   private syncSceneDiagnostics(): void {
@@ -1898,25 +1877,11 @@ export class EngineKernel {
 
   private resolveAdjacentClipName(object: Object3D, direction: 1 | -1): string | null {
     const clips = this.modules.animationManager.listClips(object)
-
-    if (clips.length === 0) {
-      return null
-    }
-
-    const activeClipName = this.getPreferredActiveClipName(object)
-
-    if (!activeClipName) {
-      return clips[0]?.name ?? null
-    }
-
-    const activeClipIndex = clips.findIndex((clip) => clip.name === activeClipName)
-
-    if (activeClipIndex < 0) {
-      return clips[0]?.name ?? null
-    }
-
-    const nextIndex = (activeClipIndex + direction + clips.length) % clips.length
-    return clips[nextIndex]?.name ?? null
+    return resolveAdjacentClipName(
+      clips,
+      this.getPreferredActiveClipName(object),
+      direction
+    )
   }
 
   private resolveRandomClipName(
@@ -1924,83 +1889,26 @@ export class EngineKernel {
     options?: AnimationRandomTransitionOptions
   ): string | null {
     const clips = this.modules.animationManager.listClips(object)
-
-    if (clips.length === 0) {
-      return null
-    }
-
-    const activeClipName = this.getPreferredActiveClipName(object)
-    const randomMode = this.resolveRandomTransitionMode(options)
-    const idleCandidateClips =
-      randomMode === 'idle-only'
-        ? clips.filter((clip) => clip.playing !== true && clip.paused !== true)
-        : []
-    const nonCurrentCandidateClips =
-      clips.length > 1 && activeClipName && randomMode !== 'allow-current'
-        ? clips.filter((clip) => clip.name !== activeClipName)
-        : clips
-    const candidateClips =
-      idleCandidateClips.length > 0 ? idleCandidateClips : nonCurrentCandidateClips
-
-    const resolvedCandidates = candidateClips.length > 0 ? candidateClips : clips
-    const sampledRandomValue = Math.random()
-    const randomValue = Number.isFinite(sampledRandomValue) ? sampledRandomValue : 0
-    const clipIndex = Math.min(
-      resolvedCandidates.length - 1,
-      Math.max(0, Math.floor(randomValue * resolvedCandidates.length))
+    return resolveRandomClipName(
+      clips,
+      this.getPreferredActiveClipName(object),
+      options
     )
-
-    return resolvedCandidates[clipIndex]?.name ?? null
-  }
-
-  private resolveRandomTransitionMode(
-    options?: AnimationRandomTransitionOptions
-  ): AnimationRandomTransitionMode {
-    if (options?.mode) {
-      return options.mode
-    }
-
-    return options?.allowCurrentClip === true ? 'allow-current' : 'avoid-current'
   }
 
   private getPreferredActiveClipName(object: Object3D): string | null {
-    const activeClips = this.modules.animationManager.state.activeClips.filter(
-      (clip) => clip.objectId === object.uuid
+    return getPreferredActiveClipName(
+      this.modules.animationManager.state.activeClips,
+      object.uuid
     )
-
-    if (activeClips.length === 0) {
-      return null
-    }
-
-    return activeClips[activeClips.length - 1]?.clipName ?? null
   }
 
   private disposeLoadedModels(): number {
-    this.modules.animationManager.stopAll()
-    this.modules.highlightManager.clear()
-    this.modules.selectionManager.clear()
-    this.modules.gizmoManager.detach()
-    this.modules.shadowManager.clearAll()
-    this.modules.textureManager.clearAll()
-    this.modules.materialManager.clearAllScopes()
-    this.modules.measurementManager.clearAll()
-    this.modules.annotationManager.clearAll()
-    this.modules.overlayManager.clearAll()
-
-    const models = [...this.loadedModels]
-    models.forEach((model) => {
-      this.modules.animationManager.unregisterObject(model)
-      this.modules.objectManager.disposeObject(model)
-      this.modules.modelLoaderManager.releaseLoadedModel(model)
-      this.loadedModels.delete(model)
-    })
-
-    return models.length
+    return disposeEngineLoadedModels(this.modules, this.loadedModels)
   }
 
   private discardUnintegratedModel(model: Object3D): void {
-    this.modules.objectManager.disposeObject(model)
-    this.modules.modelLoaderManager.releaseLoadedModel(model)
+    discardEngineModel(model, this.modules)
   }
 
   private assertRunning(action: string): void {
@@ -2050,27 +1958,5 @@ export class EngineKernel {
     this.runtimeState = state
     this.context.diagnosticsManager.setEngineState(state)
   }
-}
-
-function resolveContainer(container: EngineContainer): HTMLElement {
-  if (typeof container !== 'string') {
-    return container
-  }
-
-  const element = document.getElementById(container)
-
-  if (!element) {
-    throw new CerebroError({
-      code: CORE_ERROR_CODES.CONTAINER_NOT_FOUND,
-      level: 'fatal',
-      message: `Specified DOM container not found: ${container}`,
-      module: 'EngineKernel',
-      phase: 'init',
-      action: 'resolveContainer',
-      context: { container },
-    })
-  }
-
-  return element
 }
 
