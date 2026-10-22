@@ -6,11 +6,23 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import {
-  CdpClient, createChildProcessState, removeBrowserProfile, terminateChildProcess,
+  CdpClient, createChildProcessState, parseTaskkillTerminatedPids, removeBrowserProfile, terminateChildProcess,
 } from './browser-smoke-utils.mjs'
 
 const startedAt = Date.now()
 let checks = 0
+
+for (const output of [
+  `SUCCESS: The process with PID 123 (child process of PID 456) has been terminated.\nSUCCESS: The process with PID 456 (child process of PID ${process.pid}) has been terminated.`,
+  `成功: 已终止 PID 为 123 (属于 PID 456 子进程)的进程。\n成功: 已终止 PID 为 456 (属于 PID ${process.pid} 子进程)的进程。`,
+  `���: PID �� 123 (PID 456) ���\n���: PID �� 456 (PID ${process.pid}) ���`,
+]) {
+  assert.deepEqual(parseTaskkillTerminatedPids(output, 456), [123, 456])
+}
+for (const output of ['', 'SUCCESS', 'SUCCESS: PID 123 terminated.', `SUCCESS: PID ${process.pid} terminated.`]) {
+  assert.throws(() => parseTaskkillTerminatedPids(output, 456), /Cannot verify|did not confirm/)
+}
+checks += 1
 
 class FakeSocket extends EventTarget {
   readyState = 1

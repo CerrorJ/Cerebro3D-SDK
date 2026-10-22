@@ -385,23 +385,24 @@ async function terminateOwnedProcessTree(child, state) {
   const pid = child.pid
   let ownedPids = []
   let failure
+  let terminationOutput = null
   try {
     if (pid !== undefined) {
       if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) throw new Error('Invalid owned child PID.')
       if (state.exited) throw new Error('Owned child exited before process-tree inventory; descendants cannot be verified safely.')
-      ownedPids = await snapshotProcessTree(pid)
-      // Never reuse an exited child's numeric PID as authority over a new process.
-      if (state.exited) throw new Error('Owned child exited during process-tree inventory; refusing stale-PID cleanup.')
-      if (!state.exited) {
-        if (process.platform === 'win32') {
-          // Kill while the owned parent still exists: killing only Chrome's
-          // parent first can orphan renderers which retain inherited pipe handles.
-          try { await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F']) }
-          catch (error) { if (ownedPids.some(processExists)) throw error }
-        } else {
-          for (const ownedPid of [...ownedPids].reverse()) {
-            try { process.kill(ownedPid, 'SIGTERM') } catch (error) { if (error.code !== 'ESRCH') throw error }
-          }
+      if (process.platform === 'win32') {
+        // taskkill /T performs native enumeration and termination together.
+        // Avoid WMI cold-start queries and preserve the native per-process
+        // receipts, then verify every reported terminated PID is actually gone.
+        // https://learn.microsoft.com/windows-server/administration/windows-commands/taskkill
+        if (state.exited) throw new Error('Owned child exited before native tree termination; refusing stale-PID cleanup.')
+        terminationOutput = await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F'])
+        ownedPids = parseTaskkillTerminatedPids(terminationOutput, pid)
+      } else {
+        ownedPids = await snapshotProcessTree(pid)
+        if (state.exited) throw new Error('Owned child exited during process-tree inventory; refusing stale-PID cleanup.')
+        for (const ownedPid of [...ownedPids].reverse()) {
+          try { process.kill(ownedPid, 'SIGTERM') } catch (error) { if (error.code !== 'ESRCH') throw error }
         }
       }
       let survivors = await waitForProcessesExit(ownedPids, 2_000)
@@ -430,7 +431,9 @@ async function terminateOwnedProcessTree(child, state) {
     throw failure ?? new Error(`Owned process ${pid ?? 'spawn failure'} did not close after termination.`)
   }
   if (failure) throw failure
-  state.cleanupVerification = { rootPid: pid ?? null, ownedPids, closed: true, verifiedAt: new Date().toISOString() }
+  state.cleanupVerification = { rootPid: pid ?? null, ownedPids, closed: true,
+    inventory: process.platform === 'win32' ? 'taskkill-native-tree' : 'ps-parent-tree',
+    terminationOutput, verifiedAt: new Date().toISOString() }
 }
 
 function destroyChildStdio(child) {
@@ -440,10 +443,7 @@ function destroyChildStdio(child) {
 }
 
 async function snapshotProcessTree(pid) {
-  const output = process.platform === 'win32'
-    ? await cleanupCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId,$_.ParentProcessId }"])
-    : await cleanupCommand('ps', ['-eo', 'pid=,ppid='])
+  const output = await cleanupCommand('ps', ['-eo', 'pid=,ppid='])
   const rows = output.trim().split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number))
   const owned = new Set([pid])
   let changed = true
@@ -457,6 +457,25 @@ async function snapshotProcessTree(pid) {
     }
   }
   return [...owned]
+}
+
+export function parseTaskkillTerminatedPids(output, rootPid) {
+  const pids = new Set()
+  for (const line of output.split(/\r?\n/).map((value) => value.trim()).filter(Boolean)) {
+    // English: "... PID 123 (child process of PID 456) ..."
+    // Chinese: "... PID 为 123 (属于 PID 456 子进程)..."
+    // OEM decoding may replace localized characters; ASCII PID and decimal
+    // digits remain intact. Only the FIRST PID is the terminated process;
+    // later PIDs identify its parent, which may be this runner itself.
+    const match = /\bPID\b[^\d\r\n]*(\d+)\b/i.exec(line)
+    const pid = match ? Number(match[1]) : NaN
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) {
+      throw new Error(`Cannot verify native taskkill output: ${line}`)
+    }
+    pids.add(pid)
+  }
+  if (!pids.has(rootPid)) throw new Error('Native taskkill output did not confirm termination of the owned root PID.')
+  return [...pids]
 }
 
 function processExists(pid) {
@@ -488,18 +507,24 @@ function cleanupCommand(command, args) {
     const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let output = ''
     let errorOutput = ''
+    let outputTruncated = false
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
       child.stdout.destroy()
       child.stderr.destroy()
       rejectPromise(new Error(`Cleanup command ${command} timed out.`))
     }, 10_000)
-    child.stdout.on('data', (chunk) => { output = (output + chunk).slice(-1_000_000) })
+    child.stdout.on('data', (chunk) => {
+      const next = output + chunk
+      if (next.length > 1_000_000) outputTruncated = true
+      output = next.slice(-1_000_000)
+    })
     child.stderr.on('data', (chunk) => { errorOutput = (errorOutput + chunk).slice(-8_000) })
     child.on('error', (error) => { clearTimeout(timer); rejectPromise(error) })
     child.on('close', (code) => {
       clearTimeout(timer)
-      if (code === 0) resolvePromise(output)
+      if (code === 0 && !outputTruncated) resolvePromise(output)
+      else if (outputTruncated) rejectPromise(new Error(`Cleanup command ${command} output exceeded the verification limit.`))
       else rejectPromise(new Error(`Cleanup command ${command} exited ${code}: ${errorOutput}`))
     })
   })
