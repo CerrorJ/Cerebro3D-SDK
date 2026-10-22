@@ -12,15 +12,18 @@ import {
 const startedAt = Date.now()
 let checks = 0
 
+const parserRootPid = process.pid + 1
+const parserChildPid = process.pid + 2
 for (const output of [
-  `SUCCESS: The process with PID 123 (child process of PID 456) has been terminated.\nSUCCESS: The process with PID 456 (child process of PID ${process.pid}) has been terminated.`,
-  `成功: 已终止 PID 为 123 (属于 PID 456 子进程)的进程。\n成功: 已终止 PID 为 456 (属于 PID ${process.pid} 子进程)的进程。`,
-  `���: PID �� 123 (PID 456) ���\n���: PID �� 456 (PID ${process.pid}) ���`,
+  `SUCCESS: The process with PID ${parserChildPid} (child process of PID ${parserRootPid}) has been terminated.\nSUCCESS: The process with PID ${parserRootPid} (child process of PID ${process.pid}) has been terminated.`,
+  `成功: 已终止 PID 为 ${parserChildPid} (属于 PID ${parserRootPid} 子进程)的进程。\n成功: 已终止 PID 为 ${parserRootPid} (属于 PID ${process.pid} 子进程)的进程。`,
+  `���: PID �� ${parserChildPid} (PID ${parserRootPid}) ���\n���: PID �� ${parserRootPid} (PID ${process.pid}) ���`,
 ]) {
-  assert.deepEqual(parseTaskkillTerminatedPids(output, 456), [123, 456])
+  assert.deepEqual(parseTaskkillTerminatedPids(output, parserRootPid), [parserChildPid, parserRootPid])
 }
-for (const output of ['', 'SUCCESS', 'SUCCESS: PID 123 terminated.', `SUCCESS: PID ${process.pid} terminated.`]) {
-  assert.throws(() => parseTaskkillTerminatedPids(output, 456), /Cannot verify|did not confirm/)
+for (const output of ['', 'SUCCESS', `SUCCESS: PID ${parserChildPid} terminated.`, `SUCCESS: PID ${process.pid} terminated.`,
+  `SUCCESS: PID -${parserRootPid} terminated.`, `SUCCESS: PID ${parserRootPid}.5 terminated.`]) {
+  assert.throws(() => parseTaskkillTerminatedPids(output, parserRootPid), /Cannot verify|did not confirm/)
 }
 checks += 1
 

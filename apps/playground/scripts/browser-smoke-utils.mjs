@@ -467,7 +467,7 @@ export function parseTaskkillTerminatedPids(output, rootPid) {
     // OEM decoding may replace localized characters; ASCII PID and decimal
     // digits remain intact. Only the FIRST PID is the terminated process;
     // later PIDs identify its parent, which may be this runner itself.
-    const match = /\bPID\b[^\d\r\n]*(\d+)\b/i.exec(line)
+    const match = /\bPID\b(?:[ \t]|[^\x00-\x7F])*(\d+)(?=[ \t(]|$)/i.exec(line)
     const pid = match ? Number(match[1]) : NaN
     if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) {
       throw new Error(`Cannot verify native taskkill output: ${line}`)
