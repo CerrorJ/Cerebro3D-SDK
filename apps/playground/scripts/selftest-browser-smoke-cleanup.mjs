@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import {
-  CdpClient, createChildProcessState, parseProcessSnapshot, parseTaskkillTerminatedPids,
+  CdpClient, collectWindowsProcessIdentities, createChildProcessState, parseProcessSnapshot, parseTaskkillTerminatedPids,
   removeBrowserProfile, snapshotWindowsProcesses, terminateChildProcess, validateTaskkillResult, verifyWindowsCleanupEvidence,
 } from './browser-smoke-utils.mjs'
 
@@ -68,14 +68,23 @@ assert.throws(() => validateTaskkillResult(race, parserRootPid,
   [[parserChildPid, process.pid]]), /Conflicting/)
 checks += 1
 
-assert.deepEqual(parseProcessSnapshot('0 0\r\n123 0\r\n456 123\r\n'), [[0, 0], [123, 0], [456, 123]])
-for (const invalid of ['', 'garbage', '123 0\n123 4', '-1 0', '999999999999999999 0']) {
+assert.deepEqual(parseProcessSnapshot('0 0 -\r\n123 0 134371399288731389\r\n456 123 134371399288731390\r\n'),
+  [[0, 0, null], [123, 0, '134371399288731389'], [456, 123, '134371399288731390']])
+for (const invalid of ['', 'garbage', '123 0 1\n123 4 2', '-1 0 1', '999999999999999999 0 1', '123 0 0', '123 0 18446744073709551616']) {
   assert.throws(() => parseProcessSnapshot(invalid))
 }
 if (process.platform === 'win32') {
   const rows = await snapshotWindowsProcesses()
   assert.ok(rows.some(([pid]) => pid === process.pid))
 }
+const timeRoot = '134371399288731389'
+const identityTree = [[123, 1, timeRoot], [456, 123, '134371399288731388'],
+  [789, 123, '134371399288731390'], [790, 456, '134371399288731391']]
+assert.deepEqual([...collectWindowsProcessIdentities(identityTree, new Map([[123, timeRoot]]))],
+  [[123, timeRoot], [789, '134371399288731390']])
+// A reused parent PID must not seed ownership of its unrelated new children.
+assert.deepEqual([...collectWindowsProcessIdentities([[123, 1, '134371399288731400'], [456, 123, '134371399288731401']],
+  new Map([[123, timeRoot]]))], [[123, timeRoot]])
 checks += 1
 
 class FakeSocket extends EventTarget {
@@ -123,6 +132,25 @@ const sentinel = spawn(process.execPath, ['-e', 'console.log("ready"); setInterv
 const sentinelState = createChildProcessState(sentinel)
 try {
   await once(sentinel.stdout, 'data')
+  if (process.platform === 'win32') {
+    const newerRoot = spawn(process.execPath, ['-e', 'console.log("ready"); setInterval(() => {}, 1000)'], {
+      stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    })
+    const newerState = createChildProcessState(newerRoot)
+    try {
+      await once(newerRoot.stdout, 'data')
+      const nativeRows = await snapshotWindowsProcesses({ phase: 'identity-sentinel', rootPid: newerRoot.pid })
+      const rootRow = nativeRows.find(([pid]) => pid === newerRoot.pid)
+      const sentinelRow = nativeRows.find(([pid]) => pid === sentinel.pid)
+      assert.ok(BigInt(sentinelRow[2]) < BigInt(rootRow[2]))
+      const stalePpidRows = [rootRow, [sentinel.pid, newerRoot.pid, sentinelRow[2]]]
+      assert.deepEqual([...collectWindowsProcessIdentities(stalePpidRows,
+        new Map([[newerRoot.pid, rootRow[2]]])).keys()], [newerRoot.pid])
+      await terminateChildProcess(newerRoot, newerState)
+      assert.ok(!newerState.cleanupVerification.ownedPids.includes(sentinel.pid))
+      assert.doesNotThrow(() => process.kill(sentinel.pid, 0))
+    } finally { await terminateChildProcess(newerRoot, newerState) }
+  }
   const exited = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true })
   await once(exited, 'close')
   const objectiveResult = { code: 255, signal: null, truncated: false,
@@ -130,30 +158,73 @@ try {
     stderr: `ERROR: The process with PID ${sentinel.pid} (child process of PID ${exited.pid}) could not be terminated.\nReason: The request is not supported.\n`,
   }
   assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
-    [[exited.pid, process.pid], [sentinel.pid, exited.pid]], objectiveResult, []), /surviving PIDs/)
+    [[exited.pid, process.pid, '100'], [sentinel.pid, exited.pid, '200']], objectiveResult,
+    [[sentinel.pid, exited.pid, '200']]), /surviving PIDs/)
   assert.doesNotThrow(() => process.kill(sentinel.pid, 0))
   const rootOnly = { ...objectiveResult, stderr: '' }
-  assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
-    [[exited.pid, process.pid]], rootOnly, [[sentinel.pid, exited.pid]]), /post-snapshot/)
+  // An old process can retain a PPID that has since been reused by this newer
+  // root. Its earlier FILETIME proves that it is unrelated, despite being live.
+  const olderSentinel = [[exited.pid, process.pid, '200'], [sentinel.pid, exited.pid, '100']]
+  assert.deepEqual([...collectWindowsProcessIdentities(olderSentinel, new Map([[exited.pid, '200']]))],
+    [[exited.pid, '200']])
+  assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid, olderSentinel, rootOnly,
+    [[sentinel.pid, exited.pid, '100']]), [exited.pid])
+  assert.doesNotThrow(() => process.kill(sentinel.pid, 0))
+  // The numeric PID is live, but the old owned identity is gone. It must never
+  // be queried as the old process or used to seed its unrelated new children.
+  const reusedEvidence = {}
   assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
-    [[exited.pid, process.pid]], rootOnly, []), [exited.pid])
+    [[exited.pid, process.pid, '100'], [sentinel.pid, exited.pid, '200']], rootOnly,
+    [[sentinel.pid, exited.pid, '300']], reusedEvidence), [exited.pid, sentinel.pid])
+  assert.equal(reusedEvidence.reusedRows[0].pid, sentinel.pid)
+  assert.equal(reusedEvidence.reusedRows[0].status, 'reused')
+  const identityOriginalKill = process.kill
+  try {
+    process.kill = (pid, signal) => {
+      if (pid === sentinel.pid) throw new Error('reused PID must not be queried or signalled')
+      return identityOriginalKill(pid, signal)
+    }
+    assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
+      [[exited.pid, process.pid, '100'], [sentinel.pid, exited.pid, '200']], rootOnly,
+      [[sentinel.pid, exited.pid, '300']]), [exited.pid, sentinel.pid])
+  } finally { process.kill = identityOriginalKill }
+  // Unreadable creation time is safe only when liveness proves the entire
+  // potential branch has exited. A live/unknown child or grandchild rejects.
+  assert.throws(() => collectWindowsProcessIdentities([[exited.pid, process.pid, '100'],
+    [sentinel.pid, exited.pid, null]], new Map([[exited.pid, '100']])), /creation identity/)
+  assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid, '100']], objectiveResult, []), /could not determine PID liveness or identity/)
+  checks += 1
+  assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid, '100']], rootOnly, [[sentinel.pid, exited.pid, '200']]), /post-snapshot/)
+  assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid, '100']], rootOnly, []), [exited.pid])
   // Toolhelp can retain exited process objects. A row is a candidate to query,
   // not proof of liveness; both known and newly discovered exited rows are safe.
   const exitedEvidence = {}
   assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
-    [[exited.pid, process.pid]], rootOnly, [[exited.pid, process.pid]], exitedEvidence), [exited.pid])
-  assert.deepEqual(exitedEvidence.postSnapshotExitedRows, [[exited.pid, process.pid]])
+    [[exited.pid, process.pid, '100']], rootOnly, [[exited.pid, process.pid, '100']], exitedEvidence), [exited.pid])
+  assert.deepEqual(exitedEvidence.postSnapshotExitedRows, [[exited.pid, process.pid, '100']])
   assert.deepEqual(exitedEvidence.postLiveRows, [])
   const anotherExited = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true })
   await once(anotherExited, 'close')
+  const ghostRows = [[exited.pid, process.pid, '100'], [anotherExited.pid, exited.pid, null]]
+  const ghostTree = collectWindowsProcessIdentities(ghostRows, new Map([[exited.pid, '100']]))
+  assert.deepEqual([...ghostTree], [[exited.pid, '100']])
+  assert.deepEqual(ghostTree.ignoredExitedRows, [[anotherExited.pid, exited.pid, null]])
+  assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid, ghostRows,
+    { ...rootOnly, stderr: `ERROR: The process with PID ${anotherExited.pid} (child process of PID ${exited.pid}) could not be terminated.\nReason: The request is not supported.\n` },
+    [[anotherExited.pid, exited.pid, null]]), [exited.pid, anotherExited.pid])
+  assert.throws(() => collectWindowsProcessIdentities([...ghostRows,
+    [sentinel.pid, anotherExited.pid, '200']], new Map([[exited.pid, '100']])), /creation identity/)
   const discoveredExited = {}
   assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
-    [[exited.pid, process.pid]], rootOnly, [[anotherExited.pid, exited.pid]], discoveredExited), [exited.pid])
-  assert.deepEqual(discoveredExited.postSnapshotExitedRows, [[anotherExited.pid, exited.pid]])
+    [[exited.pid, process.pid, '100']], rootOnly, [[anotherExited.pid, exited.pid, '200']], discoveredExited), [exited.pid])
+  assert.deepEqual(discoveredExited.postSnapshotExitedRows, [[anotherExited.pid, exited.pid, '200']])
   const liveEvidence = {}
   assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
-    [[exited.pid, process.pid]], rootOnly, [[sentinel.pid, exited.pid]], liveEvidence), /live owned descendants/)
-  assert.deepEqual(liveEvidence.postLiveRows, [[sentinel.pid, exited.pid]])
+    [[exited.pid, process.pid, '100']], rootOnly, [[sentinel.pid, exited.pid, '200']], liveEvidence), /live owned descendants/)
+  assert.deepEqual(liveEvidence.postLiveRows, [[sentinel.pid, exited.pid, '200']])
   const originalKill = process.kill
   const unknownEvidence = {}
   try {
@@ -162,7 +233,7 @@ try {
       return originalKill(pid, signal)
     }
     assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
-      [[exited.pid, process.pid]], rootOnly, [[exited.pid, process.pid]], unknownEvidence), /could not determine PID liveness/)
+      [[exited.pid, process.pid, '100']], rootOnly, [[exited.pid, process.pid, '100']], unknownEvidence), /could not determine PID liveness/)
   } finally { process.kill = originalKill }
   assert.equal(unknownEvidence.liveness[0].status, 'unknown')
   assert.equal(unknownEvidence.liveness[0].queryError.code, 'EPERM')

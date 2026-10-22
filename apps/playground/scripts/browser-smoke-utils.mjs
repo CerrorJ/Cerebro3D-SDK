@@ -388,22 +388,26 @@ async function terminateOwnedProcessTree(child, state) {
   let failure
   let terminationOutput = null
   let windowsPreSnapshot = null
+  let windowsPreIdentities = null
   try {
     if (pid !== undefined) {
       if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) throw new Error('Invalid owned child PID.')
       if (state.exited) throw new Error('Owned child exited before process-tree inventory; descendants cannot be verified safely.')
       if (process.platform === 'win32') {
-        windowsPreSnapshot = await snapshotWindowsProcesses()
+        windowsPreSnapshot = await snapshotWindowsProcesses({ phase: 'pre', rootPid: pid })
         if (!windowsPreSnapshot.some(([entryPid]) => entryPid === pid)) {
           throw new Error('Owned root was missing from the native pre-termination snapshot.')
         }
         if (state.exited) throw new Error('Owned child exited before native tree termination; refusing stale-PID cleanup.')
+        windowsPreIdentities = collectWindowsProcessIdentities(windowsPreSnapshot, new Map([
+          [pid, requireCreationTime(windowsPreSnapshot.find(([entryPid]) => entryPid === pid))],
+        ]))
         const result = await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F'], { captureResult: true })
         state.terminationResult = result
         terminationOutput = result.stdout
         try {
           const reported = validateTaskkillResult(result, pid, windowsPreSnapshot)
-          ownedPids = [...new Set([...collectDescendantPids(windowsPreSnapshot, [pid]), ...reported])]
+          ownedPids = [...new Set([...windowsPreIdentities.keys(), ...reported])]
         }
         catch (error) {
           error.message += ` Native taskkill result: ${JSON.stringify(result)}`
@@ -416,7 +420,9 @@ async function terminateOwnedProcessTree(child, state) {
           try { process.kill(ownedPid, 'SIGTERM') } catch (error) { if (error.code !== 'ESRCH') throw error }
         }
       }
-      let survivors = await waitForProcessesExit(ownedPids, 2_000)
+      // Windows liveness is checked after its post-snapshot has established
+      // creation identity. A bare PID could now belong to another process.
+      let survivors = process.platform === 'win32' ? [] : await waitForProcessesExit(ownedPids, 2_000)
       if (survivors.length && process.platform !== 'win32' && !state.exited) {
         for (const ownedPid of survivors) {
           try { process.kill(ownedPid, 'SIGKILL') } catch (error) { if (error.code !== 'ESRCH') throw error }
@@ -425,7 +431,7 @@ async function terminateOwnedProcessTree(child, state) {
       }
       if (survivors.length) throw new Error(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
       if (process.platform === 'win32') {
-        const postSnapshot = await snapshotWindowsProcesses()
+        const postSnapshot = await snapshotWindowsProcesses({ phase: 'post', rootPid: pid })
         state.nativeSnapshotEvidence = { boundary: 'native-pre-post-snapshot' }
         verifyWindowsCleanupEvidence(pid, windowsPreSnapshot, state.terminationResult, postSnapshot, state.nativeSnapshotEvidence)
       }
@@ -496,40 +502,97 @@ export function parseTaskkillTerminatedPids(output, rootPid) {
   return [...pids]
 }
 
-export async function snapshotWindowsProcesses() {
+export async function snapshotWindowsProcesses({ phase = 'standalone', rootPid = null } = {}) {
   if (process.platform !== 'win32') throw new Error('Toolhelp32 snapshots require Windows.')
   const script = fileURLToPath(new URL('./windows-process-snapshot.ps1', import.meta.url))
-  const output = await cleanupCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { timeoutMs: 30_000 })
-  return parseProcessSnapshot(output)
+  const started = Date.now()
+  const timeoutMs = 60_000
+  console.log(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'start', timeoutMs })}`)
+  try {
+    const output = await cleanupCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
+      timeoutMs, onSpawn: (snapshotPid) => console.log(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'process-created', snapshotPid, elapsedMs: Date.now() - started })}`),
+    })
+    const rows = parseProcessSnapshot(output)
+    console.log(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'complete', elapsedMs: Date.now() - started, rows: rows.length })}`)
+    return rows
+  } catch (error) {
+    error.message = `Native snapshot ${phase} root=${rootPid} elapsed=${Date.now() - started}ms timeout=${timeoutMs}ms: ${error.message}`
+    console.error(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'failed', elapsedMs: Date.now() - started, timeoutMs, error: error.message })}`)
+    throw error
+  }
 }
 
 export function parseProcessSnapshot(output) {
   const rows = []
   const seen = new Set()
   for (const line of output.split(/\r?\n/).map((value) => value.trim()).filter(Boolean)) {
-    const match = /^(\d+)\s+(\d+)$/.exec(line)
+    const match = /^(\d+)\s+(\d+)\s+([1-9]\d*|-)$/.exec(line)
     const pid = Number(match?.[1])
     const parentPid = Number(match?.[2])
     if (!match || !Number.isSafeInteger(pid) || !Number.isSafeInteger(parentPid) || seen.has(pid)) {
       throw new Error(`Invalid native process snapshot row: ${line}`)
     }
     seen.add(pid)
-    rows.push([pid, parentPid])
+    const created = match[3] === '-' ? null : match[3]
+    if (created !== null && BigInt(created) > 18446744073709551615n) throw new Error('Native creation FILETIME was out of range.')
+    rows.push([pid, parentPid, created])
   }
   if (!rows.length) throw new Error('Native process snapshot was empty.')
   return rows
 }
 
 export function collectDescendantPids(rows, seeds) {
-  const owned = new Set(seeds)
+  return [...collectWindowsProcessIdentities(rows, new Map(seeds.map((pid) => [pid,
+    requireCreationTime(rows.find(([entryPid]) => entryPid === pid)),
+  ]))).keys()]
+}
+
+function requireCreationTime(row) {
+  if (!row || typeof row[2] !== 'string' || !/^[1-9]\d*$/.test(row[2])) {
+    throw new Error(`Cannot verify owned process creation identity: ${JSON.stringify(row ?? null)}`)
+  }
+  return row[2]
+}
+
+export function collectWindowsProcessIdentities(rows, seeds) {
+  const byPid = new Map(rows.map((row) => [row[0], row]))
+  const owned = new Map(seeds)
+  owned.ignoredExitedRows = []
+  const ignoreExitedUnknown = (row, floor, visited = new Set()) => {
+    if (visited.has(row[0])) return
+    visited.add(row[0])
+    if (processExists(row[0])) requireCreationTime([row[0], row[1], null])
+    owned.ignoredExitedRows.push(row)
+    // Do not lose a potentially live grandchild behind an exited row whose
+    // creation time is unavailable. Only an entirely exited potential branch
+    // may be ignored; unknown/live descendants remain fail-closed.
+    for (const candidate of rows) {
+      if (candidate[1] !== row[0] || (candidate[2] && BigInt(candidate[2]) < BigInt(floor))) continue
+      ignoreExitedUnknown(candidate, floor, visited)
+    }
+  }
   let changed = true
   while (changed) {
     changed = false
-    for (const [pid, parentPid] of rows) {
-      if (pid > 0 && owned.has(parentPid) && !owned.has(pid)) { owned.add(pid); changed = true }
+    for (const row of rows) {
+      const [pid, parentPid, created] = row
+      if (pid <= 0 || !owned.has(parentPid)) continue
+      // A seed denotes one immutable process identity. A new process reusing
+      // that PID cannot replace the seed merely because an old PPID matches.
+      if (owned.has(pid) && created !== null && owned.get(pid) !== created) continue
+      const expectedParent = owned.get(parentPid)
+      const currentParent = byPid.get(parentPid)
+      // A reused parent PID does not make its new children descendants of the
+      // old owned process. Missing rows retain the previously known identity.
+      if (currentParent?.[2] && currentParent[2] !== expectedParent) continue
+      if (created === null) { ignoreExitedUnknown(row, expectedParent); continue }
+      const childTime = requireCreationTime(row)
+      if (currentParent && currentParent[2] === null && processExists(parentPid)) requireCreationTime(currentParent)
+      if (BigInt(childTime) < BigInt(expectedParent)) continue
+      if (!owned.has(pid) || owned.get(pid) !== created) { owned.set(pid, created); changed = true }
     }
   }
-  return [...owned]
+  return owned
 }
 
 export function validateTaskkillResult(result, rootPid, preSnapshot = []) {
@@ -587,38 +650,69 @@ export function validateTaskkillResult(result, rootPid, preSnapshot = []) {
 }
 
 export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postSnapshot, evidence = {}) {
-  if (!preSnapshot.some(([pid]) => pid === rootPid)) throw new Error('Owned root was missing from the native pre-termination snapshot.')
+  const preRoot = preSnapshot.find(([pid]) => pid === rootPid)
+  const rootTime = requireCreationTime(preRoot)
+  const preOwned = collectWindowsProcessIdentities(preSnapshot, new Map([[rootPid, rootTime]]))
   const reported = validateTaskkillResult(result, rootPid, preSnapshot)
-  const known = [...new Set([...collectDescendantPids(preSnapshot, [rootPid]), ...reported])]
-  const descendants = new Set(collectDescendantPids(postSnapshot, known))
-  const postOwned = postSnapshot.filter(([pid]) => descendants.has(pid))
-  // A Toolhelp row may refer to an exited process object retained by Windows.
-  // Query each known PID and every discovered descendant; neither row presence
-  // nor row absence substitutes for a liveness query.
-  const candidates = [...new Set([...known, ...postOwned.map(([pid]) => pid)])]
-  const liveness = candidates.map((pid) => {
-    try { return { pid, status: processExists(pid) ? 'live' : 'exited' } }
-    catch (error) { return { pid, status: 'unknown', queryError: { code: error.code ?? null, message: error.message } } }
-  })
-  const statusByPid = new Map(liveness.map((item) => [item.pid, item.status]))
+  const known = new Map(preOwned)
+  const preByPid = new Map(preSnapshot.map((row) => [row[0], row]))
+  const postByPid = new Map(postSnapshot.map((row) => [row[0], row]))
+  const reportedUnownedRows = []
+  for (const pid of reported) {
+    if (preOwned.has(pid)) continue
+    const row = preByPid.get(pid)
+    if (row) {
+      // A receipt's PPID does not override independent creation identity.
+      if (row[2] === null && preOwned.ignoredExitedRows.some(([ignoredPid]) => ignoredPid === pid)) known.set(pid, null)
+      else { requireCreationTime(row); reportedUnownedRows.push(row) }
+    } else known.set(pid, null)
+  }
+  const postOwned = collectWindowsProcessIdentities(postSnapshot, preOwned)
+  const postRows = postSnapshot.filter(([pid, , created]) => created !== null && postOwned.get(pid) === created)
+  const liveness = []
+  const query = (pid, expectedCreated, row, origin) => {
+    const observedCreated = row?.[2] ?? null
+    const entry = { pid, origin, expectedCreated, observedCreated }
+    if (expectedCreated && observedCreated && expectedCreated !== observedCreated) {
+      return { ...entry, status: 'reused' }
+    }
+    try {
+      if (!processExists(pid)) return { ...entry, status: 'exited' }
+      // No pre identity (or no matching post identity) cannot establish that a
+      // live numeric PID still denotes the previously owned process.
+      return { ...entry, status: expectedCreated && observedCreated === expectedCreated ? 'live' : 'unknown',
+        ...(!expectedCreated || observedCreated !== expectedCreated ? { queryError: { code: 'IDENTITY_UNVERIFIED', message: 'Live PID lacks a matching creation identity.' } } : {}) }
+    } catch (error) {
+      return { ...entry, status: 'unknown', queryError: { code: error.code ?? null, message: error.message } }
+    }
+  }
+  for (const [pid, created] of known) liveness.push(query(pid, created, postByPid.get(pid), 'known'))
+  for (const row of postRows) {
+    const [pid, , created] = row
+    if (known.get(pid) !== created) liveness.push(query(pid, created, row, 'post'))
+  }
+  const postStatus = (row) => liveness.find((entry) => entry.pid === row[0] && entry.expectedCreated === row[2])?.status
   Object.assign(evidence, {
-    preRoot: preSnapshot.find(([pid]) => pid === rootPid), knownPids: known,
-    preOwnedRows: preSnapshot.filter(([pid]) => known.includes(pid)), postOwnedRows: postOwned,
-    liveness,
-    postSnapshotExitedRows: postOwned.filter(([pid]) => statusByPid.get(pid) === 'exited'),
-    postLiveRows: postOwned.filter(([pid]) => statusByPid.get(pid) === 'live'),
-    postUnknownRows: postOwned.filter(([pid]) => statusByPid.get(pid) === 'unknown'),
+    preRoot, knownPids: [...known.keys()], knownIdentities: [...known],
+    preOwnedRows: preSnapshot.filter(([pid]) => preOwned.has(pid)), postOwnedRows: postRows,
+    preIgnoredExitedRows: preOwned.ignoredExitedRows, postIgnoredExitedRows: postOwned.ignoredExitedRows,
+    reportedUnownedRows, liveness,
+    reusedRows: liveness.filter((entry) => entry.status === 'reused'),
+    postSnapshotExitedRows: postRows.filter((row) => postStatus(row) === 'exited'),
+    postLiveRows: postRows.filter((row) => postStatus(row) === 'live'),
+    postUnknownRows: postRows.filter((row) => postStatus(row) === 'unknown'),
   })
   const fail = (message) => {
     const error = new Error(`${message} Owned cleanup evidence: ${JSON.stringify(evidence)}`)
     error.cleanupEvidence = evidence
     throw error
   }
-  if (liveness.some((item) => item.status === 'unknown')) fail('Owned process cleanup could not determine PID liveness.')
-  const survivors = known.filter((pid) => statusByPid.get(pid) === 'live')
-  if (survivors.length) fail(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
+  if (reportedUnownedRows.length) fail('Native receipts referenced independently unowned process identities.')
+  if (liveness.some((entry) => entry.status === 'unknown')) fail('Owned process cleanup could not determine PID liveness or identity.')
+  const survivors = liveness.filter((entry) => entry.origin === 'known' && entry.status === 'live')
+  if (survivors.length) fail(`Owned process cleanup failed; surviving PIDs: ${survivors.map((entry) => entry.pid).join(', ')}.`)
   if (evidence.postLiveRows.length) fail(`Native post-snapshot retained live owned descendants: ${evidence.postLiveRows.map(([pid]) => pid).join(', ')}.`)
-  return known
+  return [...known.keys()]
 }
 
 function processExists(pid) {
@@ -645,9 +739,10 @@ function waitForProcessClose(child, state, timeoutMs) {
   })
 }
 
-function cleanupCommand(command, args, { captureResult = false, timeoutMs = 10_000 } = {}) {
+function cleanupCommand(command, args, { captureResult = false, timeoutMs = 10_000, onSpawn = () => {} } = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    child.once('spawn', () => onSpawn(child.pid))
     const output = []
     const errorOutput = []
     let outputBytes = 0
