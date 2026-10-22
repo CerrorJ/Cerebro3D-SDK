@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 
 export async function launchPlaygroundServer(options, playgroundRoot) {
@@ -46,14 +46,20 @@ export async function launchBrowser(options, config) {
   })
   const state = createChildProcessState(child)
 
-  await waitForCdp(debuggingUrl, options.timeoutMs, state)
+  try {
+    await waitForCdp(debuggingUrl, options.timeoutMs, state)
+  } catch (error) {
+    await terminateChildProcess(child, state)
+    await removeBrowserProfile(userDataDir, config.tempPrefix)
+    throw error
+  }
 
   return {
     debuggingUrl,
     state,
     cleanup: async () => {
       await terminateChildProcess(child, state)
-      await rm(userDataDir, { recursive: true, force: true })
+      await removeBrowserProfile(userDataDir, config.tempPrefix)
     },
   }
 }
@@ -138,6 +144,8 @@ export class CdpClient {
       socket.addEventListener('error', rejectPromise, { once: true })
     })
     socket.addEventListener('message', (event) => client.handleMessage(event.data))
+    socket.addEventListener('close', () => client.rejectPending(new Error('CDP connection closed.')))
+    socket.addEventListener('error', () => client.rejectPending(new Error('CDP connection failed.')))
     return client
   }
 
@@ -146,6 +154,7 @@ export class CdpClient {
     this.nextId = 1
     this.pending = new Map()
     this.eventWaiters = new Map()
+    this.eventListeners = new Map()
   }
 
   send(method, params = {}) {
@@ -153,7 +162,14 @@ export class CdpClient {
     const payload = JSON.stringify({ id, method, params })
 
     return new Promise((resolvePromise, rejectPromise) => {
-      this.pending.set(id, { resolve: resolvePromise, reject: rejectPromise })
+      const timeout = setTimeout(() => {
+        this.pending.delete(id)
+        rejectPromise(new Error(`Timed out waiting for CDP command ${method}.`))
+      }, Math.max(30_000, Number(params.timeout) || 0) + 5_000)
+      this.pending.set(id, {
+        resolve: (value) => { clearTimeout(timeout); resolvePromise(value) },
+        reject: (error) => { clearTimeout(timeout); rejectPromise(error) },
+      })
       this.socket.send(payload)
     })
   }
@@ -171,6 +187,7 @@ export class CdpClient {
         clearTimeout(timeout)
         resolvePromise(value)
       }
+      waiter.reject = (error) => { clearTimeout(timeout); rejectPromise(error) }
 
       waiters.push(waiter)
       this.eventWaiters.set(method, waiters)
@@ -178,7 +195,24 @@ export class CdpClient {
   }
 
   close() {
+    this.rejectPending(new Error('CDP client closed.'))
     this.socket.close()
+  }
+
+  on(method, listener) {
+    const listeners = this.eventListeners.get(method) ?? new Set()
+    listeners.add(listener)
+    this.eventListeners.set(method, listeners)
+    return () => { listeners.delete(listener); if (!listeners.size) this.eventListeners.delete(method) }
+  }
+
+  rejectPending(error) {
+    for (const pending of this.pending.values()) pending.reject(error)
+    this.pending.clear()
+    for (const waiters of this.eventWaiters.values()) {
+      for (const waiter of waiters) waiter.reject(error)
+    }
+    this.eventWaiters.clear()
   }
 
   handleMessage(raw) {
@@ -197,6 +231,7 @@ export class CdpClient {
     }
 
     if (message.method) {
+      for (const listener of this.eventListeners.get(message.method) ?? []) listener(message.params)
       const waiters = this.eventWaiters.get(message.method)
       const waiter = waiters?.shift()
       if (waiters?.length === 0) this.eventWaiters.delete(message.method)
@@ -262,13 +297,18 @@ export function readBackend(value) {
 
 export function findBrowserExecutable() {
   const candidates = [
+    process.env.CEREBRO3D_BROWSER,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ]
 
-  return candidates.find((candidate) => existsSync(candidate)) ?? null
+  return candidates.find((candidate) => candidate && existsSync(candidate)) ?? null
 }
 
 export function createChildProcessState(child) {
@@ -281,6 +321,11 @@ export function createChildProcessState(child) {
     state.exited = true
     state.exitCode = exitCode
     state.signal = signal
+  })
+  child.on('error', (error) => {
+    state.exited = true
+    state.exitCode = -1
+    state.stderr += error.message
   })
   return state
 }
@@ -323,4 +368,12 @@ export function formatRuntimeException(exceptionDetails) {
 
 export function wait(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms))
+}
+
+async function removeBrowserProfile(directory, prefix) {
+  const tempRelative = relative(resolve(tmpdir()), resolve(directory))
+  if (isAbsolute(tempRelative) || tempRelative.startsWith('..') || !basename(directory).startsWith(prefix)) {
+    throw new Error('Refusing to remove a browser profile outside the managed temporary directory.')
+  }
+  await rm(directory, { recursive: true, force: true, maxRetries: 3 })
 }

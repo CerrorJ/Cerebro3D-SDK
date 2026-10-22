@@ -9,6 +9,49 @@ import { CEREBRO_ANIMATION_CLIPS_KEY } from '../src/animation/types'
 import { EventBus } from '../src/events/EventBus'
 
 describe('AnimationManager', () => {
+  it('controls an unnamed imported animation root through a selected descendant mesh', () => {
+    const events = new EventBus()
+    const manager = new AnimationManager(events)
+    manager.init()
+    const root = new Object3D()
+    const mesh = new Object3D()
+    mesh.name = 'SelectedMesh'
+    root.add(mesh)
+    root.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [new AnimationClip('Walk', 1, [
+      new NumberKeyframeTrack('.position[x]', [0, 1], [0, 2]),
+    ])]
+    manager.registerObject(root)
+    expect(manager.listClips(mesh)[0]?.name).toBe('Walk')
+    expect(manager.playClip(mesh, 'Walk')).toBe(true)
+    events.emit('frameTick', { frame: 1, rawDeltaSeconds: 0.25, deltaSeconds: 0.25, elapsedSeconds: 0.25, timeScale: 1, paused: false })
+    expect(root.position.x).toBeCloseTo(0.5)
+    expect(manager.state.activeClips[0]?.objectId).toBe(root.uuid)
+    expect(manager.pause(mesh)).toBe(true)
+    expect(manager.resume(mesh)).toBe(true)
+    expect(manager.stop(mesh)).toBe(true)
+    expect(manager.playSequence(mesh, ['Walk'])).toBe(true)
+    expect(manager.stop(mesh)).toBe(true)
+    manager.unregisterObject(root)
+    expect(manager.listClips(mesh)).toEqual([])
+    manager.dispose()
+  })
+
+  it('prefers the nearest registered ancestor and does not resolve unrelated objects', () => {
+    const manager = new AnimationManager(new EventBus())
+    const outer = new Object3D()
+    const inner = new Object3D()
+    const child = new Object3D()
+    outer.add(inner)
+    inner.add(child)
+    outer.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [new AnimationClip('Outer', 1, [])]
+    inner.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [new AnimationClip('Inner', 1, [])]
+    manager.registerObject(outer)
+    manager.registerObject(inner)
+    expect(manager.listClips(child)[0]?.name).toBe('Inner')
+    expect(manager.listClips(new Object3D())).toEqual([])
+    manager.dispose()
+  })
+
   it('registers clips, plays them on frame ticks and stops active actions', () => {
     const eventBus = new EventBus()
     const manager = new AnimationManager(eventBus)

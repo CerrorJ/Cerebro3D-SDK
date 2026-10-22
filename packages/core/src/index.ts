@@ -46,7 +46,21 @@ export type {
   WebGPUPostFXFacade,
   XRFacade,
 } from './core/facades'
-export type { DebugCounterState, DebugPanelState } from './debug/types'
+export type { DebugAssetPipelineState, DebugCounterState, DebugPanelState } from './debug/types'
+export type { AssetCacheResourceKind, AssetCacheState } from './assets/AssetCacheManager'
+export type { FeatureConfig, FeatureName, FeatureToggleConfig } from './config/feature-types'
+export type { LifecyclePhase } from './lifecycle/types'
+export type { NativeWebGPUDevice } from './render/native-types'
+export type {
+  RenderBackendKind,
+  RenderBackendSelectionMode,
+  RenderBackendSelectionReason,
+  RenderBackendState,
+  RenderBackendStrategy,
+  RenderFeatureSupportMode,
+  RenderFeatureSupportState,
+  ViewportState,
+} from './render/types'
 export type {
   CameraConfig,
   ControlsConfig,
@@ -127,6 +141,8 @@ export type {
 } from './xr/BasicXRRuntimeProvider'
 export type {
   WebXRRuntime,
+  NativeWebXRRuntime,
+  NativeWebXRSession,
   WebXRRuntimeHitTestSource,
   WebXRRuntimeHitTestSourceOptions,
   WebXRRuntimeInputSource,
@@ -139,6 +155,7 @@ export type {
 } from './xr/WebXRRuntimeProvider'
 export type {
   WebGPUPostFXBlendState,
+  WebGPUPostFXBlendComponent,
   WebGPUPostFXCommandBuffer,
   WebGPUPostFXCommandEncoder,
   WebGPUPostFXCommandEncoderDescriptor,
@@ -204,6 +221,11 @@ export type {
   WebGPUComputeTextureViewDescriptor,
 } from './compute/WebGPUComputeProvider'
 export type {
+  ComputeResourceAccess,
+  ComputeResourceBindingLifecycleContext,
+  ComputeResourceDefinition,
+  ComputeResourceKind,
+  ComputeResourceSnapshot,
   ComputeProvider,
   ComputeProviderDispatchContext,
   ComputeProviderDispatchMetrics,
@@ -223,9 +245,12 @@ export type {
   ComputeTaskRuntimeBindingSnapshot,
   ComputeTaskBackend,
   ComputeTaskDefinition,
+  ComputeTaskResourceBindingDefinition,
+  ComputeTaskResourceBindingSnapshot,
   ComputeTaskRunContext,
   ComputeTaskSnapshot,
   ComputeTaskStatus,
+  ComputeTextureExtent,
   ComputeWorkgroupCount,
 } from './compute/types'
 export type {
@@ -258,6 +283,8 @@ export type {
 export {
   createBasicTSLProvider,
 } from './tsl/BasicTSLProvider'
+export { createThreeTSLProvider } from './tsl/ThreeTSLProvider'
+export type { ThreeTSLProvider, ThreeTSLProviderOptions, ThreeTSLProviderSnapshot } from './tsl/ThreeTSLProvider'
 export type {
   BasicTSLProvider,
   BasicTSLProviderGraphSnapshot,
@@ -432,12 +459,14 @@ export type {
   PostProcessingViewMode,
 } from './postprocessing/types'
 export type { ShadowObjectSnapshot, ShadowQualityPreset, ShadowState } from './shadow/types'
+export { SCENE_SERIALIZATION_SCHEMA_VERSION } from './scene/serialization'
 export type {
   SceneSerializationGeometrySnapshot,
   SceneSerializationJsonObject,
   SceneSerializationJsonValue,
   SceneSerializationMaterialSnapshot,
   SceneSerializationObjectSnapshot,
+  SceneSerializationPlatformStateSnapshot,
   SceneSerializationSnapshot,
   SceneSerializationTransformSnapshot,
 } from './scene/serialization'
@@ -452,6 +481,7 @@ export type {
   TextureState,
 } from './textures/types'
 export type {
+  AnimationActiveClipSnapshot,
   AnimationSequenceMode,
   AnimationSequenceOptions,
   AnimationClipSnapshot,
@@ -464,6 +494,7 @@ export type {
   AnimationSequenceSnapshot,
   AnimationTransitionOptions,
   AnimationTransitionEventPayload,
+  AnimationTransitionSnapshot,
   AnimationState,
 } from './animation/types'
 export type { FrameTickPayload, TimeState } from './time/types'
@@ -476,8 +507,14 @@ export type {
   DiagnosticContext,
   CerebroErrorPayload,
   DiagnosticRecord,
+  DiagnosticDegradationRecord,
+  DiagnosticsRuntimeState,
   DiagnosticsFacade,
   DiagnosticsSnapshot,
   LogLevel,
+  FeatureConfigSummary,
+  ResourceLoadSummary,
+  EnvironmentSummary,
   SceneDiagnosticsSummary,
+  ViewportDiagnosticsState,
 } from './diagnostics/types'

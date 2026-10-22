@@ -140,6 +140,7 @@ import type { ShadowQualityPreset, ShadowState } from '../shadow/types'
  * 负责协调配置、模块装配、生命周期和错误兜底。
  */
 export class EngineKernel {
+  private static readonly mountedContainers = new WeakSet<HTMLElement>()
   private readonly context: EngineContext
   private readonly lifecycleManager: LifecycleManager
   private readonly modules: EngineModules
@@ -149,6 +150,9 @@ export class EngineKernel {
   })
 
   private runtimeState: EngineRuntimeState = 'idle'
+  private disposePromise: Promise<void> | null = null
+  private modelLoadGeneration = 0
+  private renderingFailureMessage: string | null = null
   private readonly loadedModels = new Set<Object3D>()
 
   private constructor(private readonly container: HTMLElement, options: EngineOptions) {
@@ -174,6 +178,8 @@ export class EngineKernel {
     this.lifecycleManager = new LifecycleManager()
     this.modules = createEngineModules(this.context)
     registerEngineLifecycle(this.lifecycleManager, this.modules)
+    eventBus.on('renderContextLost', ({ message }) => this.handleRenderingFailure(message))
+    eventBus.on('renderLoopFailed', ({ message }) => this.handleRenderingFailure(message))
   }
 
   public static async create(
@@ -181,16 +187,35 @@ export class EngineKernel {
     options: EngineOptions = {}
   ): Promise<EngineKernel> {
     const resolvedContainer = resolveEngineContainer(container)
-    const kernel = new EngineKernel(resolvedContainer, options)
-    await kernel.initialize()
-    return kernel
+    if (EngineKernel.mountedContainers.has(resolvedContainer)) {
+      throw new CerebroError({
+        code: CORE_ERROR_CODES.ENGINE_INVALID_STATE,
+        level: 'error',
+        message: 'The container already has an initializing, running, or disposing engine.',
+        module: 'EngineKernel',
+        phase: 'init',
+        action: 'create',
+        suggestion: 'Await the existing engine dispose() before reusing its container.',
+      })
+    }
+
+    EngineKernel.mountedContainers.add(resolvedContainer)
+    try {
+      const kernel = new EngineKernel(resolvedContainer, options)
+      await kernel.initialize()
+      return kernel
+    } catch (error) {
+      EngineKernel.mountedContainers.delete(resolvedContainer)
+      throw error
+    }
   }
 
   public async loadLocalModel(file: File): Promise<void> {
     this.assertRunning('loadLocalModel')
+    const generation = this.modelLoadGeneration
     const model = await this.modules.modelLoaderManager.loadFromFile(file)
 
-    if (this.runtimeState !== 'running') {
+    if (this.runtimeState !== 'running' || generation !== this.modelLoadGeneration) {
       this.discardUnintegratedModel(model)
       return
     }
@@ -203,9 +228,10 @@ export class EngineKernel {
     extension?: SupportedModelExtension
   ): Promise<void> {
     this.assertRunning('loadModelFromURL')
+    const generation = this.modelLoadGeneration
     const model = await this.modules.modelLoaderManager.loadFromURL(url, extension)
 
-    if (this.runtimeState !== 'running') {
+    if (this.runtimeState !== 'running' || generation !== this.modelLoadGeneration) {
       this.discardUnintegratedModel(model)
       return
     }
@@ -1608,6 +1634,7 @@ export class EngineKernel {
 
   public clearModels(): void {
     this.assertRunning('clearModels')
+    this.modelLoadGeneration += 1
 
     if (this.loadedModels.size === 0) {
       return
@@ -1652,7 +1679,7 @@ export class EngineKernel {
   }
 
   public getDiagnosticsSnapshot(): DiagnosticsSnapshot {
-    if (this.runtimeState !== 'disposed') {
+    if (this.runtimeState === 'running' || this.runtimeState === 'idle') {
       this.syncManagedCapabilityDiagnostics()
       this.syncSceneDiagnostics()
     }
@@ -1661,6 +1688,9 @@ export class EngineKernel {
   }
 
   public async dispose(): Promise<void> {
+    if (this.runtimeState === 'disposing') {
+      return this.disposePromise!
+    }
     if (this.runtimeState === 'disposed') {
       this.context.diagnosticsManager.recordError({
         code: CORE_ERROR_CODES.ENGINE_ALREADY_DISPOSED,
@@ -1673,6 +1703,15 @@ export class EngineKernel {
       return
     }
 
+    this.setState('disposing')
+    this.modelLoadGeneration += 1
+    // Defer hooks until the shared promise is installed, including reentrant disposal.
+    this.disposePromise = Promise.resolve().then(() => this.performDispose())
+    this.modules.renderLoopManager.dispose()
+    return this.disposePromise
+  }
+
+  private async performDispose(): Promise<void> {
     this.context.diagnosticsManager.recordEvent({
       level: 'info',
       module: 'EngineKernel',
@@ -1682,8 +1721,30 @@ export class EngineKernel {
     })
 
     try {
-      this.disposeLoadedModels()
-      await this.lifecycleManager.runPhase('dispose')
+      const cleanupErrors: unknown[] = []
+      try {
+        this.disposeLoadedModels()
+      } catch (error) {
+        cleanupErrors.push(error)
+      }
+      // A model cleanup failure must not leave RAF, DOM listeners or a GPU context alive.
+      try {
+        await this.lifecycleManager.runPhase('dispose')
+      } catch (error) {
+        cleanupErrors.push(error)
+      }
+      if (cleanupErrors.length === 1) throw cleanupErrors[0]
+      if (cleanupErrors.length > 1) {
+        throw new CerebroError({
+          code: CORE_ERROR_CODES.ENGINE_DISPOSE_FAILED,
+          level: 'error',
+          message: 'Engine model and lifecycle cleanup both failed.',
+          module: 'EngineKernel',
+          phase: 'dispose',
+          action: 'dispose',
+          cause: cleanupErrors,
+        })
+      }
       this.setState('disposed')
       this.context.diagnosticsManager.recordEvent({
         level: 'info',
@@ -1715,7 +1776,7 @@ export class EngineKernel {
       })
       this.context.eventBus.clear()
       this.exporterManager.dispose()
-      this.container.innerHTML = ''
+      EngineKernel.mountedContainers.delete(this.container)
       this.setState('disposed')
     }
   }
@@ -1737,8 +1798,10 @@ export class EngineKernel {
     try {
       await this.lifecycleManager.runPhase('register')
       await this.lifecycleManager.runPhase('init')
+      this.assertRenderingResourcesAvailable()
       this.modules.viewportManager.sync()
       await this.lifecycleManager.runPhase('start')
+      this.assertRenderingResourcesAvailable()
       this.syncManagedCapabilityDiagnostics()
 
       this.context.diagnosticsManager.recordEvent({
@@ -1782,6 +1845,9 @@ export class EngineKernel {
 
   private integrateModel(model: Object3D): void {
     const bounds = integrateEngineModel(model, this.modules, this.loadedModels)
+    if (!bounds || this.runtimeState !== 'running') {
+      return
+    }
     this.syncSceneDiagnostics()
 
     this.context.eventBus.emit('modelBoundsCalculated', {
@@ -1897,9 +1963,13 @@ export class EngineKernel {
   }
 
   private getPreferredActiveClipName(object: Object3D): string | null {
+    let animationRoot = object
+    while (animationRoot.parent && !this.loadedModels.has(animationRoot)) {
+      animationRoot = animationRoot.parent
+    }
     return getPreferredActiveClipName(
       this.modules.animationManager.state.activeClips,
-      object.uuid
+      this.loadedModels.has(animationRoot) ? animationRoot.uuid : object.uuid
     )
   }
 
@@ -1933,6 +2003,27 @@ export class EngineKernel {
     throw error
   }
 
+  private assertRenderingResourcesAvailable(): void {
+    if (this.renderingFailureMessage !== null) {
+      throw new CerebroError({
+        code: CORE_ERROR_CODES.ENGINE_INIT_FAILED,
+        level: 'fatal',
+        message: `Rendering failed during engine initialization: ${this.renderingFailureMessage}`,
+        module: 'EngineKernel',
+        phase: 'init',
+        action: 'initialize',
+      })
+    }
+  }
+
+  private handleRenderingFailure(message: string): void {
+    this.renderingFailureMessage = message
+    if (this.runtimeState !== 'running') return
+    // Managers cannot safely be reused after rendering fails. dispose() records
+    // its own failures; avoid an unhandled event callback rejection.
+    void this.dispose().catch(() => undefined)
+  }
+
   private async safeCleanupAfterInitializationFailure(): Promise<void> {
     try {
       await this.lifecycleManager.runPhase('dispose')
@@ -1946,11 +2037,10 @@ export class EngineKernel {
         action: 'safeCleanupAfterInitializationFailure',
         cause: cleanupError,
         fallbackApplied: true,
-        fallbackTarget: 'eventBus.clear/container.innerHTML',
+        fallbackTarget: 'eventBus.clear',
       })
     } finally {
       this.context.eventBus.clear()
-      this.container.innerHTML = ''
     }
   }
 

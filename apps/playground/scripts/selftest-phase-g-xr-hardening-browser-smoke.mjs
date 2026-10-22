@@ -165,7 +165,17 @@ const coveredPreflight = resolveXRRealDevicePreflight({
   startDetail: 'Provider reported started start result for start 1.',
   resolvedRuntimeBindingCount: 2,
   renderFrameCount: 1,
+  renderedViewCount: 2,
 })
+
+for (const renderedViewCount of [undefined, 0, 1]) {
+  const probeOnly = resolveXRRealDevicePreflight({
+    secureContext: true, xrApiAvailable: true, providerBacked: true,
+    runtimeKind: 'webxr-api', startDetail: 'Provider reported started start result for start 1.',
+    resolvedRuntimeBindingCount: 2, renderLoopProbeCount: 1, renderFrameCount: 1, renderedViewCount,
+  })
+  assertEqual(probeOnly.coverageStatus, 'not-covered', 'A probe or mono frame must not certify stereo SDK scene coverage.')
+}
 
 assertEqual(
   coveredPreflight.coverageStatus,

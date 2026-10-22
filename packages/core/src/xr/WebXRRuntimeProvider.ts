@@ -5,6 +5,17 @@ import type {
   XRRuntimeProvider,
   XRSessionMode,
 } from './types'
+import type { WebGLRenderer } from 'three'
+
+export type NativeWebXRSession = NonNullable<ReturnType<WebGLRenderer['xr']['getSession']>>
+
+/** Native XRSystem request surface, preserving the native session return type. */
+export interface NativeWebXRRuntime {
+  requestSession(
+    mode: XRSessionMode,
+    options?: WebXRRuntimeSessionInit
+  ): Promise<NativeWebXRSession>
+}
 
 export interface WebXRRuntime {
   requestSession(
@@ -60,7 +71,7 @@ export interface WebXRRuntimeProviderSessionRuntime {
 }
 
 export interface WebXRRuntimeProviderOptions {
-  xr: WebXRRuntime | (() => WebXRRuntime | null)
+  xr: WebXRRuntime | NativeWebXRRuntime | (() => WebXRRuntime | NativeWebXRRuntime | null)
   renderLoopProbe?: boolean | WebXRRuntimeRenderLoopProbeOptions
   sessionInit?:
     | WebXRRuntimeSessionInit
@@ -98,23 +109,71 @@ export function createWebXRRuntimeProvider(
   options: WebXRRuntimeProviderOptions
 ): XRRuntimeProvider {
   const sessions = new Map<string, WebXRRuntimeProviderSessionRuntime>()
+  const pendingRequests = new Map<string, { cancelled: boolean }>()
+  const ended = new WeakSet<WebXRRuntimeProviderSessionRuntime>()
+  const nativeEnded = new WeakSet<WebXRRuntimeSession>()
+  const nativeEndListeners = new WeakMap<WebXRRuntimeProviderSessionRuntime, () => void>()
+
+  const cleanupRuntime = async (context: XRProviderSessionContext, runtime: WebXRRuntimeProviderSessionRuntime) => {
+    if (ended.has(runtime)) return
+    ended.add(runtime)
+    const key = toSessionRuntimeKey(context)
+    if (sessions.get(key) === runtime) sessions.delete(key)
+    const failures: unknown[] = []
+    for (const source of runtime.hitTestSources.values()) {
+      try { source.cancel?.() } catch (error) { failures.push(error) }
+    }
+    try { await options.endSession?.(cloneSessionContext(context), runtime) } catch (error) { failures.push(error) }
+    try {
+      if (!nativeEnded.has(runtime.session)) await runtime.session.end?.()
+    } catch (error) { failures.push(error) }
+    const native = runtime.session as unknown as Partial<NativeWebXRSession>
+    const listener = nativeEndListeners.get(runtime)
+    try { if (listener) native.removeEventListener?.('end', listener) } catch (error) { failures.push(error) }
+    nativeEndListeners.delete(runtime)
+    runtime.hitTestSources.clear()
+    runtime.referenceSpaces.clear()
+    runtime.inputSources.clear()
+    if (failures.length) throw failures[0]
+  }
 
   return {
     async requestSession(context: XRProviderSessionContext): Promise<XRProviderStartResult> {
       const xr = resolveXRRuntime(options)
-      const session = await xr.requestSession(context.mode, resolveSessionInit(context, options))
-      const runtime = {
-        session,
-        referenceSpaces: new Map(),
-        inputSources: new Map(),
-        hitTestSources: new Map(),
-      } satisfies WebXRRuntimeProviderSessionRuntime
+      const key = toSessionRuntimeKey(context)
+      if (pendingRequests.has(key) || sessions.has(key)) throw new Error('WebXRRuntimeProvider session is already starting or active.')
+      const request = { cancelled: false }
+      pendingRequests.set(key, request)
+      let runtime: WebXRRuntimeProviderSessionRuntime | null = null
+      try {
+        const session = await xr.requestSession(context.mode, resolveSessionInit(context, options))
+        runtime = { session, referenceSpaces: new Map(), inputSources: new Map(), hitTestSources: new Map() }
+        const native = session as unknown as Partial<NativeWebXRSession>
+        if (native.addEventListener) {
+          const onEnd = () => nativeEnded.add(session)
+          native.addEventListener('end', onEnd)
+          nativeEndListeners.set(runtime, onEnd)
+        }
+        if (request.cancelled) throw new Error('WebXRRuntimeProvider session ended while its request was pending.')
+        sessions.set(key, runtime)
+        const result = await options.requestSession?.(cloneSessionContext(context), runtime)
+        if (request.cancelled || nativeEnded.has(session) || sessions.get(key) !== runtime) throw new Error('WebXRRuntimeProvider session ended during startup.')
+        const renderLoopProbe = await probeWebXRRenderLoop(session, options.renderLoopProbe)
+        if (request.cancelled || nativeEnded.has(session) || sessions.get(key) !== runtime) throw new Error('WebXRRuntimeProvider session ended during startup.')
+        return mergeProviderStartResult(context, result, renderLoopProbe)
+      } catch (error) {
+        if (runtime) {
+          try { await cleanupRuntime(context, runtime) } catch { /* Preserve the request/start failure. */ }
+        }
+        throw error
+      } finally {
+        if (pendingRequests.get(key) === request) pendingRequests.delete(key)
+      }
+    },
 
-      sessions.set(toSessionRuntimeKey(context), runtime)
-      const result = await options.requestSession?.(cloneSessionContext(context), runtime)
-      const renderLoopProbe = await probeWebXRRenderLoop(session, options.renderLoopProbe)
-
-      return mergeProviderStartResult(context, result, renderLoopProbe)
+    getNativeSession(context) {
+      const runtime = sessions.get(toSessionRuntimeKey(context))
+      return runtime && !nativeEnded.has(runtime.session) ? runtime.session as unknown as NativeWebXRSession : null
     },
 
     async resolveReferenceSpace(context: XRProviderRuntimeBindingContext): Promise<void> {
@@ -126,6 +185,7 @@ export function createWebXRRuntimeProvider(
 
       const referenceSpaceType = context.runtimeBinding.referenceSpaceType ?? 'local'
       const referenceSpace = await runtime.session.requestReferenceSpace(referenceSpaceType)
+      if (sessions.get(toSessionRuntimeKey(context)) !== runtime) throw new Error('WebXRRuntimeProvider session ended while resolving a reference space.')
       runtime.referenceSpaces.set(context.runtimeBinding.id, referenceSpace)
       await options.resolveReferenceSpace?.(
         cloneRuntimeBindingContext(context),
@@ -170,6 +230,11 @@ export function createWebXRRuntimeProvider(
             ? [...context.runtimeBinding.entityTypes]
             : undefined,
       })
+      if (!hitTestSource) throw new Error('WebXRRuntimeProvider did not receive a hit-test source.')
+      if (sessions.get(toSessionRuntimeKey(context)) !== runtime) {
+        try { hitTestSource.cancel?.() } catch { /* Preserve cancellation. */ }
+        throw new Error('WebXRRuntimeProvider session ended while creating a hit-test source.')
+      }
       runtime.hitTestSources.set(context.runtimeBinding.id, hitTestSource)
       await options.createHitTestSource?.(
         cloneRuntimeBindingContext(context),
@@ -186,23 +251,26 @@ export function createWebXRRuntimeProvider(
       }
 
       const hitTestSource = runtime.hitTestSources.get(context.runtimeBinding.id)
-      hitTestSource?.cancel?.()
       runtime.hitTestSources.delete(context.runtimeBinding.id)
       runtime.referenceSpaces.delete(context.runtimeBinding.id)
       runtime.inputSources.delete(context.runtimeBinding.id)
-      await options.disposeRuntimeBinding?.(cloneRuntimeBindingContext(context), runtime)
+      const failures: unknown[] = []
+      try { hitTestSource?.cancel?.() } catch (error) { failures.push(error) }
+      try { await options.disposeRuntimeBinding?.(cloneRuntimeBindingContext(context), runtime) } catch (error) { failures.push(error) }
+      if (failures.length) throw failures[0]
     },
 
     async endSession(context: XRProviderSessionContext): Promise<void> {
-      const runtime = sessions.get(toSessionRuntimeKey(context))
+      const key = toSessionRuntimeKey(context)
+      const request = pendingRequests.get(key)
+      if (request) request.cancelled = true
+      const runtime = sessions.get(key)
 
       if (!runtime) {
         return
       }
 
-      await options.endSession?.(cloneSessionContext(context), runtime)
-      await runtime.session.end?.()
-      sessions.delete(toSessionRuntimeKey(context))
+      await cleanupRuntime(context, runtime)
     },
   }
 }
@@ -289,7 +357,7 @@ async function probeWebXRRenderLoop(
 
       settled = true
       if (frameHandle !== null) {
-        session.cancelAnimationFrame?.(frameHandle)
+        try { session.cancelAnimationFrame?.(frameHandle) } catch { /* Always settle the probe timeout. */ }
       }
       resolve({
         metrics: {
@@ -348,7 +416,7 @@ function resolveXRRuntime(options: WebXRRuntimeProviderOptions): WebXRRuntime {
     throw new Error('WebXRRuntimeProvider requires an available XR runtime.')
   }
 
-  return xr
+  return xr as WebXRRuntime
 }
 
 function resolveSessionInit(

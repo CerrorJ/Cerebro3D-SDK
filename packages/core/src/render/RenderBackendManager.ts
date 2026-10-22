@@ -126,23 +126,28 @@ export class RenderBackendManager implements LifecycleParticipant {
       return
     }
 
-    const runtimeInfo = this.activeBackend.getRuntimeInfo()
-
-    this.activeBackend.dispose()
+    const backend = this.activeBackend
+    const runtimeInfo = backend.getRuntimeInfo()
     this.activeBackend = null
-    this.capabilityManager.clearManagedFeatureSupportStates()
-    this.capabilityManager.resolveBackend({
-      backend: 'unknown',
-      features: [],
-      capabilities: runtimeInfo.capabilities,
-    })
-    this.context.diagnosticsManager.setRendererState(
-      this.capabilityManager.toRendererDiagnosticsState({
+    this.webglBackend = null
+    this.webgpuBackend = null
+    try {
+      backend.dispose()
+    } finally {
+      this.capabilityManager.clearManagedFeatureSupportStates()
+      this.capabilityManager.resolveBackend({
         backend: 'unknown',
         features: [],
         capabilities: runtimeInfo.capabilities,
       })
-    )
+      this.context.diagnosticsManager.setRendererState(
+        this.capabilityManager.toRendererDiagnosticsState({
+          backend: 'unknown',
+          features: [],
+          capabilities: runtimeInfo.capabilities,
+        })
+      )
+    }
     this.context.diagnosticsManager.recordEvent({
       level: 'info',
       module: 'RenderBackendManager',

@@ -5,10 +5,11 @@ import {
   Mesh,
   MeshStandardMaterial,
   Object3D,
+  PropertyBinding,
   type Material,
   type Texture,
 } from 'three'
-import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js'
+import { SafeThreeMFLoader } from './SafeThreeMFLoader'
 import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js'
@@ -40,6 +41,7 @@ import { ASSET_ERROR_CODES } from '../diagnostics/error-codes'
  */
 export class ModelLoaderManager {
   private readonly manager = new LoadingManager()
+  private readonly loadedModelSources = new WeakMap<Object3D, { url: string; source: Object3D }>()
 
   private gltfLoader: GLTFLoader | null = null
   private dracoLoader: DRACOLoader | null = null
@@ -49,7 +51,7 @@ export class ModelLoaderManager {
   private stlLoader: STLLoader | null = null
   private plyLoader: PLYLoader | null = null
   private colladaLoader: ColladaLoader | null = null
-  private threeMFLoader: ThreeMFLoader | null = null
+  private threeMFLoader: SafeThreeMFLoader | null = null
   private vtkLoader: VTKLoader | null = null
 
   constructor(
@@ -165,13 +167,12 @@ export class ModelLoaderManager {
    * 释放通过远程 URL 缓存加载得到的模型引用。
    */
   public releaseLoadedModel(model: Object3D): void {
-    const cacheUrl = this.getCachedModelUrl(model)
-
-    if (!cacheUrl) {
+    const cached = this.loadedModelSources.get(model)
+    if (!cached) {
       return
     }
-
-    this.assetCacheManager.release('model', cacheUrl)
+    this.loadedModelSources.delete(model)
+    this.assetCacheManager.release('model', cached.url, cached.source)
     delete model.userData.__cerebroModelCacheUrl
   }
 
@@ -275,9 +276,9 @@ export class ModelLoaderManager {
     return this.colladaLoader
   }
 
-  private getThreeMFLoader(): ThreeMFLoader {
+  private getThreeMFLoader(): SafeThreeMFLoader {
     if (!this.threeMFLoader) {
-      this.threeMFLoader = new ThreeMFLoader(this.manager)
+      this.threeMFLoader = new SafeThreeMFLoader(this.manager)
     }
 
     return this.threeMFLoader
@@ -369,10 +370,20 @@ export class ModelLoaderManager {
           this.disposeCachedModel(model)
         }
       )
-      markSharedObjectResources(sourceModel)
-      const clonedModel = this.cloneLoadedModel(sourceModel)
-
-      clonedModel.userData.__cerebroModelCacheUrl = url
+      let clonedModel: Object3D
+      try {
+        markSharedObjectResources(sourceModel)
+        clonedModel = this.cloneLoadedModel(sourceModel)
+        clonedModel.userData.__cerebroModelCacheUrl = url
+        this.loadedModelSources.set(clonedModel, { url, source: sourceModel })
+      } catch (error) {
+        try { this.assetCacheManager.release('model', url, sourceModel) } catch (cleanupError) {
+          throw Object.assign(new Error('Failed to prepare cached model and release its source.'), {
+            cause: error, cleanupError,
+          })
+        }
+        throw error
+      }
 
       this.context.diagnosticsManager.trackResourceLoadSuccess(url)
       this.context.diagnosticsManager.recordEvent({
@@ -531,7 +542,9 @@ export class ModelLoaderManager {
     }
 
     if (error instanceof Error) {
-      return /failed to fetch|network|load|loading|404|not found|response|status/i.test(
+      // Names such as "THREE.FBXLoader" occur in parser errors, so a plain
+      // "load" substring incorrectly reports malformed files as network errors.
+      return /failed to fetch|fetch failed|network|failed to load|unable to load|\b404\b|\bnot found\b|\bresponse\b|\bstatus\b/i.test(
         error.message
       )
     }
@@ -574,29 +587,54 @@ export class ModelLoaderManager {
     const clips = this.getAnimationClips(model)
 
     if (clips.length > 0) {
-      clonedModel.userData[CEREBRO_ANIMATION_CLIPS_KEY] = [...clips]
+      const sourceNodes: Object3D[] = []
+      const clonedNodes: Object3D[] = []
+      model.traverse((node) => { sourceNodes.push(node) })
+      clonedModel.traverse((node) => { clonedNodes.push(node) })
+      const clonedUUIDs = new Map(sourceNodes.map((node, index) => [node.uuid, clonedNodes[index]!.uuid]))
+      const remappedClips = clips.map((clip) => {
+        const names = clip.tracks.map((track) => {
+          // GLTFLoader targets unnamed nodes by UUID. SkeletonUtils.clone()
+          // creates new UUIDs, so sharing these tracks leaves animations bound
+          // to the cached source instead of the returned model instance.
+          const target = PropertyBinding.parseTrackName(track.name).nodeName
+          const replacement = target ? clonedUUIDs.get(target) : undefined
+          if (!target || !replacement) return track.name
+          const offset = track.name.lastIndexOf(`${target}.`)
+          return offset < 0 ? track.name : track.name.slice(0, offset) + replacement + track.name.slice(offset + target.length)
+        })
+        if (names.every((name, index) => name === clip.tracks[index]!.name)) return clip
+        const clonedClip = clip.clone()
+        clonedClip.tracks.forEach((track, index) => { track.name = names[index]! })
+        return clonedClip
+      })
+      clonedModel.userData[CEREBRO_ANIMATION_CLIPS_KEY] = remappedClips
+      clonedModel.animations = clonedModel.animations.map((clip) => {
+        const index = clips.indexOf(clip)
+        return index < 0 ? clip : remappedClips[index]!
+      })
     }
 
     return clonedModel
-  }
-
-  private getCachedModelUrl(model: Object3D): string | null {
-    const cacheUrl = model.userData.__cerebroModelCacheUrl
-
-    return typeof cacheUrl === 'string' ? cacheUrl : null
   }
 
   private disposeCachedModel(model: Object3D): void {
     const disposedGeometries = new Set<{ dispose(): void }>()
     const disposedMaterials = new Set<Material>()
     const disposedTextures = new Set<Texture>()
+    const errors: unknown[] = []
+    const dispose = (resource: { dispose(): void }): void => {
+      try { resource.dispose() } catch (error) { errors.push(error) }
+    }
 
-    model.traverse((node) => {
+    const nodes: Object3D[] = []
+    model.traverse((node) => { nodes.push(node) })
+    nodes.forEach((node) => {
       const geometry = (node as Object3D & { geometry?: { dispose(): void } }).geometry
 
       if (geometry && !disposedGeometries.has(geometry)) {
-        geometry.dispose()
         disposedGeometries.add(geometry)
+        dispose(geometry)
       }
 
       const material = (node as Object3D & { material?: Material | Material[] }).material
@@ -619,15 +657,20 @@ export class ModelLoaderManager {
             value.isTexture === true &&
             !disposedTextures.has(value as Texture)
           ) {
-            ;(value as Texture).dispose()
             disposedTextures.add(value as Texture)
+            dispose(value as Texture)
           }
         })
 
-        item.dispose()
         disposedMaterials.add(item)
+        dispose(item)
       })
     })
+    if (errors.length) {
+      throw Object.assign(new Error(`Failed to dispose ${errors.length} model resource(s).`), {
+        errors, cause: errors[0],
+      })
+    }
   }
 
   private attachAnimationClips<TModel extends Object3D>(

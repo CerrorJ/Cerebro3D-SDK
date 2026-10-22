@@ -9,8 +9,10 @@ import type {
   ComputeTaskRuntimeBindingSnapshot,
   ComputeTextureExtent,
 } from './types'
+import type { NativeWebGPUDevice } from '../render/native-types'
 
 export interface WebGPUComputeProviderDevice {
+  readonly limits?: { readonly maxComputeWorkgroupsPerDimension: number }
   createBuffer(descriptor: WebGPUComputeBufferDescriptor): WebGPUComputeBuffer
   createTexture(descriptor: WebGPUComputeTextureDescriptor): WebGPUComputeTexture
   createShaderModule?(descriptor: WebGPUComputeShaderModuleDescriptor): WebGPUComputeShaderModule
@@ -227,7 +229,7 @@ export interface WebGPUComputeProviderRuntimeMetrics {
 }
 
 export interface WebGPUComputeProviderOptions {
-  device: WebGPUComputeProviderDevice | (() => WebGPUComputeProviderDevice | null)
+  device: WebGPUComputeProviderDevice | NativeWebGPUDevice | (() => WebGPUComputeProviderDevice | NativeWebGPUDevice | null)
   autoDispatch?: boolean
   awaitSubmittedWorkDone?: boolean
   reusePipelines?: boolean
@@ -296,13 +298,13 @@ export function createWebGPUComputeProvider(
       const runtime = getTaskRuntime(tasks, context)
       const resource = runtime?.resources.get(context.resource.resourceId)
 
-      if (!runtime || !resource) {
+      if (!runtime) {
         return
       }
 
-      resource.handle.destroy?.()
       runtime.resources.delete(context.resource.resourceId)
       deleteTaskRuntimeIfEmpty(tasks, context, runtime)
+      resource?.handle.destroy?.()
     },
 
     createRuntimeView(context: ComputeProviderRuntimeViewContext): void {
@@ -401,7 +403,7 @@ export function createWebGPUComputeProvider(
   }
 }
 
-function executeDispatchCommands(
+async function executeDispatchCommands(
   _context: ComputeProviderDispatchContext,
   runtime: WebGPUComputeProviderDispatchRuntimeContext,
   options: WebGPUComputeProviderOptions
@@ -418,47 +420,65 @@ function executeDispatchCommands(
     )
   }
 
+  const limit = Math.min(0xffffffff, device.limits?.maxComputeWorkgroupsPerDimension ?? 0xffffffff)
+  for (const dispatch of runtime.dispatches) {
+    if (dispatch.workgroups.some((count) => !Number.isSafeInteger(count) || count < 1 || count > limit)) {
+      throw new Error(`WebGPUComputeProvider workgroups must be positive integers no greater than device limit ${limit}.`)
+    }
+  }
+
   beginGPUErrorScope(device, options)
+  let commandFailed = false
+  let commandError: unknown
+  try {
+    for (let index = 0; index < runtime.dispatches.length; index += 1) {
+      const dispatch = runtime.dispatches[index]
+      const pipelineRuntime = runtime.dispatchRuntimes[index]
 
-  for (let index = 0; index < runtime.dispatches.length; index += 1) {
-    const dispatch = runtime.dispatches[index]
-    const pipelineRuntime = runtime.dispatchRuntimes[index]
+      if (!dispatch || !pipelineRuntime?.pipeline) {
+        throw new Error(
+          'WebGPUComputeProvider requires a compute pipeline before auto dispatch can run.'
+        )
+      }
 
-    if (!dispatch || !pipelineRuntime?.pipeline) {
-      throw new Error(
-        'WebGPUComputeProvider requires a compute pipeline before auto dispatch can run.'
-      )
+      const commandEncoder = device.createCommandEncoder({ label: dispatch.label ?? undefined })
+      const computePass = commandEncoder.beginComputePass({ label: dispatch.label ?? undefined })
+      computePass.setPipeline(pipelineRuntime.pipeline)
+      for (const bindGroup of pipelineRuntime.bindGroups) {
+        computePass.setBindGroup(bindGroup.group, bindGroup.bindGroup)
+      }
+      computePass.dispatchWorkgroups(...dispatch.workgroups)
+      computePass.end()
+
+      const commandBuffer = commandEncoder.finish()
+      device.queue.submit([commandBuffer])
+      runtime.commandEncoder = commandEncoder
+      runtime.computePass = computePass
+      runtime.commandBuffer = commandBuffer
+      runtime.commandBuffers.push(commandBuffer)
     }
 
-    const commandEncoder = device.createCommandEncoder({
-      label: dispatch.label ?? undefined,
-    })
-    const computePass = commandEncoder.beginComputePass({
-      label: dispatch.label ?? undefined,
-    })
-
-    computePass.setPipeline(pipelineRuntime.pipeline)
-
-    for (const bindGroup of pipelineRuntime.bindGroups) {
-      computePass.setBindGroup(bindGroup.group, bindGroup.bindGroup)
+    if (device.queue.onSubmittedWorkDone) {
+      runtime.submittedWorkDone = device.queue.onSubmittedWorkDone()
+      // A caller may choose not to await queue completion. Still consume a
+      // rejection so device loss cannot become an unhandled promise rejection.
+      void runtime.submittedWorkDone.catch((error) => {
+        recordGPUError(runtime, { message: error instanceof Error ? error.message : String(error) })
+      })
     }
-
-    computePass.dispatchWorkgroups(...dispatch.workgroups)
-    computePass.end()
-
-    const commandBuffer = commandEncoder.finish()
-    device.queue.submit([commandBuffer])
-    runtime.commandEncoder = commandEncoder
-    runtime.computePass = computePass
-    runtime.commandBuffer = commandBuffer
-    runtime.commandBuffers.push(commandBuffer)
+  } catch (error) {
+    commandFailed = true
+    commandError = error
+  } finally {
+    // Pop synchronously before another task can push a scope on this device.
+    runtime.gpuErrorScope = popGPUErrorScope(device, runtime, options)
   }
 
-  if (device.queue.onSubmittedWorkDone) {
-    runtime.submittedWorkDone = device.queue.onSubmittedWorkDone()
+  if (commandFailed) {
+    // Scope cleanup must not mask the original encoding/submission failure.
+    await runtime.gpuErrorScope
+    throw commandError
   }
-
-  runtime.gpuErrorScope = popGPUErrorScope(device, runtime, options)
 
   const awaitWorkDone =
     options.awaitSubmittedWorkDone === true && runtime.submittedWorkDone
@@ -651,8 +671,8 @@ function createBindGroupRuntime(
     )
   }
 
-  const createBindGroupLayout = device.createBindGroupLayout
-  const createBindGroup = device.createBindGroup
+  const createBindGroupLayout = device.createBindGroupLayout.bind(device)
+  const createBindGroup = device.createBindGroup.bind(device)
   let bindGroupLayoutReuseCount = 0
   let bindGroupReuseCount = 0
   const bindGroupLayoutCacheKeys: string[] = []
@@ -822,10 +842,18 @@ function popGPUErrorScope(
     )
   }
 
-  return device.popErrorScope().then(
-    (error) => recordGPUError(runtime, error),
-    (error: WebGPUComputeGPUError) => recordGPUError(runtime, error)
-  )
+  try {
+    return device.popErrorScope().then(
+      (error) => recordGPUError(runtime, error),
+      (error: WebGPUComputeGPUError) => recordGPUError(runtime, error)
+    )
+  } catch (error) {
+    // Structural device adapters can throw synchronously; retain the failure
+    // as a GPU error while keeping scope cleanup from masking command errors.
+    return Promise.resolve(recordGPUError(runtime, {
+      message: error instanceof Error ? error.message : String(error),
+    }))
+  }
 }
 
 function recordGPUError(
@@ -1001,7 +1029,7 @@ function resolveDevice(options: WebGPUComputeProviderOptions): WebGPUComputeProv
     throw new Error('WebGPUComputeProvider requires an available GPUDevice.')
   }
 
-  return device
+  return device as WebGPUComputeProviderDevice
 }
 
 function toBufferDescriptor(

@@ -130,6 +130,7 @@ dist-ssr
 
 # Playground smoke artifacts
 apps/playground/smoke/artifacts/
+artifacts/
 
 # Editor directories and files
 .vscode/*

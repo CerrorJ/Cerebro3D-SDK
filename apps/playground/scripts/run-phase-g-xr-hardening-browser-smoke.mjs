@@ -2,6 +2,7 @@
 
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sdkFingerprint } from '../../../scripts/release-evidence.mjs'
 import {
   CdpClient,
   formatRuntimeException,
@@ -33,8 +34,15 @@ const REQUIRED_STEP_LABELS = [
 ]
 
 async function main() {
+  const sourceFingerprint = await sdkFingerprint()
   const options = parseArgs(process.argv.slice(2))
   const smokeUrl = resolveXRSmokeUrl(options)
+  // A failed launch or terminal page fault must not leave a previous green
+  // real-device report in place for the stable evaluator.
+  const incomplete = { sourceFingerprint, ok: false, status: 'incomplete',
+    startedAt: new Date().toISOString(), reasons: ['xr-run-did-not-complete'] }
+  if (options.output) await writeJsonArtifact(options.output, incomplete)
+  if (options.summaryOutput) await writeJsonArtifact(options.summaryOutput, incomplete)
 
   if (typeof WebSocket !== 'function') {
     throw new Error('This browser smoke runner requires global WebSocket support.')
@@ -65,6 +73,7 @@ async function main() {
       const evaluation = evaluateXRHardeningReport(result.report)
       const runOutcome = resolveXRHardeningRunOutcome(evaluation, options)
       const output = {
+        sourceFingerprint,
         url: smokeUrl,
         requestedBackend: options.backend ?? null,
         requestedXRRuntime: options.xrRuntime,
@@ -77,6 +86,10 @@ async function main() {
         ...runOutcome,
       }
       const summaryOutput = createSummaryOutput(output)
+      summaryOutput.sourceFingerprint = sourceFingerprint
+      if (await sdkFingerprint() !== sourceFingerprint) {
+        throw new Error('SDK source changed during XR verification; rerun against a settled revision.')
+      }
 
       if (options.output) {
         await writeJsonArtifact(options.output, output)
@@ -464,6 +477,7 @@ function resolveXRHardeningObservabilitySummary(report, steps) {
     optionalCapabilityCount: metrics.optionalCapabilityCount,
     renderLoopProbeCount: metrics.renderLoopProbeCount,
     renderFrameCount: metrics.renderFrameCount,
+    renderedViewCount: metrics.renderedViewCount,
     renderLoopDurationMs: metrics.renderLoopDurationMs,
     contractDetail,
     startDetail,
@@ -518,7 +532,7 @@ function resolveXRRealDeviceSignals(observabilitySummary, readyToAttempt) {
   const normalizedStartDetail = startDetail.toLowerCase()
   const runtimeKind = observabilitySummary.runtimeKind ?? 'unknown'
   const isProviderSmoke = runtimeKind === 'provider-smoke'
-  const renderLoopCovered = observabilitySummary.renderFrameCount > 0
+  const renderLoopCovered = observabilitySummary.renderFrameCount > 0 && observabilitySummary.renderedViewCount >= 2
   const sessionStarted =
     observabilitySummary.resolvedRuntimeBindingCount > 0 ||
     normalizedStartDetail.includes('provider reported started')
@@ -656,6 +670,7 @@ function readXRMetricsSummary(detail) {
     optionalCapabilityCount: readNamedCount(detail, 'optionalCapabilities'),
     renderLoopProbeCount: readNamedCount(detail, 'renderLoopProbes'),
     renderFrameCount: readNamedCount(detail, 'renderFrames'),
+    renderedViewCount: readNamedCount(detail, 'renderedViews'),
     renderLoopDurationMs: readNamedNullableNumber(detail, 'renderLoopDurationMs'),
   }
 }

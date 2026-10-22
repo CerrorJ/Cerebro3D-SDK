@@ -3,10 +3,6 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
     "types": ["vite/client"],
-    "baseUrl": ".",
-    "paths": {
-      "@cerebro3d/core": ["../../packages/core/src/index.ts"]
-    },
 
     /* Linting */
     "strict": true,

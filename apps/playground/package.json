@@ -25,9 +25,9 @@
     "smoke:xr-hardening-browser:selftest": "node scripts/selftest-phase-g-xr-hardening-browser-smoke.mjs",
     "smoke:xr-hardening-browser:serve": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only",
     "smoke:xr-hardening-browser:real-device-preflight": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --require-real-device-preflight",
-    "smoke:xr-hardening-browser:real-device-coverage": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --xr-runtime webxr --user-activation click --require-real-device-coverage",
-    "smoke:xr-hardening-browser:webxr": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --xr-runtime webxr",
-    "smoke:xr-hardening-browser:webxr-click": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --xr-runtime webxr --user-activation click",
+    "smoke:xr-hardening-browser:real-device-coverage": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --backend webgl --xr-runtime webxr --user-activation click --require-real-device-coverage",
+    "smoke:xr-hardening-browser:webxr": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --backend webgl --xr-runtime webxr",
+    "smoke:xr-hardening-browser:webxr-click": "node scripts/run-phase-g-xr-hardening-browser-smoke.mjs --serve --summary-only --backend webgl --xr-runtime webxr --user-activation click",
     "smoke:compute-hardening-browser": "node scripts/run-phase-g-compute-hardening-browser-smoke.mjs",
     "smoke:compute-hardening-browser:serve": "node scripts/run-phase-g-compute-hardening-browser-smoke.mjs --serve --summary-only",
     "smoke:physics-hardening-browser": "node scripts/run-phase-g-physics-hardening-browser-smoke.mjs",
@@ -36,15 +36,15 @@
     "smoke:ci-adjacent:selftest": "node scripts/selftest-phase-g-ci-adjacent-workflow.mjs"
   },
   "dependencies": {
-    "vue": "^3.5.25",
-    "@cerebro3d/core": "workspace:*"
+    "@cerebro3d/core": "workspace:*",
+    "vue": "^3.5.44"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
     "@vitejs/plugin-vue": "^6.0.2",
     "@vue/tsconfig": "^0.8.1",
     "typescript": "~5.9.3",
-    "vite": "^8.0.0-beta.13",
+    "vite": "8.3.5",
     "vue-tsc": "^3.1.5"
   }
 }

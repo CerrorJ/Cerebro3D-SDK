@@ -5,6 +5,7 @@ import type { CerebroErrorPayload, DiagnosticDegradationRecord } from '../diagno
 import type { LifecycleParticipant } from '../lifecycle/types'
 import type { CapabilityManager } from '../capabilities/CapabilityManager'
 import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
+import type { XRSceneRenderBridge } from './XRSceneRenderBridge'
 import type {
   XRCapabilityDefinition,
   XRCapabilityLifecycleContext,
@@ -57,6 +58,7 @@ interface InternalXRSessionEntry {
   boundCapabilities: XRSessionCapabilityBindingSnapshot[]
   boundRuntimeBindings: XRSessionRuntimeBindingSnapshot[]
   lastStartResult: XRProviderStartResultSnapshot | null
+  providerRequestStarted: boolean
 }
 
 interface InternalActiveCapabilityClaim {
@@ -77,6 +79,7 @@ interface ResolvedXRRuntimeBinding {
 interface XRManagerOptions {
   featureEnabled?: boolean
   xrApiAvailable?: boolean
+  sceneRenderer?: Pick<XRSceneRenderBridge, 'assertSupported' | 'attach' | 'detach'> & Partial<Pick<XRSceneRenderBridge, 'completeEnd'>>
 }
 
 export class XRManager implements LifecycleParticipant {
@@ -86,6 +89,10 @@ export class XRManager implements LifecycleParticipant {
   private readonly activeCapabilityClaims = new Map<string, InternalActiveCapabilityClaim[]>()
   private readonly featureEnabled: boolean
   private readonly xrApiAvailable: boolean
+  private generation = 0
+  private disposed = false
+  private readonly stoppingSessions = new Map<string, Promise<boolean>>()
+  private readonly sceneRenderer: XRManagerOptions['sceneRenderer']
 
   constructor(
     private readonly capabilityManager: Pick<CapabilityManager, 'state'>,
@@ -94,11 +101,16 @@ export class XRManager implements LifecycleParticipant {
   ) {
     this.featureEnabled = options.featureEnabled ?? true
     this.xrApiAvailable = options.xrApiAvailable ?? detectWebXRAvailability()
+    this.sceneRenderer = options.sceneRenderer
   }
 
   public get state(): Readonly<XRState> {
     const activeBackend = this.capabilityManager.state.backend
     const support = createXRSupportState(activeBackend, this.featureEnabled, this.xrApiAvailable)
+    if (this.sceneRenderer && activeBackend === 'webgpu' && support.mode === 'native') {
+      support.mode = 'unsupported'
+      support.reason = 'Native XR scene rendering requires the WebGL backend; Three.js WebGPU XR is unsupported.'
+    }
     const capabilities = [...this.capabilities.values()].map((capability) =>
       this.toCapabilitySnapshot(capability)
     )
@@ -130,7 +142,7 @@ export class XRManager implements LifecycleParticipant {
   public registerCapability(definition: XRCapabilityDefinition): boolean {
     const id = definition.id.trim()
 
-    if (id.length === 0 || this.capabilities.has(id)) {
+    if (this.disposed || id.length === 0 || this.capabilities.has(id)) {
       return false
     }
 
@@ -166,7 +178,7 @@ export class XRManager implements LifecycleParticipant {
   public registerSession(definition: XRSessionDefinition): boolean {
     const id = definition.id.trim()
 
-    if (id.length === 0 || this.sessions.has(id)) {
+    if (this.disposed || id.length === 0 || this.sessions.has(id)) {
       return false
     }
 
@@ -188,6 +200,7 @@ export class XRManager implements LifecycleParticipant {
       boundCapabilities: [],
       boundRuntimeBindings: [],
       lastStartResult: null,
+      providerRequestStarted: false,
     }
 
     this.sessions.set(id, entry)
@@ -351,6 +364,18 @@ export class XRManager implements LifecycleParticipant {
     }
 
     const startCount = entry.startCount + 1
+    const generation = this.generation
+    let nativeSessionEnded = false
+    const assertCurrent = () => {
+      if (nativeSessionEnded) throw new Error(`XR session "${sessionId}" ended while starting.`)
+      if (this.disposed || this.generation !== generation || this.sessions.get(sessionId) !== entry) {
+        throw new Error(`XR session "${sessionId}" was disposed while starting.`)
+      }
+      if (providerSessionRequested && entry.provider?.getNativeSession && !entry.provider.getNativeSession(
+        this.toProviderSessionContext(entry, activeBackend, startCount, [], []))) {
+        throw new Error(`XR session "${sessionId}" ended while starting.`)
+      }
+    }
     const startedAt = Date.now()
     const resolvedBindings = this.resolveSessionBindings(entry, activeBackend, startCount)
     const resolvedRuntimeBindings = this.resolveSessionRuntimeBindings(
@@ -397,6 +422,7 @@ export class XRManager implements LifecycleParticipant {
         resolvedBindings
       )
       acquiredBindings.push(...resolvedBindings)
+      assertCurrent()
       await this.coordinateResolvedRuntimeBindings(
         sessionId,
         entry.mode,
@@ -405,11 +431,15 @@ export class XRManager implements LifecycleParticipant {
         resolvedRuntimeBindings
       )
       coordinatedRuntimeBindings.push(...resolvedRuntimeBindings)
+      assertCurrent()
       entry.boundRuntimeBindings = resolvedRuntimeBindings.map((binding) => binding.snapshot)
 
       const capabilityBindingSnapshots = resolvedBindings.map((binding) => binding.snapshot)
       const runtimeBindingSnapshots = resolvedRuntimeBindings.map((binding) => binding.snapshot)
-      const providerStartResult = await entry.provider?.requestSession?.(
+      if (entry.provider?.getNativeSession) this.sceneRenderer?.assertSupported()
+      providerSessionRequested = entry.provider !== null
+      entry.providerRequestStarted = providerSessionRequested
+      let providerStartResult = await entry.provider?.requestSession?.(
         this.toProviderSessionContext(
           entry,
           activeBackend,
@@ -418,7 +448,18 @@ export class XRManager implements LifecycleParticipant {
           runtimeBindingSnapshots
         )
       )
-      providerSessionRequested = entry.provider !== null
+      assertCurrent()
+      if (entry.provider?.getNativeSession && this.sceneRenderer) {
+        const nativeSession = entry.provider.getNativeSession(this.toProviderSessionContext(entry, activeBackend, startCount, capabilityBindingSnapshots, runtimeBindingSnapshots))
+        if (!nativeSession) throw new Error('XR provider did not expose an active native session for scene rendering.')
+        const metrics = await this.sceneRenderer.attach(nativeSession, () => {
+          nativeSessionEnded = true
+          if (this.disposed) return
+          void this.stopSession(sessionId).catch((error) => this.recordProviderCleanupFailure(entry, activeBackend, startCount, error, { action: 'nativeSessionEnded' }))
+        }, runtimeBindingSnapshots.find((binding) => binding.referenceSpaceType)?.referenceSpaceType ?? 'local')
+        assertCurrent()
+        providerStartResult = { ...providerStartResult, metrics: { ...providerStartResult?.metrics, ...metrics } }
+      }
       await this.resolveProviderRuntimeBindings(
         entry,
         activeBackend,
@@ -427,6 +468,7 @@ export class XRManager implements LifecycleParticipant {
         runtimeBindingSnapshots,
         providerResolvedRuntimeBindings
       )
+      assertCurrent()
 
       await entry.start({
         activeBackend,
@@ -435,6 +477,7 @@ export class XRManager implements LifecycleParticipant {
         capabilityBindings: capabilityBindingSnapshots,
         runtimeBindings: entry.boundRuntimeBindings,
       })
+      assertCurrent()
 
       const completedAt = Date.now()
       entry.status = 'active'
@@ -473,6 +516,7 @@ export class XRManager implements LifecycleParticipant {
         },
       })
     } catch (error) {
+      try { if (entry.provider?.getNativeSession) await this.sceneRenderer?.detach() } catch { /* Preserve the start failure. */ }
       await this.safeCleanupProviderSession(
         entry,
         activeBackend,
@@ -482,20 +526,21 @@ export class XRManager implements LifecycleParticipant {
         providerResolvedRuntimeBindings,
         providerSessionRequested
       )
-      await this.decoordinateResolvedRuntimeBindings(
+      if (entry.provider?.getNativeSession) this.sceneRenderer?.completeEnd?.()
+      try { await this.decoordinateResolvedRuntimeBindings(
         sessionId,
         entry.mode,
         activeBackend,
         startCount,
         coordinatedRuntimeBindings
-      )
-      await this.releaseResolvedBindings(
+      ) } catch { /* Preserve the start failure after best-effort rollback. */ }
+      try { await this.releaseResolvedBindings(
         sessionId,
         entry.mode,
         activeBackend,
         startCount,
         acquiredBindings
-      )
+      ) } catch { /* Preserve the start failure after best-effort rollback. */ }
 
       const completedAt = Date.now()
       entry.status = 'failed'
@@ -527,11 +572,22 @@ export class XRManager implements LifecycleParticipant {
       this.diagnosticsManager.recordError(payload)
       throw new CerebroError(payload)
     } finally {
+      entry.providerRequestStarted = false
       this.startingSessionIds.delete(sessionId)
     }
   }
 
-  public async stopSession(sessionId: string): Promise<boolean> {
+  public stopSession(sessionId: string): Promise<boolean> {
+    const existing = this.stoppingSessions.get(sessionId)
+    if (existing) return existing
+    if (this.disposed) return Promise.resolve(false)
+    const task = Promise.resolve().then(() => this.performStopSession(sessionId))
+      .finally(() => { if (this.stoppingSessions.get(sessionId) === task) this.stoppingSessions.delete(sessionId) })
+    this.stoppingSessions.set(sessionId, task)
+    return task
+  }
+
+  private async performStopSession(sessionId: string): Promise<boolean> {
     const entry = this.sessions.get(sessionId)
 
     if (!entry || this.startingSessionIds.has(sessionId) || entry.status !== 'active') {
@@ -539,28 +595,12 @@ export class XRManager implements LifecycleParticipant {
     }
 
     const activeBackend = this.capabilityManager.state.backend
-    await entry.stop?.({
-      activeBackend,
-      mode: entry.mode,
-      startCount: entry.startCount,
-      capabilityBindings: entry.boundCapabilities,
-      runtimeBindings: entry.boundRuntimeBindings,
-    })
-    await this.safeCleanupProviderSession(
-      entry,
-      activeBackend,
-      entry.startCount,
-      entry.boundCapabilities,
-      entry.boundRuntimeBindings,
-      entry.boundRuntimeBindings,
-      entry.provider !== null
-    )
-    await this.decoordinateSessionRuntimeBindings(entry, activeBackend)
-    await this.releaseSessionBoundCapabilities(entry, activeBackend)
+    const failures = await this.cleanupActiveSession(entry, activeBackend)
     entry.status = 'idle'
     entry.lastStoppedAt = Date.now()
     entry.boundCapabilities = []
     entry.boundRuntimeBindings = []
+    if (failures.length) throw failures[0]
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -580,27 +620,23 @@ export class XRManager implements LifecycleParticipant {
   }
 
   public async dispose(): Promise<void> {
-    for (const [sessionId, entry] of this.sessions.entries()) {
-      if (entry.status === 'active') {
+    this.disposed = true
+    this.generation++
+    const failures: unknown[] = []
+    for (const [sessionId, entry] of [...this.sessions.entries()]) {
+      const stopping = this.stoppingSessions.get(sessionId)
+      if (stopping) {
+        try { await stopping } catch (error) { failures.push(error) }
+      } else if (entry.status === 'active') {
         const activeBackend = this.capabilityManager.state.backend
-        await entry.stop?.({
-          activeBackend,
-          mode: entry.mode,
-          startCount: entry.startCount,
-          capabilityBindings: entry.boundCapabilities,
-          runtimeBindings: entry.boundRuntimeBindings,
-        })
-        await this.safeCleanupProviderSession(
-          entry,
-          activeBackend,
-          entry.startCount,
-          entry.boundCapabilities,
-          entry.boundRuntimeBindings,
-          entry.boundRuntimeBindings,
-          entry.provider !== null
-        )
-        await this.decoordinateSessionRuntimeBindings(entry, activeBackend)
-        await this.releaseSessionBoundCapabilities(entry, activeBackend)
+        failures.push(...await this.cleanupActiveSession(entry, activeBackend))
+      } else if (entry.status === 'starting' && entry.providerRequestStarted) {
+        // Cancel a permission request without waiting for the user to dismiss
+        // it. The start task will release its locally acquired claims later.
+        try { if (entry.provider?.getNativeSession) await this.sceneRenderer?.detach() } catch (error) { failures.push(error) }
+        await this.safeCleanupProviderSession(entry, this.capabilityManager.state.backend, entry.startCount + 1,
+          entry.boundCapabilities, entry.boundRuntimeBindings, [], entry.provider !== null)
+        if (entry.provider?.getNativeSession) this.sceneRenderer?.completeEnd?.()
       }
 
       this.sessions.delete(sessionId)
@@ -609,6 +645,25 @@ export class XRManager implements LifecycleParticipant {
     this.startingSessionIds.clear()
     this.activeCapabilityClaims.clear()
     this.capabilities.clear()
+    if (failures.length) throw failures[0]
+  }
+
+  private async cleanupActiveSession(entry: InternalXRSessionEntry, activeBackend: RenderBackendState): Promise<unknown[]> {
+    const failures: unknown[] = []
+    const stages = [
+      () => entry.stop?.({ activeBackend, mode: entry.mode, startCount: entry.startCount,
+        capabilityBindings: entry.boundCapabilities, runtimeBindings: entry.boundRuntimeBindings }),
+      () => { if (entry.provider?.getNativeSession) return this.sceneRenderer?.detach() },
+      () => this.safeCleanupProviderSession(entry, activeBackend, entry.startCount, entry.boundCapabilities,
+        entry.boundRuntimeBindings, entry.boundRuntimeBindings, entry.provider !== null),
+      () => { if (entry.provider?.getNativeSession) this.sceneRenderer?.completeEnd?.() },
+      () => this.decoordinateSessionRuntimeBindings(entry, activeBackend),
+      () => this.releaseSessionBoundCapabilities(entry, activeBackend),
+    ]
+    for (const stage of stages) {
+      try { await stage() } catch (error) { failures.push(error) }
+    }
+    return failures
   }
 
   private toCapabilitySnapshot(
@@ -864,7 +919,7 @@ export class XRManager implements LifecycleParticipant {
 
   private findActiveSessionEntry(): InternalXRSessionEntry | null {
     for (const session of this.sessions.values()) {
-      if (session.status === 'active') {
+      if (session.status === 'active' || session.status === 'starting') {
         return session
       }
     }
@@ -910,13 +965,13 @@ export class XRManager implements LifecycleParticipant {
           error instanceof Error ? error.message : String(error)
       }
 
-      await this.releaseResolvedBindings(
+      try { await this.releaseResolvedBindings(
         sessionId,
         sessionMode,
         activeBackend,
         startCount,
         acquiredBindings
-      )
+      ) } catch { /* Keep the acquire failure as the primary error. */ }
 
       if (error instanceof CerebroError) {
         throw error
@@ -966,13 +1021,13 @@ export class XRManager implements LifecycleParticipant {
         coordinatedBindings.push(binding)
       }
     } catch (error) {
-      await this.decoordinateResolvedRuntimeBindings(
+      try { await this.decoordinateResolvedRuntimeBindings(
         sessionId,
         sessionMode,
         activeBackend,
         startCount,
         coordinatedBindings
-      )
+      ) } catch { /* Keep the coordinate failure as the primary error. */ }
 
       if (error instanceof CerebroError) {
         throw error
@@ -1007,8 +1062,9 @@ export class XRManager implements LifecycleParticipant {
     startCount: number,
     bindings: ResolvedXRRuntimeBinding[]
   ): Promise<void> {
+    const failures: unknown[] = []
     for (const binding of [...bindings].reverse()) {
-      await binding.capability.decoordinate?.(
+      try { await binding.capability.decoordinate?.(
         this.toRuntimeBindingLifecycleContext(
           sessionId,
           sessionMode,
@@ -1017,8 +1073,9 @@ export class XRManager implements LifecycleParticipant {
           binding.capabilityBinding,
           binding.snapshot
         )
-      )
+      ) } catch (error) { failures.push(error) }
     }
+    if (failures.length) throw failures[0]
   }
 
   private async releaseResolvedBindings(
@@ -1028,9 +1085,10 @@ export class XRManager implements LifecycleParticipant {
     startCount: number,
     bindings: ResolvedXRCapabilityBinding[]
   ): Promise<void> {
+    const failures: unknown[] = []
     for (const binding of [...bindings].reverse()) {
       this.removeActiveCapabilityClaim(binding.snapshot.capabilityId, sessionId)
-      await binding.capability.release?.(
+      try { await binding.capability.release?.(
         this.toCapabilityLifecycleContext(
           sessionId,
           sessionMode,
@@ -1038,9 +1096,10 @@ export class XRManager implements LifecycleParticipant {
           startCount,
           binding.snapshot
         )
-      )
+      ) } catch (error) { failures.push(error) }
       binding.capability.lastReleasedAt = Date.now()
     }
+    if (failures.length) throw failures[0]
   }
 
   private async resolveProviderRuntimeBindings(
@@ -1496,6 +1555,7 @@ export class XRManager implements LifecycleParticipant {
         durationMs: metrics.durationMs ?? durationMs,
         renderLoopProbeCount: metrics.renderLoopProbeCount,
         renderFrameCount: metrics.renderFrameCount,
+        renderedViewCount: metrics.renderedViewCount,
         renderLoopDurationMs: metrics.renderLoopDurationMs,
       },
       messages: this.toProviderStartMessages(
@@ -1525,6 +1585,7 @@ export class XRManager implements LifecycleParticipant {
         durationMs: null,
         renderLoopProbeCount: null,
         renderFrameCount: null,
+        renderedViewCount: null,
         renderLoopDurationMs: null,
       }
     }
@@ -1611,6 +1672,7 @@ export class XRManager implements LifecycleParticipant {
         'renderFrameCount',
         false
       ),
+      renderedViewCount: this.toProviderStartMetricValue(session, activeBackend, startCount, metrics, 'renderedViewCount', false),
       renderLoopDurationMs: this.toProviderStartMetricValue(
         session,
         activeBackend,

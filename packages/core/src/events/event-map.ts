@@ -58,6 +58,10 @@ export interface DiagnosticEventPayload {
  * 每个键对应一个事件名，元组参数表示监听器收到的参数列表。
  */
 export interface EngineEventMap {
+  /** Rendering resources were lost. The engine disposes; create a new instance to resume. */
+  renderContextLost: [payload: { backend: 'webgl' | 'webgpu'; message: string }]
+  /** A frame failed. The engine disposes; diagnostics retain the original cause. */
+  renderLoopFailed: [payload: { message: string }]
   resize: [width: number, height: number]
   frameTick: [payload: FrameTickPayload]
   beforeRender: []

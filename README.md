@@ -18,7 +18,9 @@
 
 ## 当前状态
 
-当前仓库已经从“基础模型浏览链路”推进到“阶段 A / B / C 最小闭环已完成，阶段 D 已进入实施”的状态，核心流程包括：
+当前版本为 `1.0.0-alpha.0`。阶段 A–F 的主线和阶段 G 的首轮 hardening 已建立，正在推进稳定版发布验收。发布范围、剩余阻塞、验收条件与工期见 [稳定版发布计划](./docs/zh/stable-release-plan.md)。
+
+当前基础流程包括：
 
 - 初始化场景
 - 按策略初始化渲染后端
@@ -33,9 +35,11 @@
 - 阶段 A：基础架构收敛已完成
 - 阶段 B：交互、选择、材质、纹理、环境、资源缓存已形成最小闭环
 - 阶段 C：时间、动画、阴影、后处理、高亮、Gizmo 已形成最小闭环
-- 阶段 D：已完成 `CapabilityManager`、`RenderBackendManager`、`WebGL` 后端抽离、最小 `WebGPU` 后端与异步引擎启动
+- 阶段 D：双后端、fallback、能力矩阵与诊断契约
+- 阶段 E / F：业务门面、场景快照、测量/标注/覆盖层与 provider alpha 路径
+- 阶段 G：Physics / Compute / TSL / PostFX / XR 的首轮 hardening 与六路浏览器 smoke
 
-当前仍处于持续演进阶段，后续会继续围绕双后端 fallback、能力矩阵、feature/plugin 和更完整业务语义 API 收敛。
+核心包已构建为 ESM JavaScript 与 TypeScript 声明，使用真实 tarball 在原生 TS 与 Vue 中验证。已补 API/schema 基线、真实格式/压缩资源、复杂动画/PBR、原生 WebGPU 像素验证、生命周期清理与跨浏览器回归。`pnpm check:release --full` 执行完整软件矩阵；`pnpm check:stable` 独立检查全量发布条件。默认 alpha smoke 的预期阻塞不能替代稳定门禁。
 
 ## 仓库结构
 
@@ -54,20 +58,20 @@
 当前核心源码主要位于：
 
 - [packages/core/src/index.ts](./packages/core/src/index.ts)
-- [packages/core/src/managers](./packages/core/src/managers)
+- [packages/core/src/core](./packages/core/src/core)
 - [packages/core/src/events/EventBus.ts](./packages/core/src/events/EventBus.ts)
 
 ## 快速开始
 
 ### 环境要求
 
-- Node.js
-- pnpm `10.x`
+- Node.js `22.12+`
+- pnpm `10.23.0`
 
 ### 安装依赖
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ### 启动 playground
@@ -75,6 +79,8 @@ pnpm install
 ```bash
 pnpm dev
 ```
+
+playground 使用构建后的 SDK 包入口。修改核心源码后，另开终端运行 `pnpm build:core` 更新产物。
 
 ### 构建
 
@@ -95,6 +101,18 @@ pnpm build:app
 ```bash
 pnpm build:all
 ```
+
+发布工程验证（依赖审计、核心回归、安装包外部接入、应用构建）：
+
+```bash
+pnpm check:release
+pnpm check:release --browser
+pnpm exec playwright install firefox webkit
+pnpm check:release --full
+pnpm check:stable
+```
+
+第二条命令还执行六路真实浏览器 smoke，需要本机安装 Chrome 或 Edge。报告与候选 `.tgz` 保存在 `artifacts/release/`，稳定版剩余门禁见发布计划。
 
 ## 文档导航
 
@@ -137,20 +155,11 @@ pnpm build:all
 
 ## 近期重点
 
-当前近期重点已经从阶段 A 基础收敛推进到阶段 D 双后端能力完善，包括：
-
-- WebGPU 配套能力矩阵继续对齐
-- `fallback` 策略与降级记录模型补齐
-- `feature` 配置骨架建立
-- 双后端场景下的诊断、测试与 playground 验证继续完善
-
-当前下次开始节点建议固定为：
-
-- `D4` 后续配套节点：补齐 WebGPU 下 `environment / postprocessing / shadow` 的能力矩阵和正式降级语义
-- 紧接着进入 `D` 阶段 fallback 策略收敛：明确 `auto` 策略、降级事件与诊断摘要
+当前优先推进公开 API/schema 冻结、真实模型与压缩资源、生命周期稳定性、严格浏览器门禁、外部接入与 RC 验证。高级能力稳定承诺需要真实 GPU/头显证据。
 
 完整规划见：
 
+- [稳定版发布差距与执行计划](./docs/zh/stable-release-plan.md)
 - [docs/zh/cerebro3d-task-plan.md](./docs/zh/cerebro3d-task-plan.md)
 - [docs/zh/cerebro3d-standards-alignment-check.md](./docs/zh/cerebro3d-standards-alignment-check.md)
 ## 开发建议

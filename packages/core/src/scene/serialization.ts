@@ -8,8 +8,11 @@ import type { OverlayState } from '../overlay/types'
 import type { PerformanceProfilerState } from '../performance/types'
 import type { TextureState } from '../textures/types'
 
+/** Format revision of JSON scene snapshots; independent of the SDK version. */
+export const SCENE_SERIALIZATION_SCHEMA_VERSION = 1
+
 export interface SceneSerializationSnapshot {
-  schemaVersion: 1
+  schemaVersion: typeof SCENE_SERIALIZATION_SCHEMA_VERSION
   sdkVersion: string
   generatedAt: number
   summary: SceneSummary

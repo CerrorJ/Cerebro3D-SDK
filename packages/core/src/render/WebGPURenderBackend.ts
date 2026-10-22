@@ -12,6 +12,9 @@ export class WebGPURenderBackend implements IRenderBackend {
   public readonly kind = 'webgpu'
 
   private renderer: WebGPURenderer | null = null
+  private initialization: Promise<void> | null = null
+  private pendingRenderer: WebGPURenderer | null = null
+  private generation = 0
 
   constructor(private readonly context: EngineContext) {}
 
@@ -20,24 +23,59 @@ export class WebGPURenderBackend implements IRenderBackend {
   }
 
   public async init(): Promise<void> {
+    if (this.initialization) return this.initialization
     if (this.renderer) {
       return
     }
 
+    const generation = ++this.generation
+    this.initialization = this.initializeRenderer(generation)
+    try {
+      await this.initialization
+    } finally {
+      this.initialization = null
+    }
+  }
+
+  private async initializeRenderer(generation: number): Promise<void> {
     const renderer = new WebGPURenderer({
       antialias: this.context.configManager.renderer.antialias,
     })
-
-    renderer.domElement.setAttribute('data-engine', 'Cerebro3D Engine v2-alpha')
-    renderer.domElement.setAttribute('data-render-backend', 'webgpu')
-    this.context.container.appendChild(renderer.domElement)
+    this.pendingRenderer = renderer
 
     try {
+      renderer.domElement.setAttribute('data-engine', 'Cerebro3D Engine v2-alpha')
+      renderer.domElement.setAttribute('data-render-backend', 'webgpu')
+      renderer.onDeviceLost = (info) => {
+        if (this.generation !== generation) return
+        this.context.diagnosticsManager.recordError({
+          code: RENDER_ERROR_CODES.RENDER_LOOP_FAILED,
+          level: 'error',
+          message: `WebGPU rendering device was lost: ${info.message}`,
+          module: 'WebGPURenderBackend',
+          phase: 'runtime',
+          action: 'deviceLost',
+        })
+        this.context.eventBus.emit('renderContextLost', {
+          backend: 'webgpu',
+          message: info.message,
+        })
+      }
+      this.context.container.appendChild(renderer.domElement)
       await renderer.init()
+      if (this.generation !== generation) {
+        throw new Error('WebGPU renderer initialization was cancelled by disposal.')
+      }
       this.renderer = renderer
     } catch (error) {
-      renderer.dispose()
-      renderer.domElement.remove()
+      if (this.generation === generation) this.generation += 1
+      try {
+        renderer.dispose()
+      } catch {
+        // Preserve the initialization failure, even if partial cleanup fails.
+      } finally {
+        renderer.domElement.remove()
+      }
       this.context.diagnosticsManager.recordError({
         code: RENDER_ERROR_CODES.RENDERER_CREATE_FAILED,
         level: 'fatal',
@@ -48,6 +86,8 @@ export class WebGPURenderBackend implements IRenderBackend {
         cause: error,
       })
       throw error
+    } finally {
+      if (this.pendingRenderer === renderer) this.pendingRenderer = null
     }
   }
 
@@ -62,13 +102,21 @@ export class WebGPURenderBackend implements IRenderBackend {
   }
 
   public dispose(): void {
+    this.generation += 1
+    // Initialization cannot be aborted through Three.js. Detach immediately;
+    // the generation check disposes the native renderer once init settles.
+    this.pendingRenderer?.domElement.remove()
     if (!this.renderer) {
       return
     }
 
-    this.renderer.dispose()
-    this.renderer.domElement.remove()
+    const renderer = this.renderer
     this.renderer = null
+    try {
+      renderer.dispose()
+    } finally {
+      renderer.domElement.remove()
+    }
   }
 
   public getRuntimeInfo(): RenderBackendRuntimeInfo {

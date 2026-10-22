@@ -35,6 +35,7 @@ import {
   type SceneSerializationSnapshot,
   type TextureChannel,
   type TextureState,
+  type XRState,
 } from '@cerebro3d/core'
 import {
   ensurePhaseEDogfoodBaseRegistrations,
@@ -118,6 +119,7 @@ declare global {
 }
 
 const engineRef = shallowRef<CerebroEngine | null>(null)
+const lastRunningXRState = shallowRef<Readonly<XRState> | null>(null)
 const cleanupCallbacks: Array<() => void> = []
 const requestedXRRuntimeMode = ref<PhaseEDogfoodXRRuntimeMode>('provider-smoke')
 
@@ -1630,7 +1632,8 @@ const phaseEScenarioHistoryEntries = computed<PhaseEScenarioHistoryEntry[]>(() =
 )
 
 const phaseEDogfoodRuntimeContext = computed(() => {
-  const xrState = engineRef.value?.xr.state ?? null
+  const engine = engineRef.value
+  const xrState = engine?.state === 'running' ? engine.xr.state : lastRunningXRState.value
   const sampleXRSession =
     xrState?.sessions.find((session) => session.id === PHASE_E_DOGFOOD_IDS.xrSession) ??
     null
@@ -1699,7 +1702,7 @@ const phaseEDogfoodReportPreview = computed(() =>
 const createSceneSerializationSnapshot = (): SceneSerializationSnapshot | null => {
   const engine = engineRef.value
 
-  if (!engine) {
+  if (!engine || engine.state !== 'running') {
     return null
   }
 
@@ -1714,7 +1717,7 @@ const createSceneSerializationSnapshot = (): SceneSerializationSnapshot | null =
 const createSceneExportArtifact = (): ExportArtifact | null => {
   const engine = engineRef.value
 
-  if (!engine) {
+  if (!engine || engine.state !== 'running') {
     return null
   }
 
@@ -1727,7 +1730,7 @@ const createSceneExportArtifact = (): ExportArtifact | null => {
 const createMeasurementStateSnapshot = (): Readonly<MeasurementState> | null => {
   const engine = engineRef.value
 
-  if (!engine) {
+  if (!engine || engine.state !== 'running') {
     return null
   }
 
@@ -1737,7 +1740,7 @@ const createMeasurementStateSnapshot = (): Readonly<MeasurementState> | null => 
 const createAnnotationStateSnapshot = (): Readonly<AnnotationState> | null => {
   const engine = engineRef.value
 
-  if (!engine) {
+  if (!engine || engine.state !== 'running') {
     return null
   }
 
@@ -1747,7 +1750,7 @@ const createAnnotationStateSnapshot = (): Readonly<AnnotationState> | null => {
 const createOverlayStateSnapshot = (): Readonly<OverlayState> | null => {
   const engine = engineRef.value
 
-  if (!engine) {
+  if (!engine || engine.state !== 'running') {
     return null
   }
 
@@ -1757,7 +1760,7 @@ const createOverlayStateSnapshot = (): Readonly<OverlayState> | null => {
 const createTextureStateSnapshot = (): Readonly<TextureState> | null => {
   const engine = engineRef.value
 
-  if (!engine) {
+  if (!engine || engine.state !== 'running') {
     return null
   }
 
@@ -1767,7 +1770,7 @@ const createTextureStateSnapshot = (): Readonly<TextureState> | null => {
 const createInspectorStateSnapshot = (): Readonly<InspectorState> | null => {
   const engine = engineRef.value
 
-  if (!engine) {
+  if (!engine || engine.state !== 'running') {
     return null
   }
 
@@ -1778,7 +1781,7 @@ const createPerformanceStateSnapshot =
   (): Readonly<PerformanceProfilerState> | null => {
     const engine = engineRef.value
 
-    if (!engine) {
+    if (!engine || engine.state !== 'running') {
       return null
     }
 
@@ -1788,7 +1791,7 @@ const createPerformanceStateSnapshot =
 const createDebugStateSnapshot = (): Readonly<DebugPanelState> | null => {
   const engine = engineRef.value
 
-  if (!engine) {
+  if (!engine || engine.state !== 'running') {
     return null
   }
 
@@ -1797,7 +1800,7 @@ const createDebugStateSnapshot = (): Readonly<DebugPanelState> | null => {
 
 const createPlaygroundAutomationSnapshot = (): PlaygroundAutomationSnapshot => ({
   bridgeVersion: 1,
-  engineReady: engineRef.value !== null,
+  engineReady: engineRef.value?.state === 'running',
   statusMessage: statusMessage.value,
   report: phaseEDogfoodReportSnapshot.value,
   sceneSerialization: createSceneSerializationSnapshot(),
@@ -1999,6 +2002,18 @@ const cleanupSubscriptions = () => {
 
 const syncRuntimeSnapshot = (engine: CerebroEngine) => {
   const diagnosticsSnapshot = engine.diagnostics.getSnapshot()
+  // Diagnostics remain readable after terminal failure. Preserve the original
+  // failure report and last running runtime labels without invoking facades
+  // that require a live renderer during disposal or after it has completed.
+  phaseERecentIssueEntries.value = buildPhaseERecentIssueEntries(diagnosticsSnapshot)
+  phaseERecentEventEntries.value = buildPhaseERecentEventEntries(diagnosticsSnapshot)
+  if (engine.state !== 'running') {
+    debugRuntimeLabel.value = [engine.state,
+      diagnosticsSnapshot.runtime.rendererInitialized ? 'renderer:on' : 'renderer:off',
+      `backend:${diagnosticsSnapshot.backend}`].join(' / ')
+    return
+  }
+  lastRunningXRState.value = engine.xr.state
   const debugState = engine.debug.state
   const cameraState = engine.camera.state
   const environmentState = engine.environment.state

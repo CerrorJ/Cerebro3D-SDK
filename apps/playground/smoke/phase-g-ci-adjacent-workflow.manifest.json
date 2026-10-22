@@ -25,6 +25,16 @@
         "--summary-only"
       ],
       "runner": "scripts/run-phase-f-provider-browser-smoke.mjs",
+      "strictRunnerArgs": [
+        "--serve",
+        "--load-model-url",
+        "/fixtures/phase-g-physics-contact-pair.obj",
+        "--prepare-selection",
+        "phase-g-physics-contact-a",
+        "--min-provider-result-coverage",
+        "all",
+        "--summary-only"
+      ],
       "manifest": "smoke/phase-f-provider-smoke.manifest.json",
       "summaryFields": "browserSummaryFields",
       "successField": "ok"

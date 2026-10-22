@@ -96,6 +96,14 @@ export class LifecycleManager {
       return false
     }
 
+    // Several managers allocate in their constructor or at runtime and have no
+    // setup hooks (model loader, cache, scene, compute, textures, etc.). They
+    // still own resources and must participate in teardown.
+    const hasSetupHook = Boolean(
+      registration.instance.register || registration.instance.init || registration.instance.start
+    )
+    if (!hasSetupHook) return true
+
     // 只有真正进入过建立链路的模块才需要释放，避免对未完成初始化的对象做多余清理。
     return [...registration.attemptedPhases].some((phase) =>
       this.isSetupPhase(phase)

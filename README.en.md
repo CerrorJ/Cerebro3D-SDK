@@ -18,6 +18,15 @@ This project is not intended to be a thin wrapper around Three.js. Instead, it a
 
 ## Current Status
 
+The current version is `1.0.0-alpha.0`. Stages A–F and the first Stage G hardening
+paths are implemented. Stable-release scope, remaining gates, and estimates are
+tracked in the [release readiness plan (Chinese)](./docs/zh/stable-release-plan.md).
+The package ships ESM JavaScript and TypeScript declarations, with isolated
+tarball consumer checks in native TS and mounted Vue. The API/schema baseline,
+real assets and animations, native WebGPU output, cleanup faults and browser
+matrix now have dedicated checks. Physical-device coverage remains a separate
+release condition.
+
 The repository already supports a basic model-viewing flow, including:
 
 - Scene initialization
@@ -28,7 +37,7 @@ The repository already supports a basic model-viewing flow, including:
 - Automatic relighting and camera fitting after a model is added to the scene
 - Render loop startup
 
-`packages/core` is still in the early stage of architectural convergence. Most of the implementation is currently concentrated in a single entry and a set of foundational managers, and it will gradually evolve toward a modular, typed, diagnosable SDK architecture.
+The public `CerebroEngine` facade delegates to an internal kernel and capability managers. Passing the current browser smoke workflow includes expected capability blocks and does not certify a full stable release.
 
 ## Repository Structure
 
@@ -47,20 +56,20 @@ The repository already supports a basic model-viewing flow, including:
 The core source code currently lives mainly in:
 
 - [packages/core/src/index.ts](./packages/core/src/index.ts)
-- [packages/core/src/managers](./packages/core/src/managers)
+- [packages/core/src/core](./packages/core/src/core)
 - [packages/core/src/events/EventBus.ts](./packages/core/src/events/EventBus.ts)
 
 ## Quick Start
 
 ### Requirements
 
-- Node.js
-- pnpm `10.x`
+- Node.js `22.12+`
+- pnpm `10.23.0`
 
 ### Install Dependencies
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ### Start the Playground
@@ -68,6 +77,9 @@ pnpm install
 ```bash
 pnpm dev
 ```
+
+The playground uses the built SDK entry. After changing core source, run
+`pnpm build:core` in another terminal to refresh the package artifacts.
 
 ### Build
 
@@ -88,6 +100,21 @@ Build everything:
 ```bash
 pnpm build:all
 ```
+
+Run the release engineering checks, optionally including six browser smoke suites:
+
+```bash
+pnpm check:release
+pnpm check:release --browser
+pnpm exec playwright install firefox webkit
+pnpm check:release --full
+pnpm check:stable
+```
+
+Browser checks require a local Chrome or Edge installation. Reports and the
+candidate tarball are written to `artifacts/release/`.
+The full command validates software first, then rejects stable approval when
+physical XR, a second GPU/driver, remote CI or RC observation evidence is missing.
 
 ## Documentation Guide
 
@@ -128,18 +155,14 @@ This means business integrations should ultimately go through the unified engine
 
 ## Near-Term Focus
 
-The current near-term priority is to converge the Stage A foundation, including:
-
-- `ConfigManager`
-- A typed event system
-- Decoupling `CameraManager` from `ControlsManager`
-- Splitting the render loop and viewport management out of rendering setup
-- `ObjectManager` / `TransformManager` / `BoundsManager`
-- Diagnostics and error-code infrastructure
+The priority is to freeze public API/schema contracts, validate real model and
+decoder assets, harden lifecycle behavior, establish strict browser gates, and
+complete external integration and RC observation. Advanced stable guarantees
+also require real GPU and headset evidence.
 
 For the concrete file-level execution checklist, see:
 
-- [docs/en/cerebro3d-phase-a-scaffold-checklist.md](./docs/en/cerebro3d-phase-a-scaffold-checklist.md)
+- [Stable-release readiness plan (Chinese)](./docs/zh/stable-release-plan.md)
 
 ## Development Suggestions
 

@@ -36,6 +36,7 @@ type TSLMaterialBindingApplier = Pick<
   | 'setScopedWireframeById'
   | 'setScopedWireframeByName'
   | 'clearScopedById'
+  | 'applyScopedMaterialById'
 >
 
 interface TSLBindingDependencies {
@@ -85,6 +86,7 @@ const NOOP_OBJECT_RESOLVER: TSLObjectResolver = {
 }
 
 const NOOP_MATERIAL_MANAGER: TSLMaterialBindingApplier = {
+  applyScopedMaterialById: () => false,
   applyScopedColorById: () => false,
   applyScopedColorByName: () => false,
   setScopedWireframeById: () => false,
@@ -100,6 +102,9 @@ export class TSLManager implements LifecycleParticipant {
   private readonly boundObjectOwners = new Map<string, string>()
   private readonly objectResolver: TSLObjectResolver
   private readonly materialManager: TSLMaterialBindingApplier
+  private disposed = false
+  private disposal: Promise<void> | null = null
+  private readonly deactivatingGraphs = new Map<InternalTSLGraphEntry, Promise<boolean>>()
 
   constructor(
     private readonly capabilityManager: Pick<CapabilityManager, 'state'>,
@@ -132,6 +137,7 @@ export class TSLManager implements LifecycleParticipant {
   }
 
   public registerGraph(definition: TSLGraphDefinition): boolean {
+    if (this.disposed) return false
     const id = definition.id.trim()
 
     if (id.length === 0 || this.graphs.has(id)) {
@@ -184,7 +190,7 @@ export class TSLManager implements LifecycleParticipant {
   public unregisterGraph(graphId: string): boolean {
     const entry = this.graphs.get(graphId)
 
-    if (!entry || this.activatingGraphIds.has(graphId) || entry.status === 'active') {
+    if (!entry || this.activatingGraphIds.has(graphId) || this.deactivatingGraphs.has(entry) || entry.status === 'active') {
       return false
     }
 
@@ -205,6 +211,7 @@ export class TSLManager implements LifecycleParticipant {
   }
 
   public async activateGraph(graphId: string): Promise<void> {
+    if (this.disposed) throw new Error('TSLManager has been disposed.')
     const entry = this.graphs.get(graphId)
 
     if (!entry) {
@@ -221,7 +228,7 @@ export class TSLManager implements LifecycleParticipant {
       })
     }
 
-    if (this.activatingGraphIds.has(graphId) || entry.status === 'active') {
+    if (this.activatingGraphIds.has(graphId) || this.deactivatingGraphs.has(entry) || entry.status === 'active') {
       this.throwStructuredError({
         code: TSL_ERROR_CODES.GRAPH_ALREADY_ACTIVE,
         level: 'warn',
@@ -273,6 +280,7 @@ export class TSLManager implements LifecycleParticipant {
     const startedAt = Date.now()
     let resolvedMaterialBindings: InternalTSLBoundObjectEntry[] = []
     let resolvedRuntimeBindings: TSLGraphRuntimeBindingSnapshot[] = []
+    let activateAttempted = false
     this.activatingGraphIds.add(graphId)
     entry.status = 'activating'
     entry.lastActivatedAt = startedAt
@@ -306,12 +314,15 @@ export class TSLManager implements LifecycleParticipant {
           this.toRuntimeBindingContext(entry.backend, activation, resolvedRuntimeBindings)
         )
       }
+      this.assertGraphLive(entry)
       const providerActivation = await this.compileProviderGraph(
         entry,
         activation,
         resolvedMaterialBindings,
         resolvedRuntimeBindings
       )
+      this.assertGraphLive(entry)
+      activateAttempted = true
       await entry.activate({
         backend: entry.backend,
         activation,
@@ -320,6 +331,7 @@ export class TSLManager implements LifecycleParticipant {
         ),
         runtimeBindings: resolvedRuntimeBindings,
       })
+      this.assertGraphLive(entry)
       this.applyMaterialBindings(entry, resolvedMaterialBindings)
       await this.applyProviderGraphToObjects(
         entry,
@@ -328,6 +340,7 @@ export class TSLManager implements LifecycleParticipant {
         resolvedRuntimeBindings,
         providerActivation
       )
+      this.assertGraphLive(entry)
 
       const completedAt = Date.now()
       entry.status = 'active'
@@ -359,19 +372,9 @@ export class TSLManager implements LifecycleParticipant {
         },
       })
     } catch (error) {
-      await this.safeDisposeProviderGraph(
-        entry,
-        activation,
-        resolvedMaterialBindings,
-        resolvedRuntimeBindings
-      )
-      if (entry.decoordinate && resolvedRuntimeBindings.length > 0) {
-        await entry.decoordinate(
-          this.toRuntimeBindingContext(entry.backend, activation, resolvedRuntimeBindings)
-        )
-      }
-      this.clearMaterialBindings(entry)
-      this.releaseResolvedBindings(resolvedMaterialBindings, resolvedRuntimeBindings)
+      // Rollback is best effort across every stage; a cleanup hook must not
+      // replace the activation failure or leave other bindings claimed.
+      await this.cleanupGraphBindings(entry, activation, resolvedMaterialBindings, resolvedRuntimeBindings, activateAttempted)
 
       const completedAt = Date.now()
       entry.status = 'failed'
@@ -408,38 +411,27 @@ export class TSLManager implements LifecycleParticipant {
 
   public async deactivateGraph(graphId: string): Promise<boolean> {
     const entry = this.graphs.get(graphId)
+    if (entry && this.deactivatingGraphs.has(entry)) return this.deactivatingGraphs.get(entry)!
 
     if (!entry || this.activatingGraphIds.has(graphId) || entry.status !== 'active') {
       return false
     }
 
-    const boundObjects = entry.boundObjects.map((boundObject) =>
-      this.toBoundObjectSnapshot(boundObject)
-    )
-    const runtimeBindings = [...entry.boundRuntimeBindings]
-    await entry.deactivate?.({
-      backend: entry.backend,
-      activation: entry.activationCount,
-      materialBindings: boundObjects,
-      runtimeBindings,
-    })
-    await this.safeDisposeProviderGraph(
-      entry,
-      entry.activationCount,
-      entry.boundObjects,
-      runtimeBindings
-    )
-    this.clearMaterialBindings(entry)
-    if (entry.decoordinate && runtimeBindings.length > 0) {
-      await entry.decoordinate(
-        this.toRuntimeBindingContext(entry.backend, entry.activationCount, runtimeBindings)
-      )
-    }
-    this.releaseResolvedBindings(entry.boundObjects, runtimeBindings)
+    const operation = Promise.resolve().then(() => this.performDeactivate(entry))
+    this.deactivatingGraphs.set(entry, operation)
+    try { return await operation }
+    finally { this.deactivatingGraphs.delete(entry) }
+  }
+
+  private async performDeactivate(entry: InternalTSLGraphEntry): Promise<boolean> {
+    const graphId = entry.id
+    entry.status = 'idle'
+    const failures = await this.cleanupGraphBindings(entry, entry.activationCount, entry.boundObjects, entry.boundRuntimeBindings, true)
     entry.status = 'idle'
     entry.lastDeactivatedAt = Date.now()
     entry.boundObjects = []
     entry.boundRuntimeBindings = []
+    if (failures.length) throw failures[0]
 
     this.diagnosticsManager.recordEvent({
       level: 'info',
@@ -459,40 +451,65 @@ export class TSLManager implements LifecycleParticipant {
   }
 
   public async dispose(): Promise<void> {
-    for (const [graphId, entry] of this.graphs.entries()) {
-      if (entry.status === 'active') {
-        const boundObjects = entry.boundObjects.map((boundObject) =>
-          this.toBoundObjectSnapshot(boundObject)
-        )
-        const runtimeBindings = [...entry.boundRuntimeBindings]
-        await entry.deactivate?.({
-          backend: entry.backend,
-          activation: entry.activationCount,
-          materialBindings: boundObjects,
-          runtimeBindings,
-        })
-        await this.safeDisposeProviderGraph(
-          entry,
-          entry.activationCount,
-          entry.boundObjects,
-          runtimeBindings
-        )
-        this.clearMaterialBindings(entry)
-        if (entry.decoordinate && runtimeBindings.length > 0) {
-          await entry.decoordinate(
-            this.toRuntimeBindingContext(entry.backend, entry.activationCount, runtimeBindings)
-          )
+    if (this.disposal) return this.disposal
+    this.disposed = true
+    this.disposal = Promise.resolve().then(async () => {
+      const failures: unknown[] = []
+      for (const [graphId, entry] of [...this.graphs.entries()]) {
+        const deactivating = this.deactivatingGraphs.get(entry)
+        if (deactivating) {
+          try { await deactivating } catch (error) { failures.push(error) }
+        } else if (entry.status === 'active') {
+          entry.status = 'idle'
+          failures.push(...await this.cleanupGraphBindings(entry, entry.activationCount, entry.boundObjects, entry.boundRuntimeBindings, true))
+        } else if (entry.status === 'activating') {
+          // An external factory/compile cannot be interrupted. Remove scene
+          // effects now; the activation continuation owns its late rollback.
+          await this.safeDisposeProviderGraph(entry, entry.activationCount + 1, entry.boundObjects, entry.boundRuntimeBindings)
+          try { this.clearMaterialBindings(entry) } catch (error) { failures.push(error) }
+          this.releaseResolvedBindings(entry.boundObjects, entry.boundRuntimeBindings)
         }
-        this.releaseResolvedBindings(entry.boundObjects, runtimeBindings)
         entry.boundObjects = []
         entry.boundRuntimeBindings = []
+        this.graphs.delete(graphId)
       }
+      this.activatingGraphIds.clear()
+      this.boundObjectOwners.clear()
+      if (failures.length) throw failures[0]
+    })
+    return this.disposal
+  }
 
-      this.graphs.delete(graphId)
+  private assertGraphLive(entry: InternalTSLGraphEntry, stage = 'activation'): void {
+    if (this.disposed || this.graphs.get(entry.id) !== entry) throw new Error(`TSL graph "${entry.id}" was disposed during ${stage}.`)
+  }
+
+  private async cleanupGraphBindings(
+    entry: InternalTSLGraphEntry,
+    activation: number,
+    materialBindings: InternalTSLBoundObjectEntry[],
+    runtimeBindings: TSLGraphRuntimeBindingSnapshot[],
+    invokeDeactivate: boolean
+  ): Promise<unknown[]> {
+    const failures: unknown[] = []
+    const stages = [
+      async () => {
+        if (invokeDeactivate) await entry.deactivate?.({
+          backend: entry.backend, activation,
+          materialBindings: materialBindings.map((binding) => this.toBoundObjectSnapshot(binding)), runtimeBindings,
+        })
+      },
+      () => this.safeDisposeProviderGraph(entry, activation, materialBindings, runtimeBindings),
+      () => this.clearMaterialBindings(entry, materialBindings),
+      async () => {
+        if (runtimeBindings.length) await entry.decoordinate?.(this.toRuntimeBindingContext(entry.backend, activation, runtimeBindings))
+      },
+      () => this.releaseResolvedBindings(materialBindings, runtimeBindings),
+    ]
+    for (const stage of stages) {
+      try { await stage() } catch (error) { failures.push(error) }
     }
-
-    this.activatingGraphIds.clear()
-    this.boundObjectOwners.clear()
+    return failures
   }
 
   private toGraphSnapshot(graph: InternalTSLGraphEntry): TSLGraphSnapshot {
@@ -546,6 +563,7 @@ export class TSLManager implements LifecycleParticipant {
     )
 
     const result = await entry.provider.compileGraph?.(context)
+    this.assertGraphLive(entry)
     const progress: TSLProviderActivationProgress = {
       result: result ?? null,
       materialOverrideCount: 0,
@@ -558,6 +576,7 @@ export class TSLManager implements LifecycleParticipant {
         materialBinding: context.materialBindings[index]!,
         materialBindingIndex: index,
       })
+      this.assertGraphLive(entry)
       progress.materialOverrideCount += 1
     }
 
@@ -571,7 +590,7 @@ export class TSLManager implements LifecycleParticipant {
     runtimeBindings: TSLGraphRuntimeBindingSnapshot[],
     progress: TSLProviderActivationProgress | null
   ): Promise<void> {
-    if (!entry.provider?.applyGraphToObject) {
+    if (!entry.provider?.applyGraphToObject && !entry.provider?.createNodeMaterialOverride) {
       return
     }
 
@@ -583,11 +602,21 @@ export class TSLManager implements LifecycleParticipant {
     )
 
     for (let index = 0; index < context.materialBindings.length; index += 1) {
-      await entry.provider.applyGraphToObject({
+      const bindingContext = {
         ...context,
         materialBinding: context.materialBindings[index]!,
         materialBindingIndex: index,
-      })
+      }
+      if (entry.provider.createNodeMaterialOverride) {
+        const material = await entry.provider.createNodeMaterialOverride(bindingContext)
+        this.assertGraphLive(entry, 'material creation')
+        if (!material?.isNodeMaterial) throw new Error('TSL node-material providers must return a Three.js NodeMaterial.')
+        if (!this.materialManager.applyScopedMaterialById(this.toGraphScope(entry.id), bindingContext.materialBinding.objectId, material)) {
+          throw new Error(`TSL graph "${entry.id}" could not apply its node material.`)
+        }
+      }
+      await entry.provider.applyGraphToObject?.(bindingContext)
+      this.assertGraphLive(entry)
       if (progress) {
         progress.appliedObjectCount += 1
       }
@@ -921,6 +950,10 @@ export class TSLManager implements LifecycleParticipant {
       for (let index = 0; index < entry.materialBindings.length; index += 1) {
         const binding = entry.materialBindings[index]!
         const resolvedBinding = resolvedBindings[index]!
+        if (entry.provider?.createNodeMaterialOverride && binding.color === undefined && binding.wireframe === undefined) {
+          appliedBindings.push(resolvedBinding)
+          continue
+        }
         const boundObject = this.applySingleMaterialBinding(
           scope,
           entry.id,
@@ -1100,12 +1133,13 @@ export class TSLManager implements LifecycleParticipant {
     }
   }
 
-  private clearMaterialBindings(entry: InternalTSLGraphEntry): void {
+  private clearMaterialBindings(entry: InternalTSLGraphEntry, bindings = entry.boundObjects): void {
     const scope = this.toGraphScope(entry.id)
-
-    entry.boundObjects.forEach((boundObject) => {
-      this.materialManager.clearScopedById(scope, boundObject.objectId)
-    })
+    const failures: unknown[] = []
+    for (const boundObject of bindings) {
+      try { this.materialManager.clearScopedById(scope, boundObject.objectId) } catch (error) { failures.push(error) }
+    }
+    if (failures.length) throw failures[0]
   }
 
   private resolveMaterialBindings(entry: InternalTSLGraphEntry): InternalTSLBoundObjectEntry[] {

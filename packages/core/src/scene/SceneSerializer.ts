@@ -1,5 +1,9 @@
 import type { Material, Object3D } from 'three'
 import type { SceneSummary } from '../core/facades'
+import type { MeasurementPointSnapshot, MeasurementSnapshot } from '../measurement/types'
+import type { AnnotationSnapshot } from '../annotation/types'
+import type { OverlaySnapshot } from '../overlay/types'
+import { SCENE_SERIALIZATION_SCHEMA_VERSION } from './serialization'
 import type {
   SceneSerializationGeometrySnapshot,
   SceneSerializationJsonObject,
@@ -43,7 +47,7 @@ export class SceneSerializer {
     generatedAt?: number
   }): SceneSerializationSnapshot {
     return {
-      schemaVersion: 1,
+      schemaVersion: SCENE_SERIALIZATION_SCHEMA_VERSION,
       sdkVersion: options.sdkVersion,
       generatedAt: options.generatedAt ?? Date.now(),
       summary: {
@@ -57,14 +61,20 @@ export class SceneSerializer {
             measurements: {
               count: options.platformState.measurements.count,
               measurements: options.platformState.measurements.measurements.map(
-                (measurement) => ({ ...measurement })
+                (measurement) => this.cloneMeasurement(measurement)
               ),
             },
             annotations: {
               count: options.platformState.annotations.count,
               visibleCount: options.platformState.annotations.visibleCount,
               annotations: options.platformState.annotations.annotations.map(
-                (annotation) => ({ ...annotation })
+                (annotation): AnnotationSnapshot => ({
+                  ...annotation,
+                  anchor: {
+                    ...annotation.anchor,
+                    position: [...annotation.anchor.position],
+                  },
+                })
               ),
             },
             overlays: {
@@ -72,8 +82,12 @@ export class SceneSerializer {
               visibleCount: options.platformState.overlays.visibleCount,
               css3dCount: options.platformState.overlays.css3dCount,
               hudCount: options.platformState.overlays.hudCount,
-              overlays: options.platformState.overlays.overlays.map((overlay) => ({
+              overlays: options.platformState.overlays.overlays.map((overlay): OverlaySnapshot => ({
                 ...overlay,
+                anchor: {
+                  ...overlay.anchor,
+                  position: [...overlay.anchor.position],
+                },
               })),
             },
             textures: {
@@ -104,9 +118,11 @@ export class SceneSerializer {
               textureCount: options.platformState.inspector.textureCount,
               objects: options.platformState.inspector.objects.map((object) => ({
                 ...object,
+                materialIds: [...object.materialIds],
               })),
               materials: options.platformState.inspector.materials.map((material) => ({
                 ...material,
+                textureIds: [...material.textureIds],
               })),
               textures: options.platformState.inspector.textures.map((texture) => ({
                 ...texture,
@@ -124,6 +140,28 @@ export class SceneSerializer {
         this.serializeObject(object, options.loadedModels)
       ),
     }
+  }
+
+  private cloneMeasurementPoint(point: MeasurementPointSnapshot): MeasurementPointSnapshot {
+    return { ...point, position: [...point.position] }
+  }
+
+  private cloneMeasurement(measurement: MeasurementSnapshot): MeasurementSnapshot {
+    if (measurement.kind === 'area') {
+      return {
+        ...measurement,
+        points: [
+          this.cloneMeasurementPoint(measurement.points[0]),
+          this.cloneMeasurementPoint(measurement.points[1]),
+          this.cloneMeasurementPoint(measurement.points[2]),
+        ],
+      }
+    }
+    const from = this.cloneMeasurementPoint(measurement.from)
+    const to = this.cloneMeasurementPoint(measurement.to)
+    return measurement.kind === 'angle'
+      ? { ...measurement, from, to, vertex: this.cloneMeasurementPoint(measurement.vertex) }
+      : { ...measurement, from, to }
   }
 
   private serializeObject(
@@ -212,7 +250,13 @@ export class SceneSerializer {
     for (const [key, item] of Object.entries(value)) {
       const serialized = this.toJsonValue(item, seen)
       if (serialized !== undefined) {
-        output[key] = serialized
+        // A JSON key named __proto__ is data, not a prototype mutation.
+        Object.defineProperty(output, key, {
+          value: serialized,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        })
       }
     }
 
@@ -237,9 +281,13 @@ export class SceneSerializer {
     }
 
     if (Array.isArray(value)) {
-      return value
+      if (seen.has(value)) return undefined
+      seen.add(value)
+      const output = value
         .map((item) => this.toJsonValue(item, seen))
         .filter((item): item is SceneSerializationJsonValue => item !== undefined)
+      seen.delete(value)
+      return output
     }
 
     if (typeof value === 'object' && value !== null) {

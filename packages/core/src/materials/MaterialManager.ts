@@ -27,6 +27,7 @@ interface MaterialOverrideEntry {
 }
 
 interface MaterialOverrideLayer {
+  baseMaterial: Material | null
   color: string | null
   colorMap: Texture | null
   normalMap: Texture | null
@@ -43,6 +44,7 @@ interface MaterialOverrideRecord {
 }
 
 interface ResolvedMaterialOverrideState {
+  baseMaterial: Material | null
   color: string | null
   colorMap: Texture | null
   normalMap: Texture | null
@@ -90,9 +92,11 @@ export class MaterialManager {
   }
 
   public clearAllScopes(): void {
-    ;[...this.records.keys()].forEach((objectId) => {
-      this.restoreOriginalMaterials(objectId)
-    })
+    const failures: unknown[] = []
+    for (const objectId of [...this.records.keys()]) {
+      try { this.restoreOriginalMaterials(objectId) } catch (error) { failures.push(error) }
+    }
+    if (failures.length) throw failures[0]
   }
 
   public dispose(): void {
@@ -246,6 +250,12 @@ export class MaterialManager {
     return this.clearScopedById(scope, object.uuid)
   }
 
+  /** Apply a provider-owned template; this manager owns and disposes its clones. */
+  public applyScopedMaterialById(scope: MaterialOverrideScope, objectId: string, material: Material): boolean {
+    const object = this.objectManager.findById(objectId)
+    return object ? this.applyScopedState(scope, object, { baseMaterial: material }) : false
+  }
+
   public clearScopedById(
     scope: MaterialOverrideScope,
     objectId: string
@@ -299,6 +309,7 @@ export class MaterialManager {
 
     record.name = object.name.length > 0 ? object.name : null
     record.layers.set(scope, {
+      baseMaterial: nextState.baseMaterial ?? existingLayer.baseMaterial,
       color: nextState.color ?? existingLayer.color,
       colorMap: nextState.colorMap ?? existingLayer.colorMap,
       normalMap: nextState.normalMap ?? existingLayer.normalMap,
@@ -415,6 +426,7 @@ export class MaterialManager {
 
     return orderedLayers.reduce<ResolvedMaterialOverrideState>(
       (resolvedState, [, layer]) => ({
+        baseMaterial: layer.baseMaterial ?? resolvedState.baseMaterial,
         color: layer.color ?? resolvedState.color,
         colorMap: layer.colorMap ?? resolvedState.colorMap,
         normalMap: layer.normalMap ?? resolvedState.normalMap,
@@ -423,6 +435,7 @@ export class MaterialManager {
         wireframe: layer.wireframe ?? resolvedState.wireframe,
       }),
       {
+        baseMaterial: null,
         color: null,
         colorMap: null,
         normalMap: null,
@@ -459,16 +472,18 @@ export class MaterialManager {
       return
     }
 
+    const failures: unknown[] = []
     record.entries.forEach((entry) => {
       entry.node.material = entry.originalMaterial
       entry.overrideMaterials.forEach((material) => {
-        material.dispose()
+        try { material.dispose() } catch (error) { failures.push(error) }
       })
       entry.overrideMaterials = []
       this.nodeOwners.delete(entry.node.uuid)
     })
 
     this.records.delete(objectId)
+    if (failures.length) throw failures[0]
   }
 
   private cloneMaterials(
@@ -480,7 +495,9 @@ export class MaterialManager {
   } {
     const originals = Array.isArray(material) ? material : [material]
     const overrideMaterials = originals.map((item) => {
-      const clonedMaterial = item.clone()
+      const source = state.baseMaterial ?? item
+      const clonedMaterial = source.clone()
+      if ('isNodeMaterial' in source) this.copyNodeMaterialInputs(source, clonedMaterial)
       this.applyMaterialState(clonedMaterial, state)
       return clonedMaterial
     })
@@ -493,30 +510,54 @@ export class MaterialManager {
     }
   }
 
+  private copyNodeMaterialInputs(source: Material, clone: Material): void {
+    // Three's NodeMaterial.copy copies node expressions but omits the classic
+    // material inputs installed by setDefaultValues (including maps and color).
+    const destination = clone as unknown as Record<string, unknown>
+    for (const [key, value] of Object.entries(source)) {
+      if (['uuid', 'id', 'version', '_listeners', 'userData'].includes(key)) continue
+      if (value === null || typeof value !== 'object') {
+        if (typeof value !== 'function') destination[key] = value
+        continue
+      }
+      const input = value as Record<string, unknown>
+      if (input.isTexture || input.isNode) destination[key] = value
+      else if ((input.isColor || input.isVector2 || input.isVector3 || input.isVector4 || input.isMatrix3 || input.isMatrix4) && typeof input.clone === 'function') {
+        destination[key] = (input.clone as () => unknown).call(value)
+      }
+    }
+  }
+
   private applyMaterialState(
     material: Material,
     state: ResolvedMaterialOverrideState
   ): void {
     if (state.color !== null && this.supportsColor(material)) {
       material.color.set(state.color)
+      // A higher-priority explicit color replaces the node expression on the
+      // clone. The provider's template retains its original color graph.
+      if ('isNodeMaterial' in material && 'colorNode' in material) {
+        material.colorNode = null
+        material.needsUpdate = true
+      }
     }
 
-    if (this.supportsMap(material)) {
+    if (state.colorMap !== null && this.supportsMap(material)) {
       material.map = state.colorMap
       material.needsUpdate = true
     }
 
-    if (this.supportsNormalMap(material)) {
+    if (state.normalMap !== null && this.supportsNormalMap(material)) {
       material.normalMap = state.normalMap
       material.needsUpdate = true
     }
 
-    if (this.supportsRoughnessMap(material)) {
+    if (state.roughnessMap !== null && this.supportsRoughnessMap(material)) {
       material.roughnessMap = state.roughnessMap
       material.needsUpdate = true
     }
 
-    if (this.supportsMetalnessMap(material)) {
+    if (state.metalnessMap !== null && this.supportsMetalnessMap(material)) {
       material.metalnessMap = state.metalnessMap
       material.needsUpdate = true
     }
@@ -603,6 +644,7 @@ export class MaterialManager {
 
   private createEmptyLayer(): MaterialOverrideLayer {
     return {
+      baseMaterial: null,
       color: null,
       colorMap: null,
       normalMap: null,
@@ -661,6 +703,7 @@ export class MaterialManager {
 
   private isLayerEmpty(layer: MaterialOverrideLayer): boolean {
     return (
+      layer.baseMaterial === null &&
       layer.color === null &&
       layer.colorMap === null &&
       layer.normalMap === null &&

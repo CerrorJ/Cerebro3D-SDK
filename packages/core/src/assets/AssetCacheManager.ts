@@ -67,18 +67,26 @@ export class AssetCacheManager {
         .then(loader)
         .then((value) => {
           entry.value = value
-          this.failures.delete(cacheKey)
+          if (this.entries.get(cacheKey) === entry) {
+            this.failures.delete(cacheKey)
+          }
 
           if (entry.refCount === 0) {
+            if (this.entries.get(cacheKey) === entry) {
+              this.entries.delete(cacheKey)
+            }
             this.disposeEntry(entry)
-            this.entries.delete(cacheKey)
           }
 
           return value
         })
         .catch((error) => {
-          this.recordFailure(kind, url)
-          this.entries.delete(cacheKey)
+          // clear() can be followed by a fresh request for the same URL while
+          // this promise is still pending. A stale completion owns only entry.
+          if (this.entries.get(cacheKey) === entry) {
+            this.recordFailure(kind, url)
+            this.entries.delete(cacheKey)
+          }
           throw error
         }),
     }
@@ -87,11 +95,15 @@ export class AssetCacheManager {
     return entry.promise
   }
 
-  public release(kind: AssetCacheResourceKind, url: string): void {
+  public release(kind: AssetCacheResourceKind, url: string, expectedValue?: unknown): void {
     const cacheKey = this.toCacheKey(kind, url)
     const entry = this.entries.get(cacheKey)
 
     if (!entry) {
+      return
+    }
+
+    if (arguments.length >= 3 && (!('value' in entry) || entry.value !== expectedValue)) {
       return
     }
 
@@ -102,22 +114,26 @@ export class AssetCacheManager {
     }
 
     if ('value' in entry) {
-      this.disposeEntry(entry)
       this.entries.delete(cacheKey)
+      this.disposeEntry(entry)
     }
   }
 
   public clear(): void {
-    this.entries.forEach((entry) => {
-      entry.refCount = 0
-
-      if ('value' in entry) {
-        this.disposeEntry(entry)
-      }
-    })
-
+    const entries = [...this.entries.values()]
+    entries.forEach((entry) => { entry.refCount = 0 })
+    // Detach before user disposers run: a reentrant acquire owns a new entry.
     this.entries.clear()
     this.failures.clear()
+    const errors: unknown[] = []
+    entries.forEach((entry) => {
+      try { this.disposeEntry(entry) } catch (error) { errors.push(error) }
+    })
+    if (errors.length) {
+      throw Object.assign(new Error(`Failed to dispose ${errors.length} cached resource(s).`), {
+        errors, cause: errors[0],
+      })
+    }
   }
 
   public dispose(): void {
@@ -201,7 +217,9 @@ export class AssetCacheManager {
 
   private disposeEntry<TValue>(entry: AssetCacheEntry<TValue>): void {
     if (entry.disposer && 'value' in entry) {
-      entry.disposer(entry.value as TValue)
+      const value = entry.value as TValue
+      delete entry.value
+      entry.disposer(value)
     }
   }
 

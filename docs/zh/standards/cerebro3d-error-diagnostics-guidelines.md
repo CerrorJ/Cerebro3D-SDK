@@ -360,9 +360,11 @@ const snapshot = engine.diagnostics.getSnapshot()
 ### 13.3 Render
 
 - `C3D-RENDER-001`：渲染器创建失败
-- `C3D-RENDER-002`：渲染后端能力探测失败
-- `C3D-RENDER-003`：WebGPU 初始化失败
-- `C3D-RENDER-004`：已触发 WebGL fallback
+- `C3D-RENDER-002`：渲染循环失败或运行中的上下文 / 设备丢失
+- `C3D-RENDER-003`：渲染器尚未就绪
+- `C3D-RENDER-004`：所需渲染后端不可用
+
+运行时以 `packages/core/src/diagnostics/error-codes.ts` 的常量为准。`renderContextLost` / `renderLoopFailed` 会使当前引擎进入终止销毁；应用应在销毁完成后重建，不承诺原 GPU 资源自动恢复。Physics 停止或清理失败分别使用 `C3D-PHYSICS-013` / `C3D-PHYSICS-014`，记录错误的同时继续其余资源释放。
 
 ### 13.4 Asset
 

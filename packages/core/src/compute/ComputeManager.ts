@@ -88,6 +88,21 @@ interface CreatedComputeProviderRuntime {
   runtimeViews: ResolvedComputeTaskRuntimeBinding[]
 }
 
+interface ActiveComputeExecution {
+  task: InternalComputeTaskEntry
+  attempt: number
+  startedAt: number
+  resources: ResolvedComputeTaskBinding[]
+  runtimeBindings: ResolvedComputeTaskRuntimeBinding[]
+  acquired: ResolvedComputeTaskBinding[]
+  coordinated: ResolvedComputeTaskRuntimeBinding[]
+  created: CreatedComputeProviderRuntime
+  setupPending: boolean
+  cancelled: CerebroError | null
+  cancel(error: CerebroError): void
+  cleanupPromise: Promise<unknown[]> | null
+}
+
 const SUPPORTED_STORAGE_TEXTURE_FORMATS = new Set([
   'r32uint',
   'r32sint',
@@ -116,6 +131,9 @@ export class ComputeManager implements LifecycleParticipant {
   private readonly tasks = new Map<string, InternalComputeTaskEntry>()
   private readonly runningTaskIds = new Set<string>()
   private readonly activeResourceClaims = new Map<string, InternalActiveResourceClaim[]>()
+  private readonly executions = new Map<string, ActiveComputeExecution>()
+  private disposed = false
+  private disposal: Promise<void> | null = null
 
   constructor(
     private readonly capabilityManager: Pick<CapabilityManager, 'state'>,
@@ -149,6 +167,7 @@ export class ComputeManager implements LifecycleParticipant {
   }
 
   public registerResource(definition: ComputeResourceDefinition): boolean {
+    if (this.disposed) return false
     const id = definition.id.trim()
 
     if (id.length === 0 || this.resources.has(id)) {
@@ -191,6 +210,7 @@ export class ComputeManager implements LifecycleParticipant {
   }
 
   public registerTask(definition: ComputeTaskDefinition): boolean {
+    if (this.disposed) return false
     const id = definition.id.trim()
 
     if (id.length === 0 || this.tasks.has(id)) {
@@ -284,6 +304,13 @@ export class ComputeManager implements LifecycleParticipant {
   }
 
   public async runTask(taskId: string): Promise<void> {
+    if (this.disposed) {
+      this.throwStructuredError({
+        code: COMPUTE_ERROR_CODES.TASK_FAILED, level: 'error', module: 'ComputeManager',
+        phase: 'runtime', action: 'runTask', message: 'Compute manager has been disposed.',
+        context: { taskId },
+      })
+    }
     const entry = this.tasks.get(taskId)
 
     if (!entry) {
@@ -357,9 +384,15 @@ export class ComputeManager implements LifecycleParticipant {
       resolvedBindings
     )
     this.assertValidTaskDispatchMetadata(entry, attempt, resolvedRuntimeBindings)
-    const acquiredBindings: ResolvedComputeTaskBinding[] = []
-    const coordinatedRuntimeBindings: ResolvedComputeTaskRuntimeBinding[] = []
-    let createdProviderRuntime: CreatedComputeProviderRuntime | null = null
+    let rejectCancellation!: (error: CerebroError) => void
+    const cancellation = new Promise<never>((_, reject) => { rejectCancellation = reject })
+    const execution: ActiveComputeExecution = {
+      task: entry, attempt, startedAt, resources: resolvedBindings,
+      runtimeBindings: resolvedRuntimeBindings, acquired: [], coordinated: [],
+      created: { resources: [], runtimeViews: [] }, setupPending: false,
+      cancelled: null, cancel: rejectCancellation, cleanupPromise: null,
+    }
+    this.executions.set(taskId, execution)
     this.runningTaskIds.add(taskId)
     entry.status = 'running'
     entry.lastStartedAt = startedAt
@@ -368,154 +401,227 @@ export class ComputeManager implements LifecycleParticipant {
     entry.lastErrorMessage = null
     entry.lastDispatchResult = null
     entry.boundRuntimeBindings = resolvedRuntimeBindings.map((binding) => binding.snapshot)
-
     this.diagnosticsManager.recordEvent({
-      level: 'info',
-      module: 'ComputeManager',
-      event: 'computeTaskStarted',
-      message: `Compute task "${taskId}" started.`,
-      phase: 'runtime',
-      context: {
-        taskId,
-        backend: entry.backend,
-        attempt,
-        boundResourceCount: resolvedBindings.length,
-        runtimeBindingCount: resolvedRuntimeBindings.length,
-      },
+      level: 'info', module: 'ComputeManager', event: 'computeTaskStarted',
+      message: `Compute task "${taskId}" started.`, phase: 'runtime',
+      context: { taskId, backend: entry.backend, attempt,
+        boundResourceCount: resolvedBindings.length, runtimeBindingCount: resolvedRuntimeBindings.length },
     })
-
-    try {
-      await this.acquireResolvedBindings(taskId, entry.backend, attempt, resolvedBindings)
-      acquiredBindings.push(...resolvedBindings)
-      await this.coordinateResolvedRuntimeBindings(
-        entry.backend,
-        attempt,
-        resolvedRuntimeBindings,
-        entry
-      )
-      coordinatedRuntimeBindings.push(...resolvedRuntimeBindings)
-      createdProviderRuntime = await this.createProviderRuntime(
-        entry.backend,
-        attempt,
-        entry,
-        resolvedBindings,
-        resolvedRuntimeBindings
-      )
-      await this.dispatchProviderTask(
-        entry.backend,
-        attempt,
-        entry,
-        resolvedBindings,
-        resolvedRuntimeBindings
-      )
-
-      await entry.run({
-        backend: entry.backend,
-        attempt,
-        dispatch: this.toTaskDispatchSnapshot(entry.dispatch),
-        dispatches: this.toTaskDispatchSnapshots(entry),
-        resourceBindings: resolvedBindings.map((binding) => binding.snapshot),
-        runtimeBindings: entry.boundRuntimeBindings,
-      })
-
-      if (createdProviderRuntime) {
-        await this.destroyProviderRuntime(
-          entry.backend,
-          attempt,
-          entry,
-          resolvedBindings,
-          resolvedRuntimeBindings,
-          createdProviderRuntime
-        )
-        createdProviderRuntime = null
-      }
-      await this.decoordinateResolvedRuntimeBindings(
-        entry.backend,
-        attempt,
-        coordinatedRuntimeBindings,
-        entry
-      )
-      coordinatedRuntimeBindings.length = 0
-      await this.releaseResolvedBindings(taskId, entry.backend, attempt, acquiredBindings)
-
-      const completedAt = Date.now()
-      entry.status = 'completed'
-      entry.runCount = attempt
-      entry.lastCompletedAt = completedAt
-      entry.lastDurationMs = completedAt - startedAt
-      entry.boundRuntimeBindings = []
-
-      this.diagnosticsManager.recordEvent({
-        level: 'info',
-        module: 'ComputeManager',
-        event: 'computeTaskCompleted',
-        message: `Compute task "${taskId}" completed successfully.`,
-        phase: 'runtime',
-        context: {
-          taskId,
-          backend: entry.backend,
-          attempt,
-          boundResourceCount: resolvedBindings.length,
-          runtimeBindingCount: resolvedRuntimeBindings.length,
-          durationMs: entry.lastDurationMs,
-        },
-      })
-    } catch (error) {
-      if (createdProviderRuntime) {
-        await this.destroyProviderRuntime(
-          entry.backend,
-          attempt,
-          entry,
-          resolvedBindings,
-          resolvedRuntimeBindings,
-          createdProviderRuntime
-        )
-      }
-      await this.decoordinateResolvedRuntimeBindings(
-        entry.backend,
-        attempt,
-        coordinatedRuntimeBindings,
-        entry
-      )
-      await this.releaseResolvedBindings(taskId, entry.backend, attempt, acquiredBindings)
-
-      const completedAt = Date.now()
-      entry.status = 'failed'
-      entry.runCount = attempt
-      entry.lastCompletedAt = completedAt
-      entry.lastDurationMs = completedAt - startedAt
-      entry.lastErrorMessage = error instanceof Error ? error.message : String(error)
-      entry.boundRuntimeBindings = []
-
-      const normalizedError = normalizeToCerebroErrorPayload(error, {
-        code: COMPUTE_ERROR_CODES.TASK_FAILED,
-        level: 'error',
-        message: `Compute task "${taskId}" failed.`,
-        module: 'ComputeManager',
-        phase: 'runtime',
-        action: 'runTask',
-        context: {
-          taskId,
-          backend: entry.backend,
-          attempt,
-          boundResourceCount: resolvedBindings.length,
-          runtimeBindingCount: resolvedRuntimeBindings.length,
-        },
-      })
-
-      const { timestamp: _timestamp, ...payload } = normalizedError
-      this.diagnosticsManager.recordError(payload)
-      throw new CerebroError(payload)
-    } finally {
-      this.runningTaskIds.delete(taskId)
-    }
+    // Cancellation rejects the caller promptly. The worker retains its cleanup
+    // ledger until any non-cancellable external setup promise settles.
+    return Promise.race([this.executeTask(execution), cancellation])
   }
 
-  public dispose(): void {
+  public dispose(): Promise<void> {
+    if (this.disposal) return this.disposal
+    this.disposed = true
+    const executions = [...this.executions.values()]
+    for (const execution of executions) {
+      const error = new CerebroError({
+        code: COMPUTE_ERROR_CODES.TASK_FAILED, level: 'warn', module: 'ComputeManager',
+        phase: 'dispose', action: 'runTask',
+        message: `Compute task "${execution.task.id}" was cancelled by disposal.`,
+        context: { taskId: execution.task.id, attempt: execution.attempt, cancelled: true },
+      })
+      execution.cancelled = error
+      execution.cancel(error)
+      if (execution.setupPending) {
+        this.diagnosticsManager.recordEvent({
+          level: 'warn', module: 'ComputeManager', event: 'computeCleanupDeferred', phase: 'dispose',
+          message: 'External compute setup is pending; its late completion retains cleanup ownership.',
+          context: { taskId: execution.task.id, attempt: execution.attempt },
+        })
+      }
+    }
     this.activeResourceClaims.clear()
     this.runningTaskIds.clear()
     this.tasks.clear()
     this.resources.clear()
+    this.executions.clear()
+    this.disposal = Promise.resolve().then(async () => {
+      const errors: unknown[] = []
+      for (const execution of executions) {
+        // Releasing dependencies before an acquisition finishes is unsafe.
+        // The worker will drain this same ledger when the external hook settles.
+        if (!execution.setupPending) errors.push(...await this.cleanupExecution(execution))
+      }
+      if (errors.length) {
+        const error = this.cleanupError('Compute manager resource cleanup failed.', errors)
+        this.diagnosticsManager.recordError(error.payload)
+        throw error
+      }
+    })
+    return this.disposal
+  }
+
+  private async executeTask(execution: ActiveComputeExecution): Promise<void> {
+    const { task, attempt, resources, runtimeBindings, startedAt } = execution
+    let failure: unknown
+    let failed = false
+    try {
+      for (const binding of resources) {
+        this.assertExecutionActive(execution)
+        this.addActiveResourceClaim(binding.snapshot.resourceId, {
+          taskId: task.id, access: binding.snapshot.access,
+        })
+        // A hook can allocate before rejecting. Record the rollback obligation
+        // before invoking it, while setupPending prevents premature cleanup.
+        execution.acquired.push(binding)
+        let acquired = false
+        try {
+          await this.setupOperation(execution,
+            () => binding.resource.acquire?.(this.toResourceLifecycleContext(task.id, task.backend, attempt, binding.snapshot)),
+            () => {
+              acquired = true
+              binding.resource.lastAcquiredAt = Date.now()
+              binding.resource.lastErrorMessage = null
+            })
+        } catch (error) {
+          if (!acquired) {
+            this.removeActiveResourceClaim(binding.snapshot.resourceId, task.id, binding.snapshot.access)
+            binding.resource.lastErrorMessage = error instanceof Error ? error.message : String(error)
+          }
+          if (execution.cancelled || error instanceof CerebroError) throw error
+          throw new CerebroError({
+            code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED, level: 'error', module: 'ComputeManager',
+            phase: 'runtime', action: 'runTask', cause: error,
+            message: `Compute task "${task.id}" failed while acquiring a bound resource.`,
+            context: { taskId: task.id, backend: task.backend, attempt, resourceId: binding.snapshot.resourceId },
+          })
+        }
+      }
+      this.assertExecutionActive(execution)
+      execution.coordinated.push(...runtimeBindings)
+      await this.setupOperation(execution,
+        () => this.coordinateResolvedRuntimeBindings(task.backend, attempt, runtimeBindings, task),
+        () => undefined)
+      if (task.provider) {
+        for (const resource of resources) {
+          this.assertExecutionActive(execution)
+          execution.created.resources.push(resource)
+          await this.setupOperation(execution,
+            () => task.provider!.createResource?.(this.toProviderResourceContext(task.backend, attempt, task.id, resource.snapshot)),
+            () => undefined)
+        }
+        for (const view of runtimeBindings) {
+          this.assertExecutionActive(execution)
+          execution.created.runtimeViews.push(view)
+          await this.setupOperation(execution,
+            () => task.provider!.createRuntimeView?.(this.toProviderRuntimeViewContext(
+              task.backend, attempt, task.id, resources.map((binding) => binding.snapshot),
+              runtimeBindings.map((binding) => binding.snapshot), view.snapshot)),
+            () => undefined)
+        }
+      }
+      this.assertExecutionActive(execution)
+      await this.dispatchProviderTask(task.backend, attempt, task, resources, runtimeBindings)
+      this.assertExecutionActive(execution)
+      await task.run({ backend: task.backend, attempt,
+        dispatch: this.toTaskDispatchSnapshot(task.dispatch), dispatches: this.toTaskDispatchSnapshots(task),
+        resourceBindings: resources.map((binding) => binding.snapshot), runtimeBindings: task.boundRuntimeBindings })
+      this.assertExecutionActive(execution)
+    } catch (error) {
+      failed = true
+      failure = error
+    }
+
+    const cleanupErrors = await this.cleanupExecution(execution)
+    this.runningTaskIds.delete(task.id)
+    if (this.executions.get(task.id) === execution) this.executions.delete(task.id)
+    task.boundRuntimeBindings = []
+    task.runCount = attempt
+    task.lastCompletedAt = Date.now()
+    task.lastDurationMs = task.lastCompletedAt - startedAt
+    if (execution.cancelled) {
+      if (cleanupErrors.length) {
+        this.diagnosticsManager.recordError(this.cleanupError(
+          `Late cleanup for compute task "${task.id}" failed.`, cleanupErrors).payload)
+      }
+      throw execution.cancelled
+    }
+    if (failed || cleanupErrors.length) {
+      const error = failed ? failure : this.cleanupError(`Compute task "${task.id}" resource cleanup failed.`, cleanupErrors)
+      task.status = 'failed'
+      task.lastErrorMessage = error instanceof Error ? error.message : String(error)
+      const normalized = normalizeToCerebroErrorPayload(error, {
+        code: COMPUTE_ERROR_CODES.TASK_FAILED, level: 'error', module: 'ComputeManager', phase: 'runtime',
+        action: 'runTask', message: `Compute task "${task.id}" failed.`,
+        context: { taskId: task.id, backend: task.backend, attempt,
+          boundResourceCount: resources.length, runtimeBindingCount: runtimeBindings.length },
+      })
+      const { timestamp: _timestamp, ...payload } = normalized
+      if (cleanupErrors.length) payload.context = { ...payload.context, cleanupErrors }
+      this.diagnosticsManager.recordError(payload)
+      throw new CerebroError(payload)
+    }
+    task.status = 'completed'
+    this.diagnosticsManager.recordEvent({
+      level: 'info', module: 'ComputeManager', event: 'computeTaskCompleted', phase: 'runtime',
+      message: `Compute task "${task.id}" completed successfully.`,
+      context: { taskId: task.id, backend: task.backend, attempt,
+        boundResourceCount: resources.length, runtimeBindingCount: runtimeBindings.length, durationMs: task.lastDurationMs },
+    })
+  }
+
+  private async setupOperation(
+    execution: ActiveComputeExecution,
+    operation: () => void | Promise<void>,
+    commit: () => void
+  ): Promise<void> {
+    this.assertExecutionActive(execution)
+    execution.setupPending = true
+    try {
+      await operation()
+      // Commit completion metadata before exposing setupPending=false; rollback
+      // obligations were registered before entering the external hook.
+      commit()
+      this.assertExecutionActive(execution)
+    } finally {
+      execution.setupPending = false
+    }
+  }
+
+  private assertExecutionActive(execution: ActiveComputeExecution): void {
+    if (execution.cancelled) throw execution.cancelled
+  }
+
+  private cleanupExecution(execution: ActiveComputeExecution): Promise<unknown[]> {
+    if (execution.cleanupPromise) return execution.cleanupPromise
+    execution.cleanupPromise = Promise.resolve().then(async () => {
+      const errors: unknown[] = []
+      const { task, attempt, resources, runtimeBindings } = execution
+      const attemptCleanup = async (cleanup: () => void | Promise<void>): Promise<void> => {
+        try { await cleanup() } catch (error) { errors.push(error) }
+      }
+      for (const view of execution.created.runtimeViews.splice(0).reverse()) {
+        await attemptCleanup(() => task.provider?.disposeRuntimeView?.(this.toProviderRuntimeViewContext(
+          task.backend, attempt, task.id, resources.map((binding) => binding.snapshot),
+          runtimeBindings.map((binding) => binding.snapshot), view.snapshot)))
+      }
+      for (const resource of execution.created.resources.splice(0).reverse()) {
+        await attemptCleanup(() => task.provider?.destroyResource?.(
+          this.toProviderResourceContext(task.backend, attempt, task.id, resource.snapshot)))
+      }
+      const coordinated = execution.coordinated.splice(0)
+      if (coordinated.length) {
+        await attemptCleanup(() => task.decoordinate?.(this.toRuntimeBindingContext(
+          task.backend, attempt, coordinated.map((binding) => binding.snapshot))))
+      }
+      for (const binding of execution.acquired.splice(0).reverse()) {
+        this.removeActiveResourceClaim(binding.snapshot.resourceId, task.id, binding.snapshot.access)
+        await attemptCleanup(() => binding.resource.release?.(
+          this.toResourceLifecycleContext(task.id, task.backend, attempt, binding.snapshot)))
+        binding.resource.lastReleasedAt = Date.now()
+      }
+      task.boundRuntimeBindings = []
+      return errors
+    })
+    return execution.cleanupPromise
+  }
+
+  private cleanupError(message: string, errors: unknown[]): CerebroError {
+    return new CerebroError({ code: COMPUTE_ERROR_CODES.TASK_FAILED, level: 'error',
+      module: 'ComputeManager', phase: 'dispose', action: 'cleanup', message, cause: errors })
   }
 
   private toResourceSnapshot(
@@ -838,10 +944,10 @@ export class ComputeManager implements LifecycleParticipant {
       dispatch.workgroups !== null &&
       (!Array.isArray(dispatch.workgroups) ||
         dispatch.workgroups.length !== 3 ||
-        dispatch.workgroups.some((value) => !this.isPositiveInteger(value)))
+        dispatch.workgroups.some((value) => !this.isWorkgroupCount(value)))
     ) {
       fail(
-        `Compute task "${task.id}" requires workgroups to contain exactly three positive integers when provided.`
+        `Compute task "${task.id}" requires workgroups to contain exactly three positive 32-bit integers when provided.`
       )
     }
 
@@ -1324,61 +1430,6 @@ export class ComputeManager implements LifecycleParticipant {
     return (this.activeResourceClaims.get(resourceId) ?? []).length > 0
   }
 
-  private async createProviderRuntime(
-    backend: ComputeTaskBackend,
-    attempt: number,
-    task: InternalComputeTaskEntry,
-    resources: ResolvedComputeTaskBinding[],
-    runtimeViews: ResolvedComputeTaskRuntimeBinding[]
-  ): Promise<CreatedComputeProviderRuntime | null> {
-    const provider = task.provider
-
-    if (!provider) {
-      return null
-    }
-
-    const createdRuntime: CreatedComputeProviderRuntime = {
-      resources: [],
-      runtimeViews: [],
-    }
-
-    try {
-      // provider 资源按“资源先于 runtime view”创建，失败时才能按已创建记录反向清理。
-      for (const resource of resources) {
-        await provider.createResource?.(
-          this.toProviderResourceContext(backend, attempt, task.id, resource.snapshot)
-        )
-        createdRuntime.resources.push(resource)
-      }
-
-      for (const runtimeView of runtimeViews) {
-        await provider.createRuntimeView?.(
-          this.toProviderRuntimeViewContext(
-            backend,
-            attempt,
-            task.id,
-            resources.map((resource) => resource.snapshot),
-            runtimeViews.map((binding) => binding.snapshot),
-            runtimeView.snapshot
-          )
-        )
-        createdRuntime.runtimeViews.push(runtimeView)
-      }
-
-      return createdRuntime
-    } catch (error) {
-      await this.destroyProviderRuntime(
-        backend,
-        attempt,
-        task,
-        resources,
-        runtimeViews,
-        createdRuntime
-      )
-      throw error
-    }
-  }
-
   private async dispatchProviderTask(
     backend: ComputeTaskBackend,
     attempt: number,
@@ -1405,118 +1456,6 @@ export class ComputeManager implements LifecycleParticipant {
         task,
         result
       )
-    }
-  }
-
-  private async destroyProviderRuntime(
-    backend: ComputeTaskBackend,
-    attempt: number,
-    task: InternalComputeTaskEntry,
-    resources: ResolvedComputeTaskBinding[],
-    runtimeViews: ResolvedComputeTaskRuntimeBinding[],
-    createdRuntime: CreatedComputeProviderRuntime
-  ): Promise<void> {
-    const provider = task.provider
-
-    if (!provider) {
-      return
-    }
-
-    for (const runtimeView of [...createdRuntime.runtimeViews].reverse()) {
-      await provider.disposeRuntimeView?.(
-        this.toProviderRuntimeViewContext(
-          backend,
-          attempt,
-          task.id,
-          resources.map((resource) => resource.snapshot),
-          runtimeViews.map((binding) => binding.snapshot),
-          runtimeView.snapshot
-        )
-      )
-    }
-
-    for (const resource of [...createdRuntime.resources].reverse()) {
-      await provider.destroyResource?.(
-        this.toProviderResourceContext(backend, attempt, task.id, resource.snapshot)
-      )
-    }
-  }
-
-  private async acquireResolvedBindings(
-    taskId: string,
-    backend: ComputeTaskBackend,
-    attempt: number,
-    bindings: ResolvedComputeTaskBinding[]
-  ): Promise<void> {
-    const acquiredBindings: ResolvedComputeTaskBinding[] = []
-
-    try {
-      for (const binding of bindings) {
-        this.addActiveResourceClaim(binding.snapshot.resourceId, {
-          taskId,
-          access: binding.snapshot.access,
-        })
-
-        await binding.resource.acquire?.(
-          this.toResourceLifecycleContext(taskId, backend, attempt, binding.snapshot)
-        )
-        binding.resource.lastAcquiredAt = Date.now()
-        binding.resource.lastErrorMessage = null
-        acquiredBindings.push(binding)
-      }
-    } catch (error) {
-      const failedBinding = bindings[acquiredBindings.length]
-
-      if (failedBinding) {
-        this.removeActiveResourceClaim(
-          failedBinding.snapshot.resourceId,
-          taskId,
-          failedBinding.snapshot.access
-        )
-        failedBinding.resource.lastErrorMessage =
-          error instanceof Error ? error.message : String(error)
-      }
-
-      await this.releaseResolvedBindings(taskId, backend, attempt, acquiredBindings)
-
-      if (error instanceof CerebroError) {
-        throw error
-      }
-
-      this.throwStructuredError({
-        code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
-        level: 'error',
-        message: `Compute task "${taskId}" failed while acquiring a bound resource.`,
-        module: 'ComputeManager',
-        phase: 'runtime',
-        action: 'runTask',
-        cause: error,
-        context: {
-          taskId,
-          backend,
-          attempt,
-          resourceId: failedBinding?.snapshot.resourceId ?? null,
-        },
-      })
-    }
-  }
-
-  private async releaseResolvedBindings(
-    taskId: string,
-    backend: ComputeTaskBackend,
-    attempt: number,
-    bindings: ResolvedComputeTaskBinding[]
-  ): Promise<void> {
-    for (const binding of [...bindings].reverse()) {
-      this.removeActiveResourceClaim(
-        binding.snapshot.resourceId,
-        taskId,
-        binding.snapshot.access
-      )
-      await binding.resource.release?.(
-        this.toResourceLifecycleContext(taskId, backend, attempt, binding.snapshot)
-      )
-      binding.resource.lastReleasedAt = Date.now()
     }
   }
 
@@ -1555,21 +1494,6 @@ export class ComputeManager implements LifecycleParticipant {
         },
       })
     }
-  }
-
-  private async decoordinateResolvedRuntimeBindings(
-    backend: ComputeTaskBackend,
-    attempt: number,
-    bindings: ResolvedComputeTaskRuntimeBinding[],
-    task: InternalComputeTaskEntry
-  ): Promise<void> {
-    if (!task.decoordinate || bindings.length === 0) {
-      return
-    }
-
-    await task.decoordinate(
-      this.toRuntimeBindingContext(backend, attempt, bindings.map((binding) => binding.snapshot))
-    )
   }
 
   private addActiveResourceClaim(
@@ -1926,7 +1850,7 @@ export class ComputeManager implements LifecycleParticipant {
     if (
       !Array.isArray(workgroups) ||
       workgroups.length !== 3 ||
-      workgroups.some((value) => !this.isPositiveInteger(value))
+      workgroups.some((value) => !this.isWorkgroupCount(value))
     ) {
       this.throwStructuredError({
         code: COMPUTE_ERROR_CODES.TASK_FAILED,
@@ -1997,6 +1921,10 @@ export class ComputeManager implements LifecycleParticipant {
 
   private isPositiveInteger(value: number): boolean {
     return Number.isFinite(value) && Number.isInteger(value) && value > 0
+  }
+
+  private isWorkgroupCount(value: number): boolean {
+    return Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
   }
 
   private throwStructuredError(

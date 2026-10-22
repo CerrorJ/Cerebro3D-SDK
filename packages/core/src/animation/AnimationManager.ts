@@ -260,7 +260,7 @@ export class AnimationManager implements LifecycleParticipant {
    * 列出目标对象上的动画片段。
    */
   public listClips(root: Object3D): AnimationClipSnapshot[] {
-    const entry = this.entries.get(root.uuid)
+    const entry = this.findEntryForObject(root)
 
     if (!entry) {
       return []
@@ -295,7 +295,7 @@ export class AnimationManager implements LifecycleParticipant {
     clipNames: string[],
     options?: AnimationSequenceOptions
   ): boolean {
-    const entry = this.entries.get(root.uuid)
+    const entry = this.findEntryForObject(root)
 
     if (!entry) {
       return false
@@ -334,7 +334,7 @@ export class AnimationManager implements LifecycleParticipant {
    * 停止目标对象上的当前动画。
    */
   public stop(root: Object3D): boolean {
-    const entry = this.entries.get(root.uuid)
+    const entry = this.findEntryForObject(root)
 
     if (!entry || entry.activeClipKeys.size === 0) {
       return false
@@ -350,7 +350,7 @@ export class AnimationManager implements LifecycleParticipant {
   }
 
   public pause(root: Object3D): boolean {
-    const entry = this.entries.get(root.uuid)
+    const entry = this.findEntryForObject(root)
 
     if (!entry || entry.activeClipKeys.size === 0 || isEntryPaused(entry)) {
       return false
@@ -369,7 +369,7 @@ export class AnimationManager implements LifecycleParticipant {
   }
 
   public resume(root: Object3D): boolean {
-    const entry = this.entries.get(root.uuid)
+    const entry = this.findEntryForObject(root)
 
     if (!entry || entry.activeClipKeys.size === 0 || !isEntryPaused(entry)) {
       return false
@@ -445,6 +445,18 @@ export class AnimationManager implements LifecycleParticipant {
   public dispose(): void {
     this.eventBus.off('frameTick', this.handleFrameTick)
     this.clear()
+  }
+
+  private findEntryForObject(object: Object3D): AnimationEntry | undefined {
+    // Picking a mesh should control the imported model's animation, even when
+    // the glTF scene root is unnamed. Prefer the closest registered ancestor.
+    let current: Object3D | null = object
+    while (current) {
+      const entry = this.entries.get(current.uuid)
+      if (entry) return entry
+      current = current.parent
+    }
+    return undefined
   }
 
   private handleActionFinished(entry: AnimationEntry, action: AnimationAction): void {
@@ -615,7 +627,7 @@ export class AnimationManager implements LifecycleParticipant {
       preserveSequence: boolean
     }
   ): boolean {
-    const entry = this.entries.get(root.uuid)
+    const entry = this.findEntryForObject(root)
 
     if (!entry) {
       return false

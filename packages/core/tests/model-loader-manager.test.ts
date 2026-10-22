@@ -198,6 +198,88 @@ describe('ModelLoaderManager diagnostics', () => {
     expect(material.dispose).toHaveBeenCalledTimes(1)
   })
 
+  it('does not release a newer source when an older clone survives cache clear', async () => {
+    const { assetCacheManager, manager } = createTestHarness()
+    const firstSource = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const secondSource = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const dispose = vi.spyOn(secondSource.geometry, 'dispose')
+    const loader = vi.fn().mockResolvedValueOnce(firstSource).mockResolvedValueOnce(secondSource)
+    ;(manager as unknown as { loadByExtension: typeof loader }).loadByExtension = loader
+    const first = await manager.loadFromURL('/same.glb')
+    assetCacheManager.clear()
+    const second = await manager.loadFromURL('/same.glb')
+    manager.releaseLoadedModel(first)
+    expect(assetCacheManager.getState().modelEntryCount).toBe(1)
+    expect(dispose).not.toHaveBeenCalled()
+    manager.releaseLoadedModel(second)
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(assetCacheManager.getState().modelEntryCount).toBe(0)
+  })
+
+  it('uses private cache ownership even when imported metadata forges or changes the cache URL', async () => {
+    const { assetCacheManager, manager } = createTestHarness()
+    const source = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const loader = vi.fn(async () => source)
+    ;(manager as unknown as { loadByExtension: typeof loader }).loadByExtension = loader
+    const cached = await manager.loadFromURL('/safe.glb')
+    const forged = new Object3D()
+    forged.userData.__cerebroModelCacheUrl = '/safe.glb'
+    manager.releaseLoadedModel(forged)
+    expect(assetCacheManager.getState().modelEntryCount).toBe(1)
+    cached.userData.__cerebroModelCacheUrl = '/wrong.glb'
+    manager.releaseLoadedModel(cached)
+    expect(assetCacheManager.getState().modelEntryCount).toBe(0)
+  })
+
+  it('continues disposing cached model resources when one resource disposer throws', async () => {
+    const { assetCacheManager, manager } = createTestHarness()
+    const texture = new Texture()
+    const material = new MeshStandardMaterial({ map: texture })
+    const mesh = new Mesh(new BoxGeometry(), material)
+    const other = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const source = new Object3D()
+    source.add(mesh, other)
+    vi.spyOn(mesh.geometry, 'dispose').mockImplementation(() => { throw new Error('bad listener') })
+    const textureDispose = vi.spyOn(texture, 'dispose')
+    const materialDispose = vi.spyOn(material, 'dispose')
+    const otherDispose = vi.spyOn(other.geometry, 'dispose')
+    const loader = vi.fn(async () => source)
+    ;(manager as unknown as { loadByExtension: typeof loader }).loadByExtension = loader
+    const model = await manager.loadFromURL('/same.glb')
+    expect(() => manager.releaseLoadedModel(model)).toThrow('Failed to dispose 1 model resource')
+    expect(textureDispose).toHaveBeenCalledOnce()
+    expect(materialDispose).toHaveBeenCalledOnce()
+    expect(otherDispose).toHaveBeenCalledOnce()
+    expect(assetCacheManager.getState().modelEntryCount).toBe(0)
+  })
+
+  it('releases an acquired source when preparing its clone fails', async () => {
+    const { assetCacheManager, manager } = createTestHarness()
+    const source = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const dispose = vi.spyOn(source.geometry, 'dispose')
+    const loader = vi.fn(async () => source)
+    ;(manager as unknown as { loadByExtension: typeof loader }).loadByExtension = loader
+    ;(manager as unknown as { cloneLoadedModel: () => Object3D }).cloneLoadedModel = () => { throw new Error('bad skeleton') }
+    await expect(manager.loadFromURL('/bad.glb')).rejects.toMatchObject({ payload: { code: ASSET_ERROR_CODES.PARSE_FAILED } })
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(assetCacheManager.getState().modelEntryCount).toBe(0)
+  })
+
+  it('snapshots cached model nodes before dispose events can remove siblings', async () => {
+    const { manager } = createTestHarness()
+    const source = new Object3D()
+    const first = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const second = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    source.add(first, second)
+    first.geometry.addEventListener('dispose', () => { source.remove(second) })
+    const secondDispose = vi.spyOn(second.geometry, 'dispose')
+    const loader = vi.fn(async () => source)
+    ;(manager as unknown as { loadByExtension: typeof loader }).loadByExtension = loader
+    const clone = await manager.loadFromURL('/same.glb')
+    manager.releaseLoadedModel(clone)
+    expect(secondDispose).toHaveBeenCalledOnce()
+  })
+
   it('infers remote model extensions correctly when the url contains query and hash segments', async () => {
     const { manager } = createTestHarness()
     const sourceModel = new Mesh(undefined, new MeshStandardMaterial())

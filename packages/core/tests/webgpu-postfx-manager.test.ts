@@ -738,6 +738,7 @@ describe('WebGPUPostFXManager', () => {
     expect(createRenderPipeline).toHaveBeenCalledWith({
       label: 'Bloom Composite Pass',
       layout: 'auto',
+      vertex: { module: shaderModule, entryPoint: 'main' },
       fragment: {
         module: shaderModule,
         entryPoint: 'main',
@@ -745,13 +746,16 @@ describe('WebGPUPostFXManager', () => {
           {
             format: 'rgba16float',
             blend: {
-              mode: 'alpha',
+              color: { operation: 'add', srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+              alpha: { operation: 'add', srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
             },
           },
         ],
       },
       depthStencil: {
         format: 'depth24plus',
+        depthWriteEnabled: false,
+        depthCompare: 'always',
       },
     })
     expect(createPipeline).toHaveBeenCalledWith(
@@ -1026,7 +1030,7 @@ describe('WebGPUPostFXManager', () => {
     await expect(manager.enableEffect('webgpu-bloom')).resolves.toBeUndefined()
 
     expect(pushErrorScope).toHaveBeenCalledWith('validation')
-    expect(popErrorScope).toHaveBeenCalledOnce()
+    expect(popErrorScope).toHaveBeenCalledTimes(2)
     expect(applyEffect).toHaveBeenCalledOnce()
     const runtime = applyEffect.mock.calls[0]![1].pipelines[0]!
     await expect(runtime.gpuErrorScope).resolves.toBe(gpuError)
@@ -1062,7 +1066,7 @@ describe('WebGPUPostFXManager', () => {
         pushErrorScope: vi.fn(),
         popErrorScope: vi.fn(async () => ({
           message: 'dispatch validation failed',
-        })),
+        })).mockResolvedValueOnce(null as never),
         queue,
       },
       autoDispatch: true,

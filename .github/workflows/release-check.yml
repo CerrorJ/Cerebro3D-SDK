@@ -1,0 +1,84 @@
+name: Release checks
+
+on:
+  push:
+    branches: [main, 'stabilize/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-check:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:release --browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-check-node-${{ matrix.node }}
+          path: |
+            artifacts/release/
+            apps/playground/smoke/artifacts/
+          if-no-files-found: warn
+
+  cross-browser:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install ${{ matrix.engine }}
+      - run: pnpm check:package --engine ${{ matrix.engine }} --advanced --cycles 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: consumer-${{ matrix.engine }}
+          path: artifacts/release/
+
+  soak:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:package --browser --advanced --cycles 1 --soak-ms 1800000 --no-vue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: continuous-rendering
+          path: artifacts/release/

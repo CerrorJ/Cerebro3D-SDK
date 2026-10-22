@@ -37,6 +37,7 @@ import { TextureManager } from '../textures/TextureManager'
 import { TimeManager } from '../time/TimeManager'
 import { TSLManager } from '../tsl/TSLManager'
 import { XRManager } from '../xr/XRManager'
+import { XRSceneRenderBridge } from '../xr/XRSceneRenderBridge'
 import type { EngineContext } from './EngineContext'
 
 /**
@@ -123,6 +124,9 @@ export function createEngineModules(context: EngineContext): EngineModules {
   const inspectorManager = new InspectorManager(sceneManager.sceneGraph)
   const performanceProfiler = new PerformanceProfiler(context.eventBus, rendererManager)
   const viewportManager = new ViewportManager(context, rendererManager)
+  const renderLoopManager = new RenderLoopManager(postProcessingManager, timeManager, context.eventBus, context.diagnosticsManager)
+  const xrSceneRenderer = new XRSceneRenderBridge(rendererManager, renderLoopManager, sceneManager.sceneGraph,
+    cameraManager.activeCamera, context.diagnosticsManager, () => viewportManager.sync())
 
   return {
     animationManager: new AnimationManager(context.eventBus),
@@ -195,12 +199,7 @@ export function createEngineModules(context: EngineContext): EngineModules {
       }
     ),
     renderBackendManager,
-    renderLoopManager: new RenderLoopManager(
-      postProcessingManager,
-      timeManager,
-      context.eventBus,
-      context.diagnosticsManager
-    ),
+    renderLoopManager,
     rendererManager,
     sceneManager,
     selectionManager,
@@ -222,6 +221,7 @@ export function createEngineModules(context: EngineContext): EngineModules {
     viewportManager,
     xrManager: new XRManager(capabilityManager, context.diagnosticsManager, {
       featureEnabled: context.configManager.isFeatureEnabled('xr'),
+      sceneRenderer: xrSceneRenderer,
     }),
   }
 }

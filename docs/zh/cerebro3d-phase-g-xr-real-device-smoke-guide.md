@@ -1,5 +1,35 @@
 # Cerebro3D-SDK Phase G XR Real-device Smoke Guide
 
+## 当前 SDK 原生渲染接线与验收边界
+
+真实 WebXR 路径必须选择 `--backend webgl`。SDK 将原生 XRSession 交给
+Three `renderer.xr.setSession`，由其创建 XRProjectionLayer 或 XRWebGLLayer，
+再通过 XR animation loop 使用 SDK 场景及每只眼睛的相机渲染。屏幕后处理在
+XR 中跳过并留下诊断；native session end 后恢复普通 RAF 和视口。
+当前 Three 的原生 WebGPU 后端不支持该 XR 路径，SDK 会在请求权限前明确拒绝。
+
+严格入口（连接设备、使用 headed 浏览器并允许权限）：
+
+```powershell
+pnpm -C apps/playground run smoke:xr-hardening-browser --serve --headed --backend webgl --xr-runtime webxr --user-activation click --require-real-device-coverage --timeout-ms 120000
+```
+
+覆盖判据包括真实 WebXR runtime、点击授权、设备可用、SDK 场景首帧
+`observabilitySummary.renderFrameCount > 0` 与 `renderedViewCount >= 2`。
+单独的 `renderLoopProbeCount` 或 provider 模拟帧不会通过双目渲染判据。
+这两个场景指标只描述首帧，不是持续会话计数或长测。真机验收仍需持续转头、
+观察两眼场景/遮挡与运动一致性，主动退出并再次进入，最后销毁引擎并确认
+设备会话、画布和普通 RAF 都正确清理。首帧等待上限为五秒；未完成的 Three
+原生 setup 取消或 teardown 失败会终止引擎，需要新建实例。
+
+当前完整 smoke 使用 `immersive-vr` 并要求 hit-test。部分 VR 头显不提供 AR
+hit-test；该设备可验证 VR 场景渲染，但不能据此宣称 AR hit-test 已覆盖。
+AR hit-test 必须另用支持该功能的设备和 `immersive-ar` 会话验证。缺少这些
+设备时完整 XR 门禁保留未覆盖，不能用 inline session 或模拟的两个 view 替代。
+Three 的原生 setSession 无取消接口；SDK 分发包隔离 setup 等待期间的 Three
+end 回调并捕获清理异常，消费者不需要修改本地 Three。软件回归覆盖该竞态，
+仍不能替代物理头显、原生 projection layer 与设备相关行为的验证。
+
 ## 1. 目的
 
 本文档定义 G5 XR hardening 的真机 / 设备 smoke 执行口径。

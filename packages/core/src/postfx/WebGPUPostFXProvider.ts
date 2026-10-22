@@ -5,6 +5,7 @@ import type {
   WebGPUPostFXProviderEffectContext,
   WebGPUPostFXProviderPipelineContext,
 } from './types'
+import type { NativeWebGPUDevice } from '../render/native-types'
 
 export interface WebGPUPostFXProviderDevice {
   createShaderModule?(
@@ -47,6 +48,10 @@ export interface WebGPUPostFXComputePipelineDescriptor {
 export interface WebGPUPostFXRenderPipelineDescriptor {
   label?: string
   layout?: 'auto'
+  vertex: {
+    module: WebGPUPostFXShaderModule
+    entryPoint: string
+  }
   fragment?: {
     module: WebGPUPostFXShaderModule
     entryPoint: string
@@ -90,10 +95,19 @@ export interface WebGPUPostFXColorTargetState {
 
 export interface WebGPUPostFXDepthStencilState {
   format: string
+  depthWriteEnabled: boolean
+  depthCompare: 'always'
 }
 
 export interface WebGPUPostFXBlendState {
-  mode: 'replace' | 'alpha' | 'additive'
+  color: WebGPUPostFXBlendComponent
+  alpha: WebGPUPostFXBlendComponent
+}
+
+export interface WebGPUPostFXBlendComponent {
+  operation: 'add'
+  srcFactor: 'one' | 'src-alpha'
+  dstFactor: 'zero' | 'one' | 'one-minus-src-alpha'
 }
 
 export interface WebGPUPostFXShaderModule {}
@@ -153,7 +167,7 @@ export interface WebGPUPostFXProviderEffectRuntime {
 }
 
 export interface WebGPUPostFXProviderOptions {
-  device: WebGPUPostFXProviderDevice | (() => WebGPUPostFXProviderDevice | null)
+  device: WebGPUPostFXProviderDevice | NativeWebGPUDevice | (() => WebGPUPostFXProviderDevice | NativeWebGPUDevice | null)
   defaultColorFormat?: string
   autoDispatch?: boolean
   autoRender?: boolean
@@ -163,6 +177,9 @@ export interface WebGPUPostFXProviderOptions {
   awaitErrorScope?: boolean
   renderVertexCount?: number
   renderInstanceCount?: number
+  /** Optional vertex stage; defaults to a fullscreen triangle with UV at location 0. */
+  vertexShaderCode?: string
+  vertexEntryPoint?: string
   renderPassDescriptor?(
     context: WebGPUPostFXProviderPipelineContext,
     runtime: WebGPUPostFXProviderPipelineRuntime
@@ -208,9 +225,26 @@ export function createWebGPUPostFXProvider(
   return {
     async createPipeline(context: WebGPUPostFXProviderPipelineContext): Promise<void> {
       const effectRuntime = getOrCreateEffectRuntime(effects, context)
-      const runtime = createPipelineRuntime(context, options, pipelineCache)
-      effectRuntime.pipelines.set(context.pipeline.pipelineId, runtime)
-      await options.createPipeline?.(clonePipelineContext(context), runtime)
+      const scope = { gpuError: null, gpuErrorScope: null } as Pick<WebGPUPostFXProviderPipelineRuntime, 'gpuError' | 'gpuErrorScope'>
+      const create = async () => {
+        const runtime = createPipelineRuntime(context, options, pipelineCache)
+        effectRuntime.pipelines.set(context.pipeline.pipelineId, runtime)
+        await options.createPipeline?.(clonePipelineContext(context), runtime)
+      }
+      try {
+        if (options.errorScope) {
+          await withGPUErrorScope(resolveDevice(options), scope, options, create)
+        } else await create()
+      } catch (error) {
+        const runtime = effectRuntime.pipelines.get(context.pipeline.pipelineId)
+        if (runtime) {
+          try { await options.disposePipeline?.(clonePipelineContext(context), runtime) } catch { /* Preserve creation failure. */ }
+          effectRuntime.pipelines.delete(context.pipeline.pipelineId)
+        }
+        if (effectRuntime.pipelines.size === 0) effects.delete(toEffectRuntimeKey(context))
+        pipelineCache.delete(toPipelineCacheKey(context.pipeline))
+        throw error
+      }
     },
 
     async acquirePipeline(context: WebGPUPostFXProviderPipelineContext): Promise<void> {
@@ -272,12 +306,12 @@ export function createWebGPUPostFXProvider(
 
     async disposePipeline(context: WebGPUPostFXProviderPipelineContext): Promise<void> {
       const runtime = getPipelineRuntime(effects, context)
-      await options.disposePipeline?.(clonePipelineContext(context), runtime)
       const effectRuntime = getEffectRuntime(effects, context)
-      effectRuntime.pipelines.delete(context.pipeline.pipelineId)
-
-      if (effectRuntime.pipelines.size === 0) {
-        effects.delete(toEffectRuntimeKey(context))
+      try {
+        await options.disposePipeline?.(clonePipelineContext(context), runtime)
+      } finally {
+        effectRuntime.pipelines.delete(context.pipeline.pipelineId)
+        if (effectRuntime.pipelines.size === 0) effects.delete(toEffectRuntimeKey(context))
       }
     },
   }
@@ -435,23 +469,26 @@ async function executeComputeCommands(
   }
 
   const device = resolveCommandDevice(options)
-  beginGPUErrorScope(device, options)
-  const commandEncoder = device.createCommandEncoder({
-    label: descriptor.label ?? runtime.pipeline.pipelineLabel ?? context.effectId,
-  })
+  const pipeline = runtime.computePipeline
+  const workgroups = descriptor.workgroups
+  await withGPUErrorScope(device, runtime, options, async () => {
+    const commandEncoder = device.createCommandEncoder({
+      label: descriptor.label ?? runtime.pipeline.pipelineLabel ?? context.effectId,
+    })
 
-  if (!commandEncoder.beginComputePass) {
-    throw new Error('WebGPUPostFXProvider requires beginComputePass for auto dispatch.')
-  }
+    if (!commandEncoder.beginComputePass) {
+      throw new Error('WebGPUPostFXProvider requires beginComputePass for auto dispatch.')
+    }
 
-  const computePass = commandEncoder.beginComputePass({
-    label: descriptor.label ?? runtime.pipeline.pipelineLabel ?? context.effectId,
+    const computePass = commandEncoder.beginComputePass({
+      label: descriptor.label ?? runtime.pipeline.pipelineLabel ?? context.effectId,
+    })
+    computePass.setPipeline(pipeline)
+    computePass.dispatchWorkgroups(...workgroups)
+    computePass.end()
+    await submitCommandBuffer(device, commandEncoder, runtime)
+    runtime.computePass = computePass
   })
-  computePass.setPipeline(runtime.computePipeline)
-  computePass.dispatchWorkgroups(...descriptor.workgroups)
-  computePass.end()
-  await submitCommandBuffer(device, commandEncoder, runtime, options)
-  runtime.computePass = computePass
 
   if (options.awaitSubmittedWorkDone === true && runtime.submittedWorkDone) {
     await runtime.submittedWorkDone
@@ -472,22 +509,25 @@ async function executeRenderCommands(
   }
 
   const device = resolveCommandDevice(options)
-  beginGPUErrorScope(device, options)
-  const commandEncoder = device.createCommandEncoder({
-    label:
-      runtime.pipeline.providerDescriptor?.label ??
-      runtime.pipeline.pipelineLabel ??
-      context.effectId,
+  const pipeline = runtime.renderPipeline
+  const renderPassDescriptor = options.renderPassDescriptor
+  await withGPUErrorScope(device, runtime, options, async () => {
+    const commandEncoder = device.createCommandEncoder({
+      label:
+        runtime.pipeline.providerDescriptor?.label ??
+        runtime.pipeline.pipelineLabel ??
+        context.effectId,
+    })
+    const pipelineContext = toPipelineContextFromEffectContext(context, runtime.pipeline)
+    const renderPass = commandEncoder.beginRenderPass(
+      renderPassDescriptor(pipelineContext, runtime)
+    )
+    renderPass.setPipeline(pipeline)
+    renderPass.draw(options.renderVertexCount ?? 3, options.renderInstanceCount ?? 1)
+    renderPass.end()
+    await submitCommandBuffer(device, commandEncoder, runtime)
+    runtime.renderPass = renderPass
   })
-  const pipelineContext = toPipelineContextFromEffectContext(context, runtime.pipeline)
-  const renderPass = commandEncoder.beginRenderPass(
-    options.renderPassDescriptor(pipelineContext, runtime)
-  )
-  renderPass.setPipeline(runtime.renderPipeline)
-  renderPass.draw(options.renderVertexCount ?? 3, options.renderInstanceCount ?? 1)
-  renderPass.end()
-  await submitCommandBuffer(device, commandEncoder, runtime, options)
-  runtime.renderPass = renderPass
 
   if (options.awaitSubmittedWorkDone === true && runtime.submittedWorkDone) {
     await runtime.submittedWorkDone
@@ -533,7 +573,7 @@ function beginGPUErrorScope(
 
 function popGPUErrorScope(
   device: WebGPUPostFXProviderDevice,
-  runtime: WebGPUPostFXProviderPipelineRuntime,
+  runtime: Pick<WebGPUPostFXProviderPipelineRuntime, 'gpuError' | 'gpuErrorScope'>,
   options: WebGPUPostFXProviderOptions
 ): Promise<WebGPUPostFXGPUError | null> | null {
   if (!options.errorScope) {
@@ -564,23 +604,38 @@ async function submitCommandBuffer(
     queue: WebGPUPostFXQueue
   },
   commandEncoder: WebGPUPostFXCommandEncoder,
-  runtime: WebGPUPostFXProviderPipelineRuntime,
-  options: WebGPUPostFXProviderOptions
+  runtime: WebGPUPostFXProviderPipelineRuntime
 ): Promise<void> {
   const commandBuffer = commandEncoder.finish()
   device.queue.submit([commandBuffer])
   runtime.commandEncoder = commandEncoder
   runtime.commandBuffer = commandBuffer
   runtime.submittedWorkDone = device.queue.onSubmittedWorkDone?.() ?? null
-  runtime.gpuErrorScope = popGPUErrorScope(device, runtime, options)
+}
 
-  if (options.awaitErrorScope === true && runtime.gpuErrorScope) {
-    const gpuError = await runtime.gpuErrorScope
-
-    if (gpuError) {
-      throw new Error(
-        `WebGPUPostFXProvider GPU ${options.errorScope ?? 'validation'} error: ${gpuError.message ?? String(gpuError)}`
-      )
+async function withGPUErrorScope(
+  device: WebGPUPostFXProviderDevice,
+  runtime: Pick<WebGPUPostFXProviderPipelineRuntime, 'gpuError' | 'gpuErrorScope'>,
+  options: WebGPUPostFXProviderOptions,
+  operation: () => Promise<void>
+): Promise<void> {
+  beginGPUErrorScope(device, options)
+  let failed = false
+  try {
+    await operation()
+  } catch (error) {
+    failed = true
+    throw error
+  } finally {
+    try {
+      runtime.gpuErrorScope = popGPUErrorScope(device, runtime, options)
+      if ((failed || options.awaitErrorScope === true) && runtime.gpuErrorScope) {
+        const error = await runtime.gpuErrorScope
+        if (!failed && error) throw new Error(`WebGPUPostFXProvider GPU ${options.errorScope ?? 'validation'} error: ${error.message ?? String(error)}`)
+      }
+    } catch (error) {
+      // Scope cleanup must not replace the shader/encoder/submission failure.
+      if (!failed) throw error
     }
   }
 }
@@ -625,13 +680,20 @@ function createRenderPipeline(
   const pipelineDescriptor: WebGPUPostFXRenderPipelineDescriptor = {
     label: descriptor.label ?? context.pipeline.pipelineLabel ?? undefined,
     layout: 'auto',
+    vertex: {
+      module: device.createShaderModule!({
+        label: 'Cerebro3D PostFX vertex stage',
+        code: options.vertexShaderCode ?? FULLSCREEN_VERTEX_SHADER,
+      }),
+      entryPoint: options.vertexEntryPoint ?? 'main',
+    },
     fragment: {
       module: shaderModule,
       entryPoint: descriptor.entryPoint,
       targets: [
         {
           format: descriptor.colorFormat ?? options.defaultColorFormat ?? 'rgba8unorm',
-          blend: descriptor.blendMode ? { mode: descriptor.blendMode } : undefined,
+          blend: toBlendState(descriptor.blendMode),
         },
       ],
     },
@@ -640,11 +702,35 @@ function createRenderPipeline(
   if (descriptor.depthFormat) {
     pipelineDescriptor.depthStencil = {
       format: descriptor.depthFormat,
+      depthWriteEnabled: false,
+      depthCompare: 'always',
     }
   }
 
   return device.createRenderPipeline(pipelineDescriptor)
 }
+
+function toBlendState(mode: 'replace' | 'alpha' | 'additive' | null): WebGPUPostFXBlendState | undefined {
+  if (mode === null || mode === 'replace') return undefined
+  const dstFactor = mode === 'alpha' ? 'one-minus-src-alpha' : 'one'
+  return {
+    color: { operation: 'add', srcFactor: 'src-alpha', dstFactor },
+    alpha: { operation: 'add', srcFactor: 'one', dstFactor },
+  }
+}
+
+const FULLSCREEN_VERTEX_SHADER = `
+struct VertexOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+}
+@vertex fn main(@builtin(vertex_index) index: u32) -> VertexOutput {
+  let uv = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
+  var output: VertexOutput;
+  output.position = vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+  output.uv = vec2<f32>(uv.x, 1.0 - uv.y);
+  return output;
+}`
 
 function resolveDevice(options: WebGPUPostFXProviderOptions): WebGPUPostFXProviderDevice {
   const device = typeof options.device === 'function' ? options.device() : options.device
@@ -653,7 +739,7 @@ function resolveDevice(options: WebGPUPostFXProviderOptions): WebGPUPostFXProvid
     throw new Error('WebGPUPostFXProvider requires an available WebGPU device.')
   }
 
-  return device
+  return device as WebGPUPostFXProviderDevice
 }
 
 function getOrCreateEffectRuntime(

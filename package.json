@@ -5,19 +5,27 @@
   "private": true,
   "main": "index.js",
   "scripts": {
-    "dev": "pnpm --filter playground run dev",
+    "dev": "pnpm run build:core && pnpm --filter playground run dev",
     "build:core": "pnpm --filter @cerebro3d/core run build",
-    "build:app": "pnpm --filter playground run build",
-    "build:all": "pnpm run build:core && pnpm run build:app",
+    "build:app": "pnpm run build:core && pnpm --filter playground run build",
+    "build:all": "pnpm run build:app",
+    "check:release": "node scripts/check-release.mjs",
+    "check:package": "node scripts/check-package.mjs",
+    "check:api": "node scripts/check-api-contract.mjs",
+    "check:models": "node packages/core/tests/run-model-loader-browser.mjs",
+    "check:lifecycle": "node packages/core/tests/run-lifecycle-browser.mjs",
+    "check:stable": "node scripts/check-stable-readiness.mjs",
+    "check:stable:selftest": "node scripts/selftest-stable-evidence-policy.mjs",
     "clean": "node scripts/clean-workspace.cjs"
-  },
-  "pnpm": {
-    "overrides": {
-      "vite": "^8.0.0-beta.13"
-    }
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "packageManager": "pnpm@10.23.0"
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "pnpm@10.23.0",
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
 }

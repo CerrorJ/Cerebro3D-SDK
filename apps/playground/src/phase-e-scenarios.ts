@@ -3,9 +3,11 @@ import {
   type CerebroEngine,
   type ComputeProviderDispatchMetricsSnapshot,
   type WebGPUPostFXProviderApplyMetricsSnapshot,
+  type XRProviderStartMetricsSnapshot,
 } from '@cerebro3d/core'
 import {
   PHASE_E_DOGFOOD_IDS,
+  PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES,
   preparePhaseEDogfoodPhysicsBody,
   preparePhaseGPhysicsContactPair,
   preparePhaseEDogfoodTSLGraph,
@@ -996,7 +998,12 @@ export async function runPhaseFProviderSmokeScenario(
     'The Phase F smoke path expects the physics backend to expose providerAttached=true before world start.'
   )
 
-  const preparedBody = preparePhaseEDogfoodPhysicsBody(engine, selection)
+  const hasContactPair = Object.values(PHASE_G_PHYSICS_CONTACT_PAIR_OBJECT_NAMES).every(
+    (name) => engine.scene.findByName(name) !== null
+  )
+  const preparedBody = hasContactPair
+    ? preparePhaseGPhysicsContactPair(engine)
+    : preparePhaseEDogfoodPhysicsBody(engine, selection)
 
   if (!preparedBody.ok) {
     pushScenarioStep(
@@ -1449,17 +1456,7 @@ export async function runPhaseGXRHardeningScenario(
 }
 
 function formatXRHardeningMetricsSummary(
-  metrics: {
-    capabilityBindingCount: number | null
-    runtimeBindingCount: number | null
-    resolvedRuntimeBindingCount: number | null
-    requiredCapabilityCount: number | null
-    optionalCapabilityCount: number | null
-    durationMs: number | null
-    renderLoopProbeCount: number | null
-    renderFrameCount: number | null
-    renderLoopDurationMs: number | null
-  } | null
+  metrics: XRProviderStartMetricsSnapshot | null
 ): string {
   if (!metrics) {
     return 'No provider start metrics were reported.'
@@ -1473,6 +1470,7 @@ function formatXRHardeningMetricsSummary(
     `optionalCapabilities=${metrics.optionalCapabilityCount ?? 0}`,
     `renderLoopProbes=${metrics.renderLoopProbeCount ?? 0}`,
     `renderFrames=${metrics.renderFrameCount ?? 0}`,
+    `renderedViews=${metrics.renderedViewCount ?? 0}`,
     `renderLoopDurationMs=${formatNullableMetric(metrics.renderLoopDurationMs)}`,
   ].join(', ')
 }

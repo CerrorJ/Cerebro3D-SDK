@@ -1,3 +1,9 @@
 packages:
   - 'packages/*'  # 存放底层 SDK
   - 'apps/*'      # 存放业务平台
+
+overrides:
+  vite: 8.3.5
+  'fflate@>=0.8.0 <0.8.3': 0.8.3
+  'picomatch@>=4.0.0 <4.0.4': ^4.0.4
+  'source-map-js@>=1.0.0 <1.2.2': 1.2.2

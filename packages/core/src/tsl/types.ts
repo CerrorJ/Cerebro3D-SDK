@@ -1,4 +1,5 @@
 import type { RenderBackendState } from '../render/types'
+import type { NodeMaterial } from 'three/webgpu'
 
 export type TSLGraphBackend = 'webgpu'
 
@@ -116,6 +117,10 @@ export interface TSLProvider {
   createMaterialOverride?(
     context: TSLProviderMaterialOverrideContext
   ): void | Promise<void>
+  /** Transfer a fresh node-material template to the provider for this activation. */
+  createNodeMaterialOverride?(
+    context: TSLProviderMaterialOverrideContext
+  ): NodeMaterial | Promise<NodeMaterial>
   applyGraphToObject?(context: TSLProviderApplyContext): void | Promise<void>
   disposeGraph?(context: TSLProviderDisposeContext): void | Promise<void>
 }

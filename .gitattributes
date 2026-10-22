@@ -1,0 +1,2 @@
+# Preserve format-detection padding and exact byte counts in VTK fixtures.
+packages/core/tests/fixtures/models/*.vtk binary

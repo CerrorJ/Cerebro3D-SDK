@@ -1,5 +1,21 @@
 # Cerebro3D SDK 1.0.0-alpha.0
 
+## Unreleased release-engineering hardening (2026-10-22)
+
+- Ship compiled ESM and declarations, build on pack, and include package usage documentation and license.
+- Verify the actual tarball in an isolated consumer with strict type checking, production build, ESM import, and export-boundary checks.
+- Update Vite from beta to stable 8.3.5 and refresh affected Vue, Vitest, and transitive dependencies.
+- Add `pnpm check:release [--browser|--full]`, source-bound JSON evidence, a fail-closed stable-readiness gate, and Windows / Node 22–24 plus cross-browser CI definitions.
+- Record the public API and versioned scene snapshot contract; detach nested snapshots and safely handle cyclic values and prototype-sensitive keys.
+- Guard the actual Three 3MF loader with bounded archive and DEFLATE validation, including malformed/expanded-size regressions.
+- Verify all model formats and Draco/Meshopt/KTX2 with real browser resources, plus official skeletal/transform/PBR samples and failed-load recovery.
+- Fix cloned UUID animation tracks, ancestor-owned animation controls, skeleton texture disposal, stale cache ownership, and asynchronous engine cleanup races.
+- Make Compute, Physics, TSL, PostFX and XR cleanup continue after callback failures and reject late activation after disposal; pair native GPU validation scopes on errors.
+- Connect native WebGL XR sessions to Three projection layers, per-view scene rendering and the SDK frame loop. Ship setup/end race isolation in the SDK; consumers do not need a Three patch. Physical headset coverage remains pending.
+- Verify native WebGPU compute readback, four-pass PostFX output, real Three TSL pixels, pipeline reuse, and a synthetic 203,522-triangle render/release baseline.
+- Exercise the installed tarball in native TS and mounted Vue consumers across Chrome, Edge, Firefox and WebKit, including repeated create/load/clear/dispose cycles.
+- Keep the alpha version until final software validation, physical XR/second-GPU validation, remote CI and RC observation complete. See the [full stable-release plan](./docs/zh/stable-release-plan.md) for current progress, boundaries and remaining estimates.
+
 `1.0.0-alpha.0` is the first alpha release candidate for the Cerebro3D SDK. It is intended for integration testing, dogfood workflows, and validating the public facade shape before a stable 1.0 release.
 
 ## Included
@@ -13,10 +29,10 @@
 
 ## Alpha Boundaries
 
-- Scene JSON `platformState` is an alpha schema and may change before stable 1.0.
-- KTX2 and Meshopt support are configuration-ready; release validation still depends on supplying real transcoder and decoder assets in the consuming app.
+- Scene JSON revision 1 has an explicit schema discriminator and inspection snapshot contract; it does not reconstruct complete scenes.
+- KTX2 and Meshopt have real fixture coverage; consuming apps must still host the decoder/transcoder assets they configure.
 - WebGPU, XR, compute, and provider-backed paths may report expected-blocked results depending on browser/runtime capability.
-- Chunk size optimization is not part of this alpha gate.
+- WebKit automation does not certify Safari on physical Apple devices. Performance observations apply to their recorded scenes and hardware.
 
 ## Recommended Release Checks
 

@@ -42,6 +42,88 @@ describe('ComputeManager', () => {
     vi.restoreAllMocks()
   })
 
+  function createScopedNativeLikeTask(workgroups: [number, number, number] = [1, 1, 1]) {
+    const { manager } = createComputeManager('webgpu')
+    const buffer = { destroy: vi.fn() }
+    const pass = { setPipeline: vi.fn(), setBindGroup: vi.fn(), dispatchWorkgroups: vi.fn(), end: vi.fn() }
+    const encoder = { beginComputePass: vi.fn(() => pass), finish: vi.fn(() => ({})) }
+    const queue = { submit: vi.fn(), onSubmittedWorkDone: vi.fn(async () => undefined) }
+    let scopeDepth = 0
+    const device = {
+      limits: { maxComputeWorkgroupsPerDimension: 65535 },
+      createBuffer: vi.fn(() => buffer), createTexture: vi.fn(),
+      createShaderModule: vi.fn(() => ({})), createComputePipeline: vi.fn(() => ({})),
+      createCommandEncoder: vi.fn(() => encoder),
+      pushErrorScope: vi.fn(() => { scopeDepth += 1 }),
+      popErrorScope: vi.fn(() => { scopeDepth -= 1; return Promise.resolve(null) }), queue,
+    }
+    const run = vi.fn()
+    manager.registerResource({ id: 'scoped-data', kind: 'storage-buffer', size: 16 })
+    manager.registerTask({ id: 'scoped-task',
+      provider: createWebGPUComputeProvider({ device, autoDispatch: true, errorScope: 'validation', awaitErrorScope: true }),
+      dispatch: { shaderCode: '@compute @workgroup_size(1) fn main() {}', workgroups },
+      resourceBindings: [{ resourceId: 'scoped-data', access: 'read-write' }], run,
+    })
+    return { manager, buffer, pass, encoder, queue, device, run, scopeDepth: () => scopeDepth }
+  }
+
+  it.each(['encoder', 'beginPass', 'pipeline', 'dispatch', 'end', 'finish', 'submit', 'queueWait'] as const)(
+    'pops its GPU error scope after a synchronous %s failure and can run the next task', async (stage) => {
+      const fixture = createScopedNativeLikeTask()
+      const target = {
+        encoder: fixture.device.createCommandEncoder, beginPass: fixture.encoder.beginComputePass,
+        pipeline: fixture.pass.setPipeline, dispatch: fixture.pass.dispatchWorkgroups,
+        end: fixture.pass.end, finish: fixture.encoder.finish, submit: fixture.queue.submit,
+        queueWait: fixture.queue.onSubmittedWorkDone,
+      }[stage]
+      const cause = new Error(`Native ${stage} failure`)
+      target.mockImplementationOnce(() => { throw cause })
+      await expect(fixture.manager.runTask('scoped-task')).rejects.toMatchObject({ payload: { cause } })
+      expect(fixture.scopeDepth()).toBe(0)
+      expect(fixture.device.pushErrorScope).toHaveBeenCalledTimes(1)
+      expect(fixture.device.popErrorScope).toHaveBeenCalledTimes(1)
+      expect(fixture.buffer.destroy).toHaveBeenCalledTimes(1)
+      expect(fixture.manager.state.activeBindingCount).toBe(0)
+      await fixture.manager.runTask('scoped-task')
+      expect(fixture.scopeDepth()).toBe(0)
+      expect(fixture.device.popErrorScope).toHaveBeenCalledTimes(2)
+      expect(fixture.run).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each(['throw', 'reject'] as const)('retains the command error if popErrorScope also %ss', async (mode) => {
+    const fixture = createScopedNativeLikeTask()
+    const commandCause = new Error('encode failed')
+    fixture.pass.dispatchWorkgroups.mockImplementationOnce(() => { throw commandCause })
+    fixture.device.popErrorScope.mockImplementationOnce(() => {
+      if (mode === 'throw') throw new Error('pop failed')
+      return Promise.reject(new Error('pop rejected'))
+    })
+    await expect(fixture.manager.runTask('scoped-task')).rejects.toMatchObject({ payload: { cause: commandCause } })
+    expect(fixture.device.popErrorScope).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects workgroups above the native device limit before pushing a scope or encoding', async () => {
+    const fixture = createScopedNativeLikeTask([65536, 1, 1])
+    await expect(fixture.manager.runTask('scoped-task')).rejects.toMatchObject({
+      payload: { cause: expect.objectContaining({ message: expect.stringContaining('device limit 65535') }) },
+    })
+    expect(fixture.device.createCommandEncoder).not.toHaveBeenCalled()
+    expect(fixture.device.pushErrorScope).not.toHaveBeenCalled()
+    expect(fixture.buffer.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([2 ** 32, Number.MAX_SAFE_INTEGER, Infinity, NaN, 0, -1, 1.5])(
+    'rejects out-of-range workgroup count %s before acquiring native resources', async (count) => {
+      const fixture = createScopedNativeLikeTask([count, 1, 1])
+      await expect(fixture.manager.runTask('scoped-task')).rejects.toMatchObject({
+        payload: { code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED },
+      })
+      expect(fixture.device.createBuffer).not.toHaveBeenCalled()
+      expect(fixture.run).not.toHaveBeenCalled()
+    }
+  )
+
   it('registers and unregisters compute resources and tasks while exposing a stable state snapshot', () => {
     const { manager, diagnosticsManager } = createComputeManager('webgpu')
     const run = vi.fn()
@@ -1308,6 +1390,9 @@ describe('ComputeManager', () => {
     expect(device.createCommandEncoder).toHaveBeenCalledWith({
       label: 'Particle Integrate',
     })
+    // Native GPUDevice methods reject detached invocations even though simple mocks allow them.
+    expect(device.createBindGroupLayout.mock.contexts[0]).toBe(device)
+    expect(device.createBindGroup.mock.contexts[0]).toBe(device)
     expect(commandEncoder.beginComputePass).toHaveBeenCalledWith({
       label: 'Particle Integrate',
     })
@@ -2170,7 +2255,7 @@ describe('ComputeManager', () => {
       payload: {
         code: COMPUTE_ERROR_CODES.TASK_BINDING_FAILED,
         message:
-          'Compute task "simulate-particles" requires workgroups to contain exactly three positive integers when provided.',
+          'Compute task "simulate-particles" requires workgroups to contain exactly three positive 32-bit integers when provided.',
         context: expect.objectContaining({
           taskId: 'simulate-particles',
           dispatch: {
@@ -2379,8 +2464,8 @@ describe('ComputeManager', () => {
 
     expect(run).not.toHaveBeenCalled()
     expect(provider.dispatchTask).not.toHaveBeenCalled()
-    expect(provider.disposeRuntimeView).toHaveBeenCalledOnce()
-    expect(provider.disposeRuntimeView).toHaveBeenCalledWith(
+    expect(provider.disposeRuntimeView).toHaveBeenCalledTimes(2)
+    expect(provider.disposeRuntimeView).toHaveBeenNthCalledWith(2,
       expect.objectContaining({
         taskId: 'simulate-particles',
         runtimeBinding: expect.objectContaining({

@@ -1,0 +1,94 @@
+{
+  "upstream": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+  "revision": "15cd02d304e54cb42a4db4eefe719f76190f4b68",
+  "models": [
+    {
+      "name": "CesiumMan",
+      "purpose": "skinned skeletal animation, embedded texture",
+      "licenses": [
+        "CC-BY-4.0",
+        "LicenseRef-LegalMark-Cesium"
+      ]
+    },
+    {
+      "name": "BoxAnimated",
+      "purpose": "multiple transform animation channels",
+      "licenses": [
+        "CC-BY-4.0"
+      ]
+    },
+    {
+      "name": "Avocado",
+      "purpose": "CC0 PBR material and embedded image texture channels",
+      "licenses": [
+        "CC0-1.0"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "source": "Models/CesiumMan/glTF-Binary/CesiumMan.glb",
+      "destination": "CesiumMan.glb",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/Models/CesiumMan/glTF-Binary/CesiumMan.glb",
+      "bytes": 438044,
+      "sha256": "b7001eaeea8254bd44773bcd247e78696d94169388fbb2a1800fc69434e777d9"
+    },
+    {
+      "source": "Models/CesiumMan/README.md",
+      "destination": "CesiumMan.README.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/Models/CesiumMan/README.md",
+      "bytes": 1146,
+      "sha256": "1bf7fa794013d2e0de8c244518936b04d95cba780f4510c8cceee4c23dbc04a8"
+    },
+    {
+      "source": "Models/BoxAnimated/glTF-Binary/BoxAnimated.glb",
+      "destination": "BoxAnimated.glb",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/Models/BoxAnimated/glTF-Binary/BoxAnimated.glb",
+      "bytes": 11944,
+      "sha256": "ad0d18d9a21df0d7c2bd3890e60ce69d60d39a55d9b82bacea7e77ac9e583839"
+    },
+    {
+      "source": "Models/BoxAnimated/README.md",
+      "destination": "BoxAnimated.README.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/Models/BoxAnimated/README.md",
+      "bytes": 2013,
+      "sha256": "52304c247888cc8a0acd4b97a3e779a47f23adf04e8b17871fe2b12868604b25"
+    },
+    {
+      "source": "Models/Avocado/glTF-Binary/Avocado.glb",
+      "destination": "Avocado.glb",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/Models/Avocado/glTF-Binary/Avocado.glb",
+      "bytes": 8110040,
+      "sha256": "ccc9c3ce56423720b09399c2351537207cd5a65f859f9e6e2f30922762f3abd4"
+    },
+    {
+      "source": "Models/Avocado/README.md",
+      "destination": "Avocado.README.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/Models/Avocado/README.md",
+      "bytes": 969,
+      "sha256": "076b9fbb0bd7ccf39a3dcba838544331dfa71186014c24141929fbcb3e2a507e"
+    },
+    {
+      "source": "LICENSES/CC-BY-4.0.txt",
+      "destination": "CC-BY-4.0.txt",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/LICENSES/CC-BY-4.0.txt",
+      "bytes": 13034,
+      "sha256": "c8041334a99cb48852b2139253cbde5f8ac87e27f124aed51223e0d5bf0080eb"
+    },
+    {
+      "source": "LICENSES/CC0-1.0.txt",
+      "destination": "CC0-1.0.txt",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/LICENSES/CC0-1.0.txt",
+      "bytes": 6533,
+      "sha256": "a43fc2004d1e073f1107a1f6146664d08dae6cea93cb828742a4bec6da828e91"
+    },
+    {
+      "source": "LICENSES/LicenseRef-LegalMark-Cesium.txt",
+      "destination": "LicenseRef-LegalMark-Cesium.txt",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/15cd02d304e54cb42a4db4eefe719f76190f4b68/LICENSES/LicenseRef-LegalMark-Cesium.txt",
+      "bytes": 625,
+      "sha256": "7bafc8dbff0b9d04297bced53a47809e3ab6721cb35b4a2d780533476b28ebd4"
+    }
+  ],
+  "redistribution": "Downloaded into ignored validation cache only, excluded from repository/npm distribution. Preserve original READMEs, attribution and license terms, including Cesium logo notice. Avocado is CC0; BoxAnimated and CesiumMan are CC-BY-4.0."
+}

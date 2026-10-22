@@ -12,4 +12,5 @@ export type EngineRuntimeState =
   | 'idle'
   | 'initializing'
   | 'running'
+  | 'disposing'
   | 'disposed'

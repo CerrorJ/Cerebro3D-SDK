@@ -1296,7 +1296,7 @@ function createMockModules() {
       deactivateGraph: vi.fn(async () => false),
       dispose: vi.fn(async () => undefined),
     },
-    renderLoopManager: {},
+    renderLoopManager: { dispose: vi.fn() },
     rendererManager: {
       domElement: { id: 'canvas' } as HTMLCanvasElement,
     },
@@ -1439,6 +1439,246 @@ describe('EngineKernel high-risk boundaries', () => {
     mockRegisterEngineLifecycle.mockImplementation(() => undefined)
   })
 
+  it('blocks runtime calls and late model integration throughout a shared asynchronous disposal', async () => {
+    const modules = createMockModules()
+    mockCreateEngineModules.mockReturnValue(modules)
+    let releaseDispose!: () => void
+    let resolveModel!: (model: Group) => void
+    const cleanup = vi.fn(() => new Promise<void>((resolve) => { releaseDispose = resolve }))
+    modules.modelLoaderManager.loadFromURL.mockImplementation(() => new Promise((resolve) => {
+      resolveModel = resolve
+    }))
+    mockRegisterEngineLifecycle.mockImplementation((lifecycle: LifecycleManager) => {
+      lifecycle.register('async cleanup', { init: () => undefined, dispose: cleanup })
+    })
+    const container = { innerHTML: 'host content' } as HTMLElement
+    const kernel = await EngineKernel.create(container)
+    const load = kernel.loadModelFromURL('/pending.glb')
+    const firstDispose = kernel.dispose()
+    const secondDispose = kernel.dispose()
+    expect(kernel.state).toBe('disposing')
+    expect(modules.renderLoopManager.dispose).toHaveBeenCalledTimes(1)
+    expect(() => kernel.resize()).toThrow(/disposing/)
+    await expect(EngineKernel.create(container)).rejects.toMatchObject({
+      payload: { code: CORE_ERROR_CODES.ENGINE_INVALID_STATE },
+    })
+    await Promise.resolve()
+    const model = new Group()
+    resolveModel(model)
+    await load
+    expect(modules.objectManager.add).not.toHaveBeenCalled()
+    expect(modules.modelLoaderManager.releaseLoadedModel).toHaveBeenCalledWith(model)
+    releaseDispose()
+    await Promise.all([firstDispose, secondDispose])
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(kernel.state).toBe('disposed')
+    expect(container.innerHTML).toBe('host content')
+    const remounted = await EngineKernel.create(container)
+    const remountDispose = remounted.dispose()
+    await Promise.resolve()
+    releaseDispose()
+    await remountDispose
+  })
+
+  it('invalidates pending URL and local loads when clearModels is called on an empty scene', async () => {
+    const modules = createMockModules()
+    let resolveURL!: (model: Group) => void
+    let resolveFile!: (model: Group) => void
+    modules.modelLoaderManager.loadFromURL.mockImplementation(() => new Promise((resolve) => {
+      resolveURL = resolve
+    }))
+    modules.modelLoaderManager.loadFromFile.mockImplementation(() => new Promise((resolve) => {
+      resolveFile = resolve
+    }))
+    mockCreateEngineModules.mockReturnValue(modules)
+    const kernel = await EngineKernel.create({} as HTMLElement)
+    const pendingURL = kernel.loadModelFromURL('/pending.glb')
+    const pendingFile = kernel.loadLocalModel({ name: 'local.glb' } as File)
+    kernel.clearModels()
+    resolveURL(new Group())
+    resolveFile(new Group())
+    await Promise.all([pendingURL, pendingFile])
+    expect(modules.objectManager.add).not.toHaveBeenCalled()
+    expect(modules.modelLoaderManager.releaseLoadedModel).toHaveBeenCalledTimes(2)
+    await kernel.dispose()
+  })
+
+  it('releases every model and invokes lifecycle disposal even if one cleanup fails', async () => {
+    const modules = createMockModules()
+    const models = [new Group(), new Group()]
+    modules.modelLoaderManager.loadFromURL.mockResolvedValueOnce(models[0]).mockResolvedValueOnce(models[1])
+    mockCreateEngineModules.mockReturnValue(modules)
+    const cleanup = vi.fn()
+    mockRegisterEngineLifecycle.mockImplementation((lifecycle: LifecycleManager) => {
+      lifecycle.register('dispose only manager', { dispose: cleanup })
+    })
+    const kernel = await EngineKernel.create({} as HTMLElement)
+    await kernel.loadModelFromURL('/one.glb')
+    await kernel.loadModelFromURL('/two.glb')
+    modules.objectManager.disposeObject.mockImplementationOnce(() => { throw new Error('geometry listener failed') })
+    await expect(kernel.dispose()).rejects.toMatchObject({
+      payload: { code: CORE_ERROR_CODES.ENGINE_DISPOSE_FAILED },
+    })
+    expect(modules.objectManager.disposeObject).toHaveBeenCalledTimes(2)
+    expect(modules.modelLoaderManager.releaseLoadedModel).toHaveBeenCalledTimes(2)
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(kernel.state).toBe('disposed')
+  })
+
+  it('does not register an object cleared synchronously by a sceneGraphChanged listener', async () => {
+    const modules = createMockModules()
+    const model = new Group()
+    modules.modelLoaderManager.loadFromURL.mockResolvedValue(model)
+    mockCreateEngineModules.mockReturnValue(modules)
+    const kernel = await EngineKernel.create({} as HTMLElement)
+    modules.objectManager.add.mockImplementation(() => kernel.clearModels())
+    await kernel.loadModelFromURL('/clear-during-add.glb')
+    expect(modules.animationManager.registerObject).not.toHaveBeenCalled()
+    expect(modules.modelLoaderManager.releaseLoadedModel).toHaveBeenCalledTimes(1)
+    expect(kernel.getSceneSummary().loadedModelCount).toBe(0)
+    await kernel.dispose()
+  })
+
+  it('rolls back and releases a model if integration fails after attaching it', async () => {
+    const modules = createMockModules()
+    const model = new Group()
+    modules.modelLoaderManager.loadFromURL.mockResolvedValue(model)
+    modules.animationManager.registerObject.mockImplementation(() => { throw new Error('invalid animation') })
+    mockCreateEngineModules.mockReturnValue(modules)
+    const kernel = await EngineKernel.create({} as HTMLElement)
+    await expect(kernel.loadModelFromURL('/bad.glb')).rejects.toThrow('invalid animation')
+    expect(modules.objectManager.disposeObject).toHaveBeenCalledWith(model)
+    expect(modules.modelLoaderManager.releaseLoadedModel).toHaveBeenCalledTimes(1)
+    expect(kernel.getSceneSummary().loadedModelCount).toBe(0)
+    await kernel.dispose()
+  })
+
+  it('disposes after a render resource loss event and preserves host DOM over 100 remounts', async () => {
+    const container = { innerHTML: 'application toolbar' } as HTMLElement
+    let eventBus!: import('../src/events/EventBus').EventBus
+    mockCreateEngineModules.mockImplementation((context) => {
+      eventBus = context.eventBus
+      return createMockModules()
+    })
+    const cleanup = vi.fn()
+    mockRegisterEngineLifecycle.mockImplementation((lifecycle: LifecycleManager) => {
+      lifecycle.register('constructor-owned resources', { dispose: cleanup })
+    })
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      const kernel = await EngineKernel.create(container)
+      eventBus.emit('renderContextLost', { backend: 'webgl', message: 'test loss' })
+      expect(kernel.state).toBe('disposing')
+      await kernel.dispose()
+      expect(kernel.state).toBe('disposed')
+      expect(container.innerHTML).toBe('application toolbar')
+    }
+    expect(cleanup).toHaveBeenCalledTimes(100)
+  })
+
+  it('rejects duplicate mounts during asynchronous initialization and releases failed reservations', async () => {
+    let releaseInit!: () => void
+    mockRegisterEngineLifecycle.mockImplementation((lifecycle: LifecycleManager) => {
+      lifecycle.register('initialization', {
+        init: () => new Promise<void>((resolve) => { releaseInit = resolve }),
+        dispose: () => undefined,
+      })
+    })
+    const container = {} as HTMLElement
+    const initializing = EngineKernel.create(container)
+    await Promise.resolve()
+    await expect(EngineKernel.create(container)).rejects.toMatchObject({
+      payload: { code: CORE_ERROR_CODES.ENGINE_INVALID_STATE },
+    })
+    releaseInit()
+    const kernel = await initializing
+    await kernel.dispose()
+    mockCreateEngineModules.mockImplementationOnce(() => { throw new Error('constructor failure') })
+    await expect(EngineKernel.create(container)).rejects.toThrow('constructor failure')
+    const retry = EngineKernel.create(container)
+    await Promise.resolve()
+    releaseInit()
+    await (await retry).dispose()
+  })
+
+  it('automatically disposes a running engine after the render loop fails', async () => {
+    let eventBus!: import('../src/events/EventBus').EventBus
+    mockCreateEngineModules.mockImplementation((context) => {
+      eventBus = context.eventBus
+      return createMockModules()
+    })
+    const cleanup = vi.fn()
+    mockRegisterEngineLifecycle.mockImplementation((lifecycle: LifecycleManager) => {
+      lifecycle.register('runtime resources', { dispose: cleanup })
+    })
+    const kernel = await EngineKernel.create({} as HTMLElement)
+    const failed = vi.fn()
+    kernel.on('renderLoopFailed', failed)
+    eventBus.emit('renderLoopFailed', { message: 'render failure' })
+    expect(kernel.state).toBe('disposing')
+    expect(() => kernel.resize()).toThrow('disposing')
+    await kernel.dispose()
+    expect(kernel.state).toBe('disposed')
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(failed).toHaveBeenCalledExactlyOnceWith({ message: 'render failure' })
+  })
+
+  it('rejects create when the initial frame fails during the start phase', async () => {
+    let eventBus!: import('../src/events/EventBus').EventBus
+    mockCreateEngineModules.mockImplementation((context) => {
+      eventBus = context.eventBus
+      return createMockModules()
+    })
+    const cleanup = vi.fn()
+    mockRegisterEngineLifecycle.mockImplementation((lifecycle: LifecycleManager) => {
+      lifecycle.register('render loop', {
+        start: () => eventBus.emit('renderLoopFailed', { message: 'first frame failure' }),
+        dispose: cleanup,
+      })
+    })
+    await expect(EngineKernel.create({} as HTMLElement)).rejects.toMatchObject({
+      payload: { code: CORE_ERROR_CODES.ENGINE_INIT_FAILED, message: expect.stringContaining('first frame failure') },
+    })
+    expect(cleanup).toHaveBeenCalledTimes(1)
+  })
+
+  it('cleans up and rejects initialization if rendering resources are lost before create resolves', async () => {
+    const container = { innerHTML: 'host' } as HTMLElement
+    let eventBus!: import('../src/events/EventBus').EventBus
+    const cleanup = vi.fn()
+    mockCreateEngineModules.mockImplementation((context) => {
+      eventBus = context.eventBus
+      return createMockModules()
+    })
+    mockRegisterEngineLifecycle.mockImplementation((lifecycle: LifecycleManager) => {
+      lifecycle.register('loses context', {
+        init: () => eventBus.emit('renderContextLost', { backend: 'webgpu', message: 'device reset during init' }),
+        dispose: cleanup,
+      })
+    })
+    await expect(EngineKernel.create(container)).rejects.toMatchObject({
+      payload: { code: CORE_ERROR_CODES.ENGINE_INIT_FAILED },
+    })
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(container.innerHTML).toBe('host')
+    mockRegisterEngineLifecycle.mockImplementation(() => undefined)
+    await (await EngineKernel.create(container)).dispose()
+  })
+
+  it('does not recursively clear or double-release when a cleanup event calls clearModels again', async () => {
+    const modules = createMockModules()
+    const model = new Group()
+    modules.modelLoaderManager.loadFromURL.mockResolvedValue(model)
+    mockCreateEngineModules.mockReturnValue(modules)
+    const kernel = await EngineKernel.create({} as HTMLElement)
+    await kernel.loadModelFromURL('/model.glb')
+    modules.selectionManager.clear.mockImplementation(() => kernel.clearModels())
+    kernel.clearModels()
+    expect(modules.modelLoaderManager.releaseLoadedModel).toHaveBeenCalledTimes(1)
+    expect(modules.objectManager.disposeObject).toHaveBeenCalledTimes(1)
+    modules.selectionManager.clear.mockReset()
+    await kernel.dispose()
+  })
+
   it('throws a structured container-not-found error when a string container cannot be resolved', async () => {
     const getElementById = vi.fn(() => null)
     vi.stubGlobal('document', {
@@ -1489,7 +1729,7 @@ describe('EngineKernel high-risk boundaries', () => {
     })
 
     expect(disposeSpy).toHaveBeenCalledTimes(1)
-    expect(container.innerHTML).toBe('')
+    expect(container.innerHTML).toBe('booting')
   })
 
   it('records cleanup fallback errors without classifying them as recovered runtime failures', async () => {
@@ -1541,13 +1781,13 @@ describe('EngineKernel high-risk boundaries', () => {
       phase: 'dispose',
       action: 'safeCleanupAfterInitializationFailure',
       fallbackApplied: true,
-      fallbackTarget: 'eventBus.clear/container.innerHTML',
+      fallbackTarget: 'eventBus.clear',
     })
     expect(cleanupError?.cause).toBeInstanceOf(Error)
     expect(cleanupError).not.toHaveProperty('recovered')
     expect(cleanupError).not.toHaveProperty('recoveredBy')
     expect(cleanupError).not.toHaveProperty('recoveryReason')
-    expect(container.innerHTML).toBe('')
+    expect(container.innerHTML).toBe('booting')
   })
 
   it('records repeated dispose as a warning while keeping diagnostics readable', async () => {

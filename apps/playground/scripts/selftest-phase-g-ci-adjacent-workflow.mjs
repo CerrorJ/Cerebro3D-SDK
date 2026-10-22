@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import {
   resolveMissingSummaryFields,
   resolveWorkflowStepResult,
+  evaluateStrictSummary,
 } from './run-phase-g-ci-adjacent-workflow.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -254,6 +255,12 @@ assertEqual(
   false,
   'Expected manifest read failures not to invent child summary field failures.'
 )
+
+assertEqual(evaluateStrictSummary({ counts: { passed: 3, failed: 0, blocked: 0, total: 3 } }).length, 0, 'Strict gate must accept positive complete coverage.')
+assertEqual(evaluateStrictSummary({ ok: true, expectedBlocked: true, counts: { passed: 2, failed: 0, blocked: 1, total: 3 } }).includes('strict-capability-blocked'), true, 'Strict gate must reject expected blocks even when the alpha gate is green.')
+assertEqual(evaluateStrictSummary({ ok: true }).includes('strict-counts-not-passing'), true, 'Strict gate must reject missing counts.')
+assertEqual(evaluateStrictSummary({ counts: { passed: 0, failed: 0, blocked: 0, total: 0 } }).includes('strict-counts-not-passing'), true, 'Strict gate must reject empty runs.')
+assertEqual(evaluateStrictSummary({ counts: { passed: 3, failed: 0, blocked: 0, total: 4 } }).includes('strict-counts-not-passing'), true, 'Strict gate must reject inconsistent totals.')
 
 console.log('Phase G CI-adjacent workflow selftest passed.')
 

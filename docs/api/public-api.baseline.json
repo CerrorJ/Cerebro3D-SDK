@@ -1,0 +1,2230 @@
+{
+  "formatVersion": 1,
+  "exports": [
+    {
+      "name": "AngleMeasurementSnapshot",
+      "source": "measurement/types.d.ts",
+      "declaration": "export interface AngleMeasurementSnapshot {\n    id: string;\n    kind: 'angle';\n    label: string | null;\n    from: MeasurementPointSnapshot;\n    vertex: MeasurementPointSnapshot;\n    to: MeasurementPointSnapshot;\n    angleRadians: number;\n    angleDegrees: number;\n    unit: 'degree';\n    createdAt: number;\n}"
+    },
+    {
+      "name": "AnimationActiveClipSnapshot",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationActiveClipSnapshot {\n    objectId: string;\n    objectName: string | null;\n    clipName: string;\n    duration: number;\n    timeSeconds: number;\n    loop: AnimationLoopMode;\n    clampWhenFinished: boolean;\n    speed: number;\n    paused: boolean;\n}"
+    },
+    {
+      "name": "AnimationClipSnapshot",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationClipSnapshot {\n    name: string;\n    duration: number;\n    playing: boolean;\n    paused: boolean;\n}"
+    },
+    {
+      "name": "AnimationEventPayload",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationEventPayload extends AnimationActiveClipSnapshot {\n}"
+    },
+    {
+      "name": "AnimationFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface AnimationFacade {\n    readonly state: Readonly<AnimationState>;\n    listClipsByName(name: string): AnimationClipSnapshot[];\n    listSelectionClips(): AnimationClipSnapshot[];\n    playClipByName(name: string, clipName?: string, options?: AnimationPlaybackOptions): boolean;\n    playSequenceByName(name: string, clipNames: string[], options?: AnimationSequenceOptions): boolean;\n    transitionClipByName(name: string, clipName: string, options: AnimationTransitionOptions): boolean;\n    transitionToRandomClipByName(name: string, options: AnimationRandomTransitionOptions): boolean;\n    playSelectionClip(clipName?: string, options?: AnimationPlaybackOptions): boolean;\n    playSelectionSequence(clipNames: string[], options?: AnimationSequenceOptions): boolean;\n    transitionSelectionClip(clipName: string, options: AnimationTransitionOptions): boolean;\n    transitionToNextSelectionClip(options: AnimationTransitionOptions): boolean;\n    transitionToPreviousSelectionClip(options: AnimationTransitionOptions): boolean;\n    transitionToRandomSelectionClip(options: AnimationRandomTransitionOptions): boolean;\n    pauseByName(name: string): boolean;\n    pauseSelection(): boolean;\n    pauseAll(): void;\n    resumeByName(name: string): boolean;\n    resumeSelection(): boolean;\n    resumeAll(): void;\n    stopByName(name: string): boolean;\n    stopSelection(): boolean;\n    stopAll(): void;\n}"
+    },
+    {
+      "name": "AnimationLoopMode",
+      "source": "animation/types.d.ts",
+      "declaration": "export type AnimationLoopMode = 'repeat' | 'once' | 'pingpong';"
+    },
+    {
+      "name": "AnimationPlaybackOptions",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationPlaybackOptions {\n    loop?: AnimationLoopMode;\n    speed?: number;\n    clampWhenFinished?: boolean;\n    startAtSeconds?: number;\n    fadeInSeconds?: number;\n    transitionSeconds?: number;\n}"
+    },
+    {
+      "name": "AnimationRandomTransitionMode",
+      "source": "animation/types.d.ts",
+      "declaration": "export type AnimationRandomTransitionMode = 'avoid-current' | 'allow-current' | 'idle-only';"
+    },
+    {
+      "name": "AnimationRandomTransitionOptions",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationRandomTransitionOptions extends AnimationTransitionOptions {\n    mode?: AnimationRandomTransitionMode;\n    allowCurrentClip?: boolean;\n}"
+    },
+    {
+      "name": "AnimationSequenceEventPayload",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationSequenceEventPayload extends AnimationSequenceSnapshot {\n    sequenceIteration: number;\n}"
+    },
+    {
+      "name": "AnimationSequenceMode",
+      "source": "animation/types.d.ts",
+      "declaration": "export type AnimationSequenceMode = 'once' | 'repeat-sequence';"
+    },
+    {
+      "name": "AnimationSequenceOptions",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationSequenceOptions extends Omit<AnimationPlaybackOptions, 'loop' | 'clampWhenFinished' | 'startAtSeconds'> {\n    mode?: AnimationSequenceMode;\n    clampWhenFinished?: boolean;\n    startAtSeconds?: number;\n    iterationCount?: number;\n}"
+    },
+    {
+      "name": "AnimationSequenceSnapshot",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationSequenceSnapshot {\n    objectId: string;\n    objectName: string | null;\n    clipNames: string[];\n    currentStepIndex: number;\n    currentClipName: string;\n    sequenceIteration: number;\n    iterationCount: number | null;\n    mode: AnimationSequenceMode;\n    clampWhenFinished: boolean;\n}"
+    },
+    {
+      "name": "AnimationState",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationState {\n    registeredObjectCount: number;\n    playingObjectCount: number;\n    pausedObjectCount: number;\n    activeActionCount: number;\n    transitionCount: number;\n    sequenceCount: number;\n    activeClips: AnimationActiveClipSnapshot[];\n    activeTransitions: AnimationTransitionSnapshot[];\n    activeSequences: AnimationSequenceSnapshot[];\n}"
+    },
+    {
+      "name": "AnimationTransitionEventPayload",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationTransitionEventPayload {\n    objectId: string;\n    objectName: string | null;\n    fromClipName: string;\n    toClipName: string;\n    fromTimeSeconds: number;\n    transitionSeconds: number;\n}"
+    },
+    {
+      "name": "AnimationTransitionOptions",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationTransitionOptions extends AnimationPlaybackOptions {\n    transitionSeconds: number;\n}"
+    },
+    {
+      "name": "AnimationTransitionSnapshot",
+      "source": "animation/types.d.ts",
+      "declaration": "export interface AnimationTransitionSnapshot {\n    objectId: string;\n    objectName: string | null;\n    fromClipName: string;\n    toClipName: string;\n    remainingSeconds: number;\n    transitionSeconds: number;\n    progress: number;\n}"
+    },
+    {
+      "name": "AnnotationAnchorKind",
+      "source": "annotation/types.d.ts",
+      "declaration": "export type AnnotationAnchorKind = 'world' | 'object';"
+    },
+    {
+      "name": "AnnotationAnchorSnapshot",
+      "source": "annotation/types.d.ts",
+      "declaration": "export interface AnnotationAnchorSnapshot {\n    kind: AnnotationAnchorKind;\n    objectId: string | null;\n    objectName: string | null;\n    position: AnnotationPointInput;\n}"
+    },
+    {
+      "name": "AnnotationCreateOptions",
+      "source": "annotation/types.d.ts",
+      "declaration": "export interface AnnotationCreateOptions {\n    id?: string;\n    label?: string | null;\n    className?: string | null;\n    visible?: boolean;\n    createdAt?: number;\n}"
+    },
+    {
+      "name": "AnnotationFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface AnnotationFacade {\n    readonly state: Readonly<AnnotationState>;\n    addWorldLabel(text: string, position: AnnotationPointInput, options?: AnnotationCreateOptions): AnnotationSnapshot;\n    addObjectLabel(objectName: string, text: string, options?: AnnotationCreateOptions): AnnotationSnapshot | null;\n    update(id: string, options: AnnotationUpdateOptions): AnnotationSnapshot | null;\n    setVisible(id: string, visible: boolean): boolean;\n    clear(id: string): boolean;\n    clearAll(): void;\n}"
+    },
+    {
+      "name": "AnnotationLayerKind",
+      "source": "annotation/types.d.ts",
+      "declaration": "export type AnnotationLayerKind = 'css2d';"
+    },
+    {
+      "name": "AnnotationPointInput",
+      "source": "annotation/types.d.ts",
+      "declaration": "export type AnnotationPointInput = [\n    number,\n    number,\n    number\n];"
+    },
+    {
+      "name": "AnnotationSnapshot",
+      "source": "annotation/types.d.ts",
+      "declaration": "export interface AnnotationSnapshot {\n    id: string;\n    layer: AnnotationLayerKind;\n    text: string;\n    label: string | null;\n    className: string | null;\n    visible: boolean;\n    anchor: AnnotationAnchorSnapshot;\n    createdAt: number;\n    updatedAt: number;\n}"
+    },
+    {
+      "name": "AnnotationState",
+      "source": "annotation/types.d.ts",
+      "declaration": "export interface AnnotationState {\n    count: number;\n    visibleCount: number;\n    annotations: AnnotationSnapshot[];\n}"
+    },
+    {
+      "name": "AnnotationUpdateOptions",
+      "source": "annotation/types.d.ts",
+      "declaration": "export interface AnnotationUpdateOptions {\n    text?: string;\n    label?: string | null;\n    className?: string | null;\n    visible?: boolean;\n    position?: AnnotationPointInput;\n    updatedAt?: number;\n}"
+    },
+    {
+      "name": "AreaMeasurementSnapshot",
+      "source": "measurement/types.d.ts",
+      "declaration": "export interface AreaMeasurementSnapshot {\n    id: string;\n    kind: 'area';\n    label: string | null;\n    points: [\n        MeasurementPointSnapshot,\n        MeasurementPointSnapshot,\n        MeasurementPointSnapshot\n    ];\n    area: number;\n    unit: 'world-square';\n    createdAt: number;\n}"
+    },
+    {
+      "name": "AssetCacheResourceKind",
+      "source": "assets/AssetCacheManager.d.ts",
+      "declaration": "export type AssetCacheResourceKind = 'model' | 'texture' | 'environment';"
+    },
+    {
+      "name": "AssetCacheState",
+      "source": "assets/AssetCacheManager.d.ts",
+      "declaration": "export interface AssetCacheState {\n    totalEntryCount: number;\n    textureEntryCount: number;\n    modelEntryCount: number;\n    environmentEntryCount: number;\n    pendingEntryCount: number;\n    failedEntryCount: number;\n    failedTextureEntryCount: number;\n    failedModelEntryCount: number;\n    failedEnvironmentEntryCount: number;\n}"
+    },
+    {
+      "name": "AssetFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface AssetFacade {\n    loadLocalModel(file: File): Promise<void>;\n    loadModelFromURL(url: string, extension?: SupportedModelExtension): Promise<void>;\n    clear(): void;\n}"
+    },
+    {
+      "name": "BasicComputeProviderOptions",
+      "source": "compute/BasicComputeProvider.d.ts",
+      "declaration": "export interface BasicComputeProviderOptions {\n    dispatch?(context: ComputeProviderDispatchContext): void | ComputeProviderDispatchResult | Promise<void | ComputeProviderDispatchResult>;\n}"
+    },
+    {
+      "name": "BasicPhysicsProviderOptions",
+      "source": "physics/BasicPhysicsProvider.d.ts",
+      "declaration": "export interface BasicPhysicsProviderOptions {\n    initialVelocity?: [\n        number,\n        number,\n        number\n    ];\n}"
+    },
+    {
+      "name": "BasicTSLProvider",
+      "source": "tsl/BasicTSLProvider.d.ts",
+      "declaration": "export interface BasicTSLProvider extends TSLProvider {\n    getSnapshot(): BasicTSLProviderSnapshot;\n}"
+    },
+    {
+      "name": "BasicTSLProviderGraphSnapshot",
+      "source": "tsl/BasicTSLProvider.d.ts",
+      "declaration": "export interface BasicTSLProviderGraphSnapshot {\n    graphId: string;\n    graphLabel: string | null;\n    activation: number;\n    graphNodes: TSLGraphNodeSnapshot[];\n    materialBindings: TSLMaterialBindingSnapshot[];\n    runtimeBindings: TSLGraphRuntimeBindingSnapshot[];\n    materialOverrideCount: number;\n    appliedObjectIds: string[];\n}"
+    },
+    {
+      "name": "BasicTSLProviderOptions",
+      "source": "tsl/BasicTSLProvider.d.ts",
+      "declaration": "export interface BasicTSLProviderOptions {\n    compileGraph?(context: TSLProviderGraphContext): void | TSLProviderActivationResult | Promise<void | TSLProviderActivationResult>;\n    createMaterialOverride?(context: TSLProviderMaterialOverrideContext): void | Promise<void>;\n    applyGraphToObject?(context: TSLProviderApplyContext): void | Promise<void>;\n    disposeGraph?(context: TSLProviderDisposeContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "BasicTSLProviderSnapshot",
+      "source": "tsl/BasicTSLProvider.d.ts",
+      "declaration": "export interface BasicTSLProviderSnapshot {\n    activeGraphCount: number;\n    graphs: BasicTSLProviderGraphSnapshot[];\n}"
+    },
+    {
+      "name": "BasicWebGPUPostFXProvider",
+      "source": "postfx/BasicWebGPUPostFXProvider.d.ts",
+      "declaration": "export interface BasicWebGPUPostFXProvider extends WebGPUPostFXProvider {\n    getSnapshot(): BasicWebGPUPostFXProviderSnapshot;\n}"
+    },
+    {
+      "name": "BasicWebGPUPostFXProviderEffectSnapshot",
+      "source": "postfx/BasicWebGPUPostFXProvider.d.ts",
+      "declaration": "export interface BasicWebGPUPostFXProviderEffectSnapshot {\n    effectId: string;\n    effectLabel: string | null;\n    enableCount: number;\n    pipelineCount: number;\n    acquiredPipelineIds: string[];\n    applied: boolean;\n    pipelineBindings: WebGPUPostFXEffectPipelineBindingSnapshot[];\n    postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[];\n}"
+    },
+    {
+      "name": "BasicWebGPUPostFXProviderOptions",
+      "source": "postfx/BasicWebGPUPostFXProvider.d.ts",
+      "declaration": "export interface BasicWebGPUPostFXProviderOptions {\n    createPipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>;\n    acquirePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>;\n    applyEffect?(context: WebGPUPostFXProviderEffectContext): void | WebGPUPostFXProviderApplyResult | Promise<void | WebGPUPostFXProviderApplyResult>;\n    releasePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>;\n    disposePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "BasicWebGPUPostFXProviderSnapshot",
+      "source": "postfx/BasicWebGPUPostFXProvider.d.ts",
+      "declaration": "export interface BasicWebGPUPostFXProviderSnapshot {\n    activeEffectCount: number;\n    effects: BasicWebGPUPostFXProviderEffectSnapshot[];\n}"
+    },
+    {
+      "name": "BasicXRRuntimeProvider",
+      "source": "xr/BasicXRRuntimeProvider.d.ts",
+      "declaration": "export interface BasicXRRuntimeProvider extends XRRuntimeProvider {\n    getSnapshot(): BasicXRRuntimeProviderSnapshot;\n}"
+    },
+    {
+      "name": "BasicXRRuntimeProviderOptions",
+      "source": "xr/BasicXRRuntimeProvider.d.ts",
+      "declaration": "export interface BasicXRRuntimeProviderOptions {\n    requestSession?(context: XRProviderSessionContext): void | XRProviderStartResult | Promise<void | XRProviderStartResult>;\n    resolveReferenceSpace?(context: XRProviderRuntimeBindingContext): void | Promise<void>;\n    resolveInputSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>;\n    createHitTestSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>;\n    disposeRuntimeBinding?(context: XRProviderRuntimeBindingContext): void | Promise<void>;\n    endSession?(context: XRProviderSessionContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "BasicXRRuntimeProviderSessionSnapshot",
+      "source": "xr/BasicXRRuntimeProvider.d.ts",
+      "declaration": "export interface BasicXRRuntimeProviderSessionSnapshot {\n    sessionId: string;\n    sessionLabel: string | null;\n    mode: XRProviderSessionContext['mode'];\n    startCount: number;\n    capabilityBindings: XRSessionCapabilityBindingSnapshot[];\n    runtimeBindings: XRSessionRuntimeBindingSnapshot[];\n    resolvedRuntimeBindingIds: string[];\n    ended: boolean;\n}"
+    },
+    {
+      "name": "BasicXRRuntimeProviderSnapshot",
+      "source": "xr/BasicXRRuntimeProvider.d.ts",
+      "declaration": "export interface BasicXRRuntimeProviderSnapshot {\n    activeSessionCount: number;\n    sessions: BasicXRRuntimeProviderSessionSnapshot[];\n}"
+    },
+    {
+      "name": "CameraConfig",
+      "source": "config/types.d.ts",
+      "declaration": "export interface CameraConfig {\n    fov: number;\n    near: number;\n    far: number;\n    position: [\n        number,\n        number,\n        number\n    ];\n}"
+    },
+    {
+      "name": "CameraFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface CameraFacade {\n    readonly state: Readonly<CameraState>;\n}"
+    },
+    {
+      "name": "CameraState",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface CameraState {\n    position: [\n        number,\n        number,\n        number\n    ];\n    aspect: number;\n    fov: number;\n    near: number;\n    far: number;\n}"
+    },
+    {
+      "name": "CapabilityFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface CapabilityFacade {\n    readonly state: Readonly<CapabilityState>;\n    hasFeature(feature: string): boolean;\n}"
+    },
+    {
+      "name": "CapabilityState",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface CapabilityState {\n    backend: RenderBackendState;\n    features: string[];\n    summary: CapabilitySummary;\n}"
+    },
+    {
+      "name": "CapabilitySummary",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface CapabilitySummary {\n    requestedBackend: RenderBackendStrategy;\n    resolvedBackend: RenderBackendState;\n    selectionMode: RenderBackendSelectionMode | null;\n    selectionReason: RenderBackendSelectionReason | null;\n    webgl: boolean | null;\n    webgpu: boolean | null;\n    webgl2: boolean | null;\n    antialias: boolean | null;\n    precision: string | null;\n    fallbackApplied: boolean;\n    fallbackReason: string | null;\n}"
+    },
+    {
+      "name": "CerebroEngine",
+      "source": "core/CerebroEngine.d.ts",
+      "declaration": "export declare class CerebroEngine {\n    readonly assets: AssetFacade;\n    readonly helpers: HelperFacade;\n    readonly capabilities: CapabilityFacade;\n    readonly scene: SceneFacade;\n    readonly exporters: ExporterFacade;\n    readonly camera: CameraFacade;\n    readonly environment: EnvironmentFacade;\n    readonly selection: SelectionFacade;\n    readonly gizmo: GizmoFacade;\n    readonly materials: MaterialFacade;\n    readonly measurements: MeasurementFacade;\n    readonly annotations: AnnotationFacade;\n    readonly inspector: InspectorFacade;\n    readonly performance: PerformanceFacade;\n    readonly debug: DebugFacade;\n    readonly overlays: OverlayFacade;\n    readonly highlight: HighlightFacade;\n    readonly textures: TextureFacade;\n    readonly transform: TransformFacade;\n    readonly shadow: ShadowFacade;\n    readonly postprocessing: PostProcessingFacade;\n    readonly time: TimeFacade;\n    readonly animation: AnimationFacade;\n    readonly compute: ComputeFacade;\n    readonly tsl: TSLFacade;\n    readonly webgpuPostfx: WebGPUPostFXFacade;\n    readonly xr: XRFacade;\n    readonly physics: PhysicsFacade;\n    readonly render: RenderFacade;\n    readonly events: EventFacade;\n    readonly diagnostics: DiagnosticsFacade;\n    static create(container: EngineContainer, options?: EngineOptions): Promise<CerebroEngine>;\n    get version(): string;\n    get state(): EngineRuntimeState;\n    dispose(): Promise<void>;\n}"
+    },
+    {
+      "name": "CerebroError",
+      "source": "diagnostics/CerebroError.d.ts",
+      "declaration": "export declare class CerebroError extends Error {\n    readonly payload: CerebroErrorPayload;\n    constructor(payload: Omit<CerebroErrorPayload, 'timestamp'>);\n}"
+    },
+    {
+      "name": "CerebroErrorPayload",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface CerebroErrorPayload {\n    code: string;\n    level: Exclude<LogLevel, 'debug'>;\n    message: string;\n    module: string;\n    phase?: LifecyclePhase | 'runtime';\n    action?: string;\n    cause?: unknown;\n    context?: DiagnosticContext;\n    fallbackApplied?: boolean;\n    fallbackTarget?: string;\n    recovered?: boolean;\n    recoveredBy?: string | null;\n    recoveryReason?: string | null;\n    suggestion?: string;\n    timestamp: number;\n}"
+    },
+    {
+      "name": "ComputeFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface ComputeFacade {\n    readonly state: Readonly<ComputeState>;\n    registerResource(definition: ComputeResourceDefinition): boolean;\n    registerTask(definition: ComputeTaskDefinition): boolean;\n    unregisterResource(resourceId: string): boolean;\n    unregisterTask(taskId: string): boolean;\n    runTask(taskId: string): Promise<void>;\n}"
+    },
+    {
+      "name": "ComputeProvider",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeProvider {\n    createResource?(context: ComputeProviderResourceContext): void | Promise<void>;\n    destroyResource?(context: ComputeProviderResourceContext): void | Promise<void>;\n    createRuntimeView?(context: ComputeProviderRuntimeViewContext): void | Promise<void>;\n    disposeRuntimeView?(context: ComputeProviderRuntimeViewContext): void | Promise<void>;\n    dispatchTask?(context: ComputeProviderDispatchContext): void | ComputeProviderDispatchResult | Promise<void | ComputeProviderDispatchResult>;\n}"
+    },
+    {
+      "name": "ComputeProviderDispatchContext",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeProviderDispatchContext {\n    backend: ComputeTaskBackend;\n    taskId: string;\n    attempt: number;\n    dispatch: ComputeTaskDispatchSnapshot | null;\n    dispatches: ComputeTaskDispatchSnapshot[];\n    resourceBindings: ComputeTaskResourceBindingSnapshot[];\n    runtimeBindings: ComputeTaskRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "ComputeProviderDispatchMetrics",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeProviderDispatchMetrics {\n    resourceCount?: number | null;\n    runtimeBindingCount?: number | null;\n    dispatchCount?: number | null;\n    bindGroupCount?: number | null;\n    createdPipelineCount?: number | null;\n    reusedPipelineCount?: number | null;\n    createdBindGroupLayoutCount?: number | null;\n    reusedBindGroupLayoutCount?: number | null;\n    createdBindGroupCount?: number | null;\n    reusedBindGroupCount?: number | null;\n    gpuErrorCount?: number | null;\n    workgroupCount?: ComputeWorkgroupCount | null;\n    submittedCommandBufferCount?: number | null;\n    durationMs?: number | null;\n}"
+    },
+    {
+      "name": "ComputeProviderDispatchMetricsSnapshot",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeProviderDispatchMetricsSnapshot {\n    resourceCount: number | null;\n    runtimeBindingCount: number | null;\n    dispatchCount: number | null;\n    bindGroupCount: number | null;\n    createdPipelineCount: number | null;\n    reusedPipelineCount: number | null;\n    createdBindGroupLayoutCount: number | null;\n    reusedBindGroupLayoutCount: number | null;\n    createdBindGroupCount: number | null;\n    reusedBindGroupCount: number | null;\n    gpuErrorCount: number | null;\n    workgroupCount: ComputeWorkgroupCount | null;\n    submittedCommandBufferCount: number | null;\n    durationMs: number | null;\n}"
+    },
+    {
+      "name": "ComputeProviderDispatchResult",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeProviderDispatchResult {\n    status?: 'completed' | 'deferred' | 'skipped' | null;\n    label?: string | null;\n    metrics?: ComputeProviderDispatchMetrics | null;\n    messages?: string[] | null;\n}"
+    },
+    {
+      "name": "ComputeProviderDispatchResultSnapshot",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeProviderDispatchResultSnapshot {\n    status: 'completed' | 'deferred' | 'skipped';\n    label: string | null;\n    metrics: ComputeProviderDispatchMetricsSnapshot;\n    messages: string[];\n    attempt: number;\n    backend: ComputeTaskBackend;\n}"
+    },
+    {
+      "name": "ComputeProviderResourceContext",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeProviderResourceContext {\n    backend: ComputeTaskBackend;\n    taskId: string;\n    attempt: number;\n    resource: ComputeTaskResourceBindingSnapshot;\n}"
+    },
+    {
+      "name": "ComputeProviderRuntimeViewContext",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeProviderRuntimeViewContext {\n    backend: ComputeTaskBackend;\n    taskId: string;\n    attempt: number;\n    resourceBindings: ComputeTaskResourceBindingSnapshot[];\n    runtimeBindings: ComputeTaskRuntimeBindingSnapshot[];\n    runtimeBinding: ComputeTaskRuntimeBindingSnapshot;\n}"
+    },
+    {
+      "name": "ComputeResourceAccess",
+      "source": "compute/types.d.ts",
+      "declaration": "export type ComputeResourceAccess = 'read' | 'write' | 'read-write';"
+    },
+    {
+      "name": "ComputeResourceBindingLifecycleContext",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeResourceBindingLifecycleContext {\n    backend: ComputeTaskBackend;\n    taskId: string;\n    attempt: number;\n    resourceId: string;\n    access: ComputeResourceAccess;\n    alias: string | null;\n}"
+    },
+    {
+      "name": "ComputeResourceDefinition",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeResourceDefinition {\n    id: string;\n    label?: string | null;\n    kind: ComputeResourceKind;\n    size?: number | null;\n    format?: string | null;\n    bufferAlignment?: number | null;\n    textureExtent?: ComputeTextureExtent | null;\n    acquire?(context: ComputeResourceBindingLifecycleContext): void | Promise<void>;\n    release?(context: ComputeResourceBindingLifecycleContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "ComputeResourceKind",
+      "source": "compute/types.d.ts",
+      "declaration": "export type ComputeResourceKind = 'storage-buffer' | 'storage-texture';"
+    },
+    {
+      "name": "ComputeResourceSnapshot",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeResourceSnapshot {\n    id: string;\n    label: string | null;\n    kind: ComputeResourceKind;\n    size: number | null;\n    format: string | null;\n    bufferAlignment: number | null;\n    textureExtent: ComputeTextureExtent | null;\n    activeBindingCount: number;\n    ownerTaskIds: string[];\n    lastAcquiredAt: number | null;\n    lastReleasedAt: number | null;\n    lastErrorMessage: string | null;\n}"
+    },
+    {
+      "name": "ComputeState",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeState {\n    activeBackend: RenderBackendState;\n    computeSupported: boolean;\n    registeredResourceCount: number;\n    registeredTaskCount: number;\n    runningTaskCount: number;\n    activeBindingCount: number;\n    activeRuntimeBindingCount: number;\n    resources: ComputeResourceSnapshot[];\n    tasks: ComputeTaskSnapshot[];\n}"
+    },
+    {
+      "name": "ComputeTaskBackend",
+      "source": "compute/types.d.ts",
+      "declaration": "export type ComputeTaskBackend = 'webgpu';"
+    },
+    {
+      "name": "ComputeTaskDefinition",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskDefinition {\n    id: string;\n    label?: string | null;\n    backend?: ComputeTaskBackend;\n    provider?: ComputeProvider | null;\n    dispatch?: ComputeTaskDispatchDefinition | null;\n    dispatches?: ComputeTaskDispatchDefinition[] | null;\n    resourceBindings?: ComputeTaskResourceBindingDefinition[];\n    runtimeBindings?: ComputeTaskRuntimeBindingDefinition[];\n    coordinate?(context: ComputeTaskRuntimeBindingContext): void | Promise<void>;\n    run(context: ComputeTaskRunContext): void | Promise<void>;\n    decoordinate?(context: ComputeTaskRuntimeBindingContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "ComputeTaskDispatchBindingDefinition",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskDispatchBindingDefinition {\n    runtimeBindingId: string;\n    group?: number | null;\n    binding: number;\n    visibility?: number | null;\n}"
+    },
+    {
+      "name": "ComputeTaskDispatchBindingSnapshot",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskDispatchBindingSnapshot {\n    runtimeBindingId: string;\n    group: number;\n    binding: number;\n    visibility: number | null;\n}"
+    },
+    {
+      "name": "ComputeTaskDispatchDefinition",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskDispatchDefinition {\n    label?: string | null;\n    shaderCode: string;\n    entryPoint?: string | null;\n    workgroups?: ComputeWorkgroupCount | null;\n    bindings?: ComputeTaskDispatchBindingDefinition[] | null;\n}"
+    },
+    {
+      "name": "ComputeTaskDispatchSnapshot",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskDispatchSnapshot {\n    label: string | null;\n    shaderCode: string;\n    entryPoint: string;\n    workgroups: ComputeWorkgroupCount;\n    bindings: ComputeTaskDispatchBindingSnapshot[];\n}"
+    },
+    {
+      "name": "ComputeTaskResourceBindingDefinition",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskResourceBindingDefinition {\n    resourceId: string;\n    access?: ComputeResourceAccess;\n    alias?: string | null;\n}"
+    },
+    {
+      "name": "ComputeTaskResourceBindingSnapshot",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskResourceBindingSnapshot {\n    resourceId: string;\n    resourceLabel: string | null;\n    resourceKind: ComputeResourceKind | null;\n    access: ComputeResourceAccess;\n    alias: string | null;\n    size: number | null;\n    format: string | null;\n    bufferAlignment: number | null;\n    textureExtent: ComputeTextureExtent | null;\n}"
+    },
+    {
+      "name": "ComputeTaskRunContext",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskRunContext {\n    backend: ComputeTaskBackend;\n    attempt: number;\n    dispatch: ComputeTaskDispatchSnapshot | null;\n    dispatches: ComputeTaskDispatchSnapshot[];\n    resourceBindings: ComputeTaskResourceBindingSnapshot[];\n    runtimeBindings: ComputeTaskRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "ComputeTaskRuntimeBindingContext",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskRuntimeBindingContext {\n    backend: ComputeTaskBackend;\n    attempt: number;\n    runtimeBindings: ComputeTaskRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "ComputeTaskRuntimeBindingDefinition",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskRuntimeBindingDefinition {\n    id: string;\n    kind: ComputeTaskRuntimeBindingKind;\n    resourceId?: string;\n    resourceAlias?: string | null;\n    alias?: string | null;\n    byteOffset?: number;\n    byteLength?: number | null;\n    origin?: [\n        number,\n        number,\n        number\n    ];\n    size?: [\n        number,\n        number,\n        number\n    ];\n}"
+    },
+    {
+      "name": "ComputeTaskRuntimeBindingKind",
+      "source": "compute/types.d.ts",
+      "declaration": "export type ComputeTaskRuntimeBindingKind = 'buffer-range' | 'texture-region';"
+    },
+    {
+      "name": "ComputeTaskRuntimeBindingSnapshot",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskRuntimeBindingSnapshot {\n    id: string;\n    kind: ComputeTaskRuntimeBindingKind;\n    resourceId: string;\n    resourceLabel: string | null;\n    resourceKind: ComputeResourceKind | null;\n    access: ComputeResourceAccess;\n    resourceAlias: string | null;\n    alias: string | null;\n    byteOffset: number | null;\n    byteLength: number | null;\n    origin: [\n        number,\n        number,\n        number\n    ] | null;\n    size: [\n        number,\n        number,\n        number\n    ] | null;\n    format: string | null;\n    bufferAlignment: number | null;\n    textureExtent: ComputeTextureExtent | null;\n}"
+    },
+    {
+      "name": "ComputeTaskSnapshot",
+      "source": "compute/types.d.ts",
+      "declaration": "export interface ComputeTaskSnapshot {\n    id: string;\n    label: string | null;\n    backend: ComputeTaskBackend;\n    providerAttached: boolean;\n    status: ComputeTaskStatus;\n    runCount: number;\n    lastStartedAt: number | null;\n    lastCompletedAt: number | null;\n    lastDurationMs: number | null;\n    lastErrorMessage: string | null;\n    dispatch: ComputeTaskDispatchSnapshot | null;\n    dispatches: ComputeTaskDispatchSnapshot[];\n    boundResourceCount: number;\n    boundResources: ComputeTaskResourceBindingSnapshot[];\n    boundRuntimeBindingCount: number;\n    boundRuntimeBindings: ComputeTaskRuntimeBindingSnapshot[];\n    lastDispatchResult: ComputeProviderDispatchResultSnapshot | null;\n}"
+    },
+    {
+      "name": "ComputeTaskStatus",
+      "source": "compute/types.d.ts",
+      "declaration": "export type ComputeTaskStatus = 'idle' | 'running' | 'completed' | 'failed';"
+    },
+    {
+      "name": "ComputeTextureExtent",
+      "source": "compute/types.d.ts",
+      "declaration": "export type ComputeTextureExtent = [\n    number,\n    number,\n    number\n];"
+    },
+    {
+      "name": "ComputeWorkgroupCount",
+      "source": "compute/types.d.ts",
+      "declaration": "export type ComputeWorkgroupCount = [\n    number,\n    number,\n    number\n];"
+    },
+    {
+      "name": "ControlsConfig",
+      "source": "config/types.d.ts",
+      "declaration": "export interface ControlsConfig {\n    enabled: boolean;\n    enableDamping: boolean;\n    dampingFactor: number;\n    screenSpacePanning: boolean;\n}"
+    },
+    {
+      "name": "createBasicComputeProvider",
+      "source": "compute/BasicComputeProvider.d.ts",
+      "declaration": "export declare function createBasicComputeProvider(options?: BasicComputeProviderOptions): ComputeProvider;"
+    },
+    {
+      "name": "createBasicPhysicsProvider",
+      "source": "physics/BasicPhysicsProvider.d.ts",
+      "declaration": "export declare function createBasicPhysicsProvider(options?: BasicPhysicsProviderOptions): PhysicsProvider;"
+    },
+    {
+      "name": "createBasicTSLProvider",
+      "source": "tsl/BasicTSLProvider.d.ts",
+      "declaration": "export declare function createBasicTSLProvider(options?: BasicTSLProviderOptions): BasicTSLProvider;"
+    },
+    {
+      "name": "createBasicWebGPUPostFXProvider",
+      "source": "postfx/BasicWebGPUPostFXProvider.d.ts",
+      "declaration": "export declare function createBasicWebGPUPostFXProvider(options?: BasicWebGPUPostFXProviderOptions): BasicWebGPUPostFXProvider;"
+    },
+    {
+      "name": "createBasicXRRuntimeProvider",
+      "source": "xr/BasicXRRuntimeProvider.d.ts",
+      "declaration": "export declare function createBasicXRRuntimeProvider(options?: BasicXRRuntimeProviderOptions): BasicXRRuntimeProvider;"
+    },
+    {
+      "name": "createRapierPhysicsProvider",
+      "source": "physics/RapierPhysicsProvider.d.ts",
+      "declaration": "export declare function createRapierPhysicsProvider(options?: RapierPhysicsProviderOptions): PhysicsProvider;"
+    },
+    {
+      "name": "createThreeTSLProvider",
+      "source": "tsl/ThreeTSLProvider.d.ts",
+      "declaration": "export declare function createThreeTSLProvider(options: ThreeTSLProviderOptions): ThreeTSLProvider;"
+    },
+    {
+      "name": "createWebGPUComputeProvider",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export declare function createWebGPUComputeProvider(options: WebGPUComputeProviderOptions): ComputeProvider;"
+    },
+    {
+      "name": "createWebGPUPostFXProvider",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export declare function createWebGPUPostFXProvider(options: WebGPUPostFXProviderOptions): WebGPUPostFXProviderContract;"
+    },
+    {
+      "name": "createWebXRRuntimeProvider",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export declare function createWebXRRuntimeProvider(options: WebXRRuntimeProviderOptions): XRRuntimeProvider;"
+    },
+    {
+      "name": "DataTextureRegistrationOptions",
+      "source": "textures/types.d.ts",
+      "declaration": "export interface DataTextureRegistrationOptions {\n    id?: string;\n    label?: string | null;\n    width: number;\n    height: number;\n    format?: number;\n    colorSpace?: string | null;\n    createdAt?: number;\n}"
+    },
+    {
+      "name": "DebugAssetPipelineState",
+      "source": "debug/types.d.ts",
+      "declaration": "export interface DebugAssetPipelineState {\n    supportedModelExtensions: string[];\n    dracoPath: string;\n    ktx2TranscoderPath: string | null;\n    ktx2Configured: boolean;\n    meshoptDecoderConfigured: boolean;\n}"
+    },
+    {
+      "name": "DebugCounterState",
+      "source": "debug/types.d.ts",
+      "declaration": "export interface DebugCounterState {\n    objects: number;\n    materials: number;\n    textures: number;\n    assetCacheEntries: number;\n    pendingAssetCacheEntries: number;\n    failedAssetCacheEntries: number;\n    recentEvents: number;\n    recentErrors: number;\n    recentDegradations: number;\n}"
+    },
+    {
+      "name": "DebugFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface DebugFacade {\n    readonly state: Readonly<DebugPanelState>;\n}"
+    },
+    {
+      "name": "DebugPanelState",
+      "source": "debug/types.d.ts",
+      "declaration": "export interface DebugPanelState {\n    capturedAt: number;\n    runtimeState: DiagnosticsSnapshot['runtime'];\n    backend: DiagnosticsSnapshot['backend'];\n    viewport: ViewportState | null;\n    capability: CapabilityState;\n    diagnostics: DiagnosticsSnapshot;\n    inspector: InspectorState;\n    performance: PerformanceProfilerState;\n    assetCache: AssetCacheState;\n    assetPipeline: DebugAssetPipelineState;\n    counters: DebugCounterState;\n}"
+    },
+    {
+      "name": "DiagnosticContext",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export type DiagnosticContext = Record<string, unknown>;"
+    },
+    {
+      "name": "DiagnosticDegradationRecord",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface DiagnosticDegradationRecord {\n    timestamp: number;\n    module: string;\n    target: string;\n    kind: 'feature-disabled' | 'unsupported' | 'degraded' | 'fallback';\n    backend: RenderBackendState;\n    reason: string;\n    phase?: LifecyclePhase | 'runtime';\n    context?: DiagnosticContext;\n}"
+    },
+    {
+      "name": "DiagnosticEventPayload",
+      "source": "events/event-map.d.ts",
+      "declaration": "export interface DiagnosticEventPayload {\n    level: LogLevel;\n    module: string;\n    message: string;\n    code?: string;\n    context?: DiagnosticContext;\n}"
+    },
+    {
+      "name": "DiagnosticRecord",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface DiagnosticRecord {\n    timestamp: number;\n    level: LogLevel;\n    module: string;\n    event: string;\n    message: string;\n    code?: string;\n    phase?: LifecyclePhase | 'runtime';\n    context?: DiagnosticContext;\n}"
+    },
+    {
+      "name": "DiagnosticsConfig",
+      "source": "config/types.d.ts",
+      "declaration": "export interface DiagnosticsConfig {\n    enabled: boolean;\n    logLevel: LogLevel;\n    maxStoredEvents: number;\n    maxStoredErrors: number;\n}"
+    },
+    {
+      "name": "DiagnosticsFacade",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface DiagnosticsFacade {\n    getSnapshot(): DiagnosticsSnapshot;\n}"
+    },
+    {
+      "name": "DiagnosticsRuntimeState",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface DiagnosticsRuntimeState {\n    engineState: EngineRuntimeState;\n    rendererInitialized: boolean;\n    viewport: ViewportDiagnosticsState | null;\n}"
+    },
+    {
+      "name": "DiagnosticsSnapshot",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface DiagnosticsSnapshot {\n    sdkVersion: string;\n    backend: RenderBackendState;\n    features: string[];\n    capabilities: CapabilitySummary;\n    featureConfig: FeatureConfigSummary;\n    resources: ResourceLoadSummary;\n    environment: EnvironmentSummary;\n    scene: SceneDiagnosticsSummary;\n    runtime: DiagnosticsRuntimeState;\n    recentDegradations: DiagnosticDegradationRecord[];\n    recentEvents: DiagnosticRecord[];\n    recentErrors: CerebroErrorPayload[];\n}"
+    },
+    {
+      "name": "DistanceMeasurementSnapshot",
+      "source": "measurement/types.d.ts",
+      "declaration": "export interface DistanceMeasurementSnapshot {\n    id: string;\n    kind: 'distance';\n    label: string | null;\n    from: MeasurementPointSnapshot;\n    to: MeasurementPointSnapshot;\n    distance: number;\n    unit: 'world';\n    createdAt: number;\n}"
+    },
+    {
+      "name": "EngineConfig",
+      "source": "config/types.d.ts",
+      "declaration": "export interface EngineConfig {\n    dracoPath: string;\n    ktx2TranscoderPath: string | null;\n    meshoptDecoder: unknown | null;\n    renderer: RendererConfig;\n    camera: CameraConfig;\n    controls: ControlsConfig;\n    diagnostics: DiagnosticsConfig;\n    features: FeatureConfig;\n}"
+    },
+    {
+      "name": "EngineContainer",
+      "source": "core/types.d.ts",
+      "declaration": "export type EngineContainer = string | HTMLElement;"
+    },
+    {
+      "name": "EngineEventMap",
+      "source": "events/event-map.d.ts",
+      "declaration": "export interface EngineEventMap {\n    renderContextLost: [\n        payload: {\n            backend: 'webgl' | 'webgpu';\n            message: string;\n        }\n    ];\n    renderLoopFailed: [\n        payload: {\n            message: string;\n        }\n    ];\n    resize: [\n        width: number,\n        height: number\n    ];\n    frameTick: [\n        payload: FrameTickPayload\n    ];\n    beforeRender: [\n    ];\n    afterRender: [\n    ];\n    sceneGraphChanged: [\n    ];\n    modelBoundsCalculated: [\n        payload: ModelBoundsPayload\n    ];\n    modelLoadStart: [\n        payload: ModelLoadStartPayload\n    ];\n    modelLoadProgress: [\n        payload: ModelLoadProgressPayload\n    ];\n    modelLoadError: [\n        payload: ModelLoadErrorPayload\n    ];\n    objectHovered: [\n        payload: InteractionHitSnapshot | null\n    ];\n    objectClicked: [\n        payload: InteractionHitSnapshot | null\n    ];\n    objectDoubleClicked: [\n        payload: InteractionHitSnapshot | null\n    ];\n    selectionChanged: [\n        payload: SelectionSnapshot | null\n    ];\n    animationStarted: [\n        payload: AnimationEventPayload\n    ];\n    animationTransitionStarted: [\n        payload: AnimationTransitionEventPayload\n    ];\n    animationTransitionCompleted: [\n        payload: AnimationTransitionEventPayload\n    ];\n    animationPaused: [\n        payload: AnimationEventPayload\n    ];\n    animationResumed: [\n        payload: AnimationEventPayload\n    ];\n    animationStopped: [\n        payload: AnimationEventPayload\n    ];\n    animationFinished: [\n        payload: AnimationEventPayload\n    ];\n    animationSequenceStarted: [\n        payload: AnimationSequenceEventPayload\n    ];\n    animationSequenceStepChanged: [\n        payload: AnimationSequenceEventPayload\n    ];\n    animationSequenceCompleted: [\n        payload: AnimationSequenceEventPayload\n    ];\n    diagnostic: [\n        payload: DiagnosticEventPayload\n    ];\n}"
+    },
+    {
+      "name": "EngineOptions",
+      "source": "config/types.d.ts",
+      "declaration": "export interface EngineOptions {\n    dracoPath?: string;\n    ktx2TranscoderPath?: string | null;\n    meshoptDecoder?: unknown | null;\n    renderer?: Partial<RendererConfig>;\n    camera?: Partial<CameraConfig>;\n    controls?: Partial<ControlsConfig>;\n    diagnostics?: Partial<DiagnosticsConfig>;\n    features?: Partial<FeatureConfig>;\n}"
+    },
+    {
+      "name": "EngineRuntimeState",
+      "source": "core/types.d.ts",
+      "declaration": "export type EngineRuntimeState = 'idle' | 'initializing' | 'running' | 'disposing' | 'disposed';"
+    },
+    {
+      "name": "EnvironmentFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface EnvironmentFacade {\n    readonly state: Readonly<EnvironmentState>;\n    setBackgroundColor(color: string | number): void;\n    setBackgroundMapFromURL(url: string): Promise<void>;\n    setBackgroundIntensity(intensity: number): void;\n    setBackgroundRotationDegrees(rotationDegrees: number): void;\n    clearBackground(): void;\n    setEnvironmentMapFromURL(url: string): Promise<void>;\n    setEnvironmentIntensity(intensity: number): void;\n    setEnvironmentRotationDegrees(rotationDegrees: number): void;\n    clearEnvironment(): void;\n}"
+    },
+    {
+      "name": "EnvironmentState",
+      "source": "environment/types.d.ts",
+      "declaration": "export interface EnvironmentState {\n    backgroundColor: string | null;\n    backgroundMapUrl: string | null;\n    environmentMapUrl: string | null;\n    backgroundIntensity: number;\n    environmentIntensity: number;\n    backgroundRotationDegrees: number;\n    environmentRotationDegrees: number;\n    support: RenderFeatureSupportState;\n    pmremSupported: boolean;\n    usesPmrem: boolean;\n    cachedEnvironmentCount: number;\n}"
+    },
+    {
+      "name": "EnvironmentSummary",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface EnvironmentSummary {\n    language: string | null;\n    platform: string | null;\n    userAgent: string | null;\n}"
+    },
+    {
+      "name": "EventFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface EventFacade {\n    on<TEventKey extends EventKey<EngineEventMap>>(event: TEventKey, handler: EventHandler<EngineEventMap, TEventKey>): () => void;\n    off<TEventKey extends EventKey<EngineEventMap>>(event: TEventKey, handler: EventHandler<EngineEventMap, TEventKey>): void;\n}"
+    },
+    {
+      "name": "EventHandler",
+      "source": "events/event-types.d.ts",
+      "declaration": "export type EventHandler<TEventMap, TEventKey extends keyof TEventMap> = TEventMap[TEventKey] extends unknown[] ? (...args: TEventMap[TEventKey]) => void : never;"
+    },
+    {
+      "name": "EventKey",
+      "source": "events/event-types.d.ts",
+      "declaration": "export type EventKey<TEventMap> = Extract<keyof TEventMap, string>;"
+    },
+    {
+      "name": "ExportArtifact",
+      "source": "exporters/types.d.ts",
+      "declaration": "export interface ExportArtifact {\n    kind: ExportArtifactKind;\n    filename: string;\n    mimeType: string;\n    text: string;\n    bytes: Uint8Array;\n    createdAt: number;\n}"
+    },
+    {
+      "name": "ExportArtifactKind",
+      "source": "exporters/types.d.ts",
+      "declaration": "export type ExportArtifactKind = 'scene-json';"
+    },
+    {
+      "name": "ExporterFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface ExporterFacade {\n    readonly state: Readonly<ExporterState>;\n    exportSceneJson(options?: SceneJsonExportOptions): ExportArtifact;\n    supports(kind: ExportArtifactKind): boolean;\n}"
+    },
+    {
+      "name": "ExporterState",
+      "source": "exporters/types.d.ts",
+      "declaration": "export interface ExporterState {\n    supportedKinds: ExportArtifactKind[];\n    lastExport: {\n        kind: ExportArtifactKind;\n        filename: string;\n        mimeType: string;\n        byteLength: number;\n        createdAt: number;\n    } | null;\n}"
+    },
+    {
+      "name": "FeatureConfig",
+      "source": "config/feature-types.d.ts",
+      "declaration": "export interface FeatureConfig {\n    environment: FeatureToggleConfig;\n    postprocessing: FeatureToggleConfig;\n    shadow: FeatureToggleConfig;\n    webgpuPostfx: FeatureToggleConfig;\n    xr: FeatureToggleConfig;\n    physics: FeatureToggleConfig;\n}"
+    },
+    {
+      "name": "FeatureConfigSummary",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export type FeatureConfigSummary = FeatureConfig;"
+    },
+    {
+      "name": "FeatureName",
+      "source": "config/feature-types.d.ts",
+      "declaration": "export type FeatureName = keyof FeatureConfig;"
+    },
+    {
+      "name": "FeatureToggleConfig",
+      "source": "config/feature-types.d.ts",
+      "declaration": "export interface FeatureToggleConfig {\n    enabled: boolean;\n}"
+    },
+    {
+      "name": "FrameTickPayload",
+      "source": "time/types.d.ts",
+      "declaration": "export interface FrameTickPayload {\n    frame: number;\n    rawDeltaSeconds: number;\n    deltaSeconds: number;\n    elapsedSeconds: number;\n    timeScale: number;\n    paused: boolean;\n}"
+    },
+    {
+      "name": "GizmoFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface GizmoFacade {\n    readonly state: Readonly<GizmoState>;\n    setEnabled(enabled: boolean): void;\n    setMode(mode: GizmoMode): void;\n    setSpace(space: GizmoSpace): void;\n    attachByName(name: string): boolean;\n    attachSelection(): boolean;\n    detach(): void;\n}"
+    },
+    {
+      "name": "GizmoMode",
+      "source": "gizmo/types.d.ts",
+      "declaration": "export type GizmoMode = 'translate' | 'rotate' | 'scale';"
+    },
+    {
+      "name": "GizmoSpace",
+      "source": "gizmo/types.d.ts",
+      "declaration": "export type GizmoSpace = 'world' | 'local';"
+    },
+    {
+      "name": "GizmoState",
+      "source": "gizmo/types.d.ts",
+      "declaration": "export interface GizmoState {\n    enabled: boolean;\n    mode: GizmoMode;\n    space: GizmoSpace;\n    attachedObjectId: string | null;\n    attachedObjectName: string | null;\n    dragging: boolean;\n}"
+    },
+    {
+      "name": "HelperFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface HelperFacade {\n    setGridVisible(visible: boolean): void;\n    setAxesVisible(visible: boolean): void;\n}"
+    },
+    {
+      "name": "HighlightFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface HighlightFacade {\n    readonly state: Readonly<HighlightState>;\n    setHoverEnabled(enabled: boolean): void;\n    setSelectionEnabled(enabled: boolean): void;\n    setHoverColor(color: string | number): void;\n    setSelectionColor(color: string | number): void;\n    clear(): void;\n}"
+    },
+    {
+      "name": "HighlightState",
+      "source": "highlight/types.d.ts",
+      "declaration": "export interface HighlightState {\n    hoverEnabled: boolean;\n    selectionEnabled: boolean;\n    hoverColor: string;\n    selectionColor: string;\n    hoveredObjectId: string | null;\n    selectedObjectId: string | null;\n}"
+    },
+    {
+      "name": "InspectorFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface InspectorFacade {\n    readonly state: Readonly<InspectorState>;\n}"
+    },
+    {
+      "name": "InspectorMaterialSnapshot",
+      "source": "inspector/types.d.ts",
+      "declaration": "export interface InspectorMaterialSnapshot {\n    id: string;\n    name: string | null;\n    type: string;\n    transparent: boolean | null;\n    opacity: number | null;\n    textureIds: string[];\n}"
+    },
+    {
+      "name": "InspectorObjectSnapshot",
+      "source": "inspector/types.d.ts",
+      "declaration": "export interface InspectorObjectSnapshot {\n    id: string;\n    parentId: string | null;\n    name: string | null;\n    type: string;\n    visible: boolean;\n    childCount: number;\n    geometryType: string | null;\n    materialIds: string[];\n}"
+    },
+    {
+      "name": "InspectorState",
+      "source": "inspector/types.d.ts",
+      "declaration": "export interface InspectorState {\n    objectCount: number;\n    materialCount: number;\n    textureCount: number;\n    objects: InspectorObjectSnapshot[];\n    materials: InspectorMaterialSnapshot[];\n    textures: InspectorTextureSnapshot[];\n}"
+    },
+    {
+      "name": "InspectorTextureSnapshot",
+      "source": "inspector/types.d.ts",
+      "declaration": "export interface InspectorTextureSnapshot {\n    id: string;\n    name: string | null;\n    type: number;\n}"
+    },
+    {
+      "name": "InteractionHitSnapshot",
+      "source": "interaction/types.d.ts",
+      "declaration": "export interface InteractionHitSnapshot {\n    objectId: string;\n    name: string | null;\n    type: string;\n    point: [\n        number,\n        number,\n        number\n    ];\n    distance: number;\n    clientX: number;\n    clientY: number;\n}"
+    },
+    {
+      "name": "LifecyclePhase",
+      "source": "lifecycle/types.d.ts",
+      "declaration": "export type LifecyclePhase = 'register' | 'init' | 'start' | 'update' | 'dispose';"
+    },
+    {
+      "name": "LogLevel",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'fatal';"
+    },
+    {
+      "name": "MaterialFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface MaterialFacade {\n    readonly state: Readonly<MaterialState>;\n    applyColorByName(name: string, color: string | number): boolean;\n    applyColorToSelection(color: string | number): boolean;\n    setWireframeByName(name: string, enabled: boolean): boolean;\n    setWireframeOnSelection(enabled: boolean): boolean;\n    clearByName(name: string): boolean;\n    clearSelection(): boolean;\n    clearAll(): void;\n}"
+    },
+    {
+      "name": "MaterialOverrideSnapshot",
+      "source": "materials/types.d.ts",
+      "declaration": "export interface MaterialOverrideSnapshot {\n    objectId: string;\n    name: string | null;\n    color: string | null;\n    wireframe: boolean | null;\n}"
+    },
+    {
+      "name": "MaterialState",
+      "source": "materials/types.d.ts",
+      "declaration": "export interface MaterialState {\n    activeOverrideCount: number;\n    overrides: MaterialOverrideSnapshot[];\n}"
+    },
+    {
+      "name": "MeasurementFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface MeasurementFacade {\n    readonly state: Readonly<MeasurementState>;\n    measureDistanceBetweenPoints(from: MeasurementPointInput, to: MeasurementPointInput, options?: {\n        id?: string;\n        label?: string | null;\n        createdAt?: number;\n    }): DistanceMeasurementSnapshot;\n    measureDistanceBetweenObjects(fromName: string, toName: string, options?: {\n        id?: string;\n        label?: string | null;\n        createdAt?: number;\n    }): DistanceMeasurementSnapshot | null;\n    measureAngleBetweenPoints(from: MeasurementPointInput, vertex: MeasurementPointInput, to: MeasurementPointInput, options?: {\n        id?: string;\n        label?: string | null;\n        createdAt?: number;\n    }): AngleMeasurementSnapshot;\n    measureTriangleAreaBetweenPoints(a: MeasurementPointInput, b: MeasurementPointInput, c: MeasurementPointInput, options?: {\n        id?: string;\n        label?: string | null;\n        createdAt?: number;\n    }): AreaMeasurementSnapshot;\n    clear(id: string): boolean;\n    clearAll(): void;\n}"
+    },
+    {
+      "name": "MeasurementKind",
+      "source": "measurement/types.d.ts",
+      "declaration": "export type MeasurementKind = 'distance' | 'angle' | 'area';"
+    },
+    {
+      "name": "MeasurementPointInput",
+      "source": "measurement/types.d.ts",
+      "declaration": "export type MeasurementPointInput = [\n    number,\n    number,\n    number\n];"
+    },
+    {
+      "name": "MeasurementPointSnapshot",
+      "source": "measurement/types.d.ts",
+      "declaration": "export interface MeasurementPointSnapshot {\n    objectId: string | null;\n    objectName: string | null;\n    position: [\n        number,\n        number,\n        number\n    ];\n}"
+    },
+    {
+      "name": "MeasurementSnapshot",
+      "source": "measurement/types.d.ts",
+      "declaration": "export type MeasurementSnapshot = DistanceMeasurementSnapshot | AngleMeasurementSnapshot | AreaMeasurementSnapshot;"
+    },
+    {
+      "name": "MeasurementState",
+      "source": "measurement/types.d.ts",
+      "declaration": "export interface MeasurementState {\n    count: number;\n    measurements: MeasurementSnapshot[];\n}"
+    },
+    {
+      "name": "MediaTextureRegistrationOptions",
+      "source": "textures/types.d.ts",
+      "declaration": "export interface MediaTextureRegistrationOptions {\n    id?: string;\n    label?: string | null;\n    width?: number | null;\n    height?: number | null;\n    colorSpace?: string | null;\n    sourceUrl?: string | null;\n    createdAt?: number;\n}"
+    },
+    {
+      "name": "ModelBoundsPayload",
+      "source": "events/event-map.d.ts",
+      "declaration": "export interface ModelBoundsPayload {\n    box: Box3;\n    center: Vector3;\n    size: Vector3;\n    maxDim: number;\n}"
+    },
+    {
+      "name": "ModelLoadErrorPayload",
+      "source": "events/event-map.d.ts",
+      "declaration": "export interface ModelLoadErrorPayload {\n    url: string;\n    error?: unknown;\n}"
+    },
+    {
+      "name": "ModelLoadProgressPayload",
+      "source": "events/event-map.d.ts",
+      "declaration": "export interface ModelLoadProgressPayload extends ModelLoadStartPayload {\n    progress: number;\n}"
+    },
+    {
+      "name": "ModelLoadStartPayload",
+      "source": "events/event-map.d.ts",
+      "declaration": "export interface ModelLoadStartPayload {\n    url: string;\n    itemsLoaded: number;\n    itemsTotal: number;\n}"
+    },
+    {
+      "name": "NativeWebGPUDevice",
+      "source": "render/native-types.d.ts",
+      "declaration": "export type NativeWebGPUDevice = NonNullable<NonNullable<ConstructorParameters<typeof WebGPURenderer>[0]>['device']>;"
+    },
+    {
+      "name": "NativeWebXRRuntime",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface NativeWebXRRuntime {\n    requestSession(mode: XRSessionMode, options?: WebXRRuntimeSessionInit): Promise<NativeWebXRSession>;\n}"
+    },
+    {
+      "name": "NativeWebXRSession",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export type NativeWebXRSession = NonNullable<ReturnType<WebGLRenderer['xr']['getSession']>>;"
+    },
+    {
+      "name": "OverlayAnchorKind",
+      "source": "overlay/types.d.ts",
+      "declaration": "export type OverlayAnchorKind = 'world' | 'object' | 'screen';"
+    },
+    {
+      "name": "OverlayAnchorSnapshot",
+      "source": "overlay/types.d.ts",
+      "declaration": "export interface OverlayAnchorSnapshot {\n    kind: OverlayAnchorKind;\n    objectId: string | null;\n    objectName: string | null;\n    position: OverlayPoint3DInput | OverlayScreenPointInput;\n}"
+    },
+    {
+      "name": "OverlayCreateOptions",
+      "source": "overlay/types.d.ts",
+      "declaration": "export interface OverlayCreateOptions {\n    id?: string;\n    label?: string | null;\n    className?: string | null;\n    visible?: boolean;\n    createdAt?: number;\n}"
+    },
+    {
+      "name": "OverlayFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface OverlayFacade {\n    readonly state: Readonly<OverlayState>;\n    addCss3DWorld(content: string, position: OverlayPoint3DInput, options?: OverlayCreateOptions): OverlaySnapshot;\n    addCss3DObject(objectName: string, content: string, options?: OverlayCreateOptions): OverlaySnapshot | null;\n    addHudItem(content: string, position: OverlayScreenPointInput, options?: OverlayCreateOptions): OverlaySnapshot;\n    update(id: string, options: OverlayUpdateOptions): OverlaySnapshot | null;\n    setVisible(id: string, visible: boolean): boolean;\n    clear(id: string): boolean;\n    clearAll(): void;\n}"
+    },
+    {
+      "name": "OverlayLayerKind",
+      "source": "overlay/types.d.ts",
+      "declaration": "export type OverlayLayerKind = 'css3d' | 'hud';"
+    },
+    {
+      "name": "OverlayPoint3DInput",
+      "source": "overlay/types.d.ts",
+      "declaration": "export type OverlayPoint3DInput = [\n    number,\n    number,\n    number\n];"
+    },
+    {
+      "name": "OverlayScreenPointInput",
+      "source": "overlay/types.d.ts",
+      "declaration": "export type OverlayScreenPointInput = [\n    number,\n    number\n];"
+    },
+    {
+      "name": "OverlaySnapshot",
+      "source": "overlay/types.d.ts",
+      "declaration": "export interface OverlaySnapshot {\n    id: string;\n    layer: OverlayLayerKind;\n    content: string;\n    label: string | null;\n    className: string | null;\n    visible: boolean;\n    anchor: OverlayAnchorSnapshot;\n    createdAt: number;\n    updatedAt: number;\n}"
+    },
+    {
+      "name": "OverlayState",
+      "source": "overlay/types.d.ts",
+      "declaration": "export interface OverlayState {\n    count: number;\n    visibleCount: number;\n    css3dCount: number;\n    hudCount: number;\n    overlays: OverlaySnapshot[];\n}"
+    },
+    {
+      "name": "OverlayUpdateOptions",
+      "source": "overlay/types.d.ts",
+      "declaration": "export interface OverlayUpdateOptions {\n    content?: string;\n    label?: string | null;\n    className?: string | null;\n    visible?: boolean;\n    position?: OverlayPoint3DInput | OverlayScreenPointInput;\n    updatedAt?: number;\n}"
+    },
+    {
+      "name": "PerformanceFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface PerformanceFacade {\n    readonly state: Readonly<PerformanceProfilerState>;\n}"
+    },
+    {
+      "name": "PerformanceProfilerState",
+      "source": "performance/types.d.ts",
+      "declaration": "export interface PerformanceProfilerState {\n    frameCount: number;\n    renderedFrameCount: number;\n    lastDeltaSeconds: number | null;\n    averageDeltaSeconds: number | null;\n    estimatedFps: number | null;\n    lastFrameAt: number | null;\n    lastRenderAt: number | null;\n    renderInfo: PerformanceRenderInfoSnapshot;\n}"
+    },
+    {
+      "name": "PerformanceRenderInfoSnapshot",
+      "source": "performance/types.d.ts",
+      "declaration": "export interface PerformanceRenderInfoSnapshot {\n    calls: number | null;\n    triangles: number | null;\n    points: number | null;\n    lines: number | null;\n    geometries: number | null;\n    textures: number | null;\n}"
+    },
+    {
+      "name": "PhysicsBackendDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBackendDefinition {\n    id: string;\n    label?: string | null;\n    kind: PhysicsBackendKind;\n    provider?: PhysicsProvider | null;\n    acquire?(context: PhysicsBackendLifecycleContext): void | Promise<void>;\n    release?(context: PhysicsBackendLifecycleContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "PhysicsBackendKind",
+      "source": "physics/types.d.ts",
+      "declaration": "export type PhysicsBackendKind = 'rigid-body' | 'soft-body' | 'constraint-solver';"
+    },
+    {
+      "name": "PhysicsBackendLifecycleContext",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBackendLifecycleContext {\n    activeBackend: RenderBackendState;\n    worldId: string;\n    startCount: number;\n    backendId: string;\n    alias: string | null;\n    required: boolean;\n    registeredBodyCount: number;\n}"
+    },
+    {
+      "name": "PhysicsBackendSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBackendSnapshot {\n    id: string;\n    label: string | null;\n    kind: PhysicsBackendKind;\n    providerAttached: boolean;\n    activeBindingCount: number;\n    ownerWorldIds: string[];\n    lastAcquiredAt: number | null;\n    lastReleasedAt: number | null;\n    lastErrorMessage: string | null;\n}"
+    },
+    {
+      "name": "PhysicsBodyActivationDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyActivationDefinition {\n    canSleep?: boolean | null;\n    startAsleep?: boolean | null;\n    ccdEnabled?: boolean | null;\n}"
+    },
+    {
+      "name": "PhysicsBodyActivationSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyActivationSnapshot {\n    canSleep: boolean | null;\n    startAsleep: boolean | null;\n    ccdEnabled: boolean | null;\n}"
+    },
+    {
+      "name": "PhysicsBodyDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyDefinition {\n    id: string;\n    worldId: string;\n    objectId: string;\n    objectName?: string | null;\n    bodyType: PhysicsBodyType;\n    mass?: number;\n    shape?: PhysicsBodyShapeDefinition | null;\n    material?: PhysicsBodyMaterialDefinition | null;\n    filter?: PhysicsBodyFilterDefinition | null;\n    activation?: PhysicsBodyActivationDefinition | null;\n    coordinate?(context: PhysicsBodyRuntimeBindingContext): void | Promise<void>;\n    decoordinate?(context: PhysicsBodyRuntimeBindingContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "PhysicsBodyFilterDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyFilterDefinition {\n    collisionMemberships?: number[] | null;\n    collisionFilters?: number[] | null;\n    solverMemberships?: number[] | null;\n    solverFilters?: number[] | null;\n}"
+    },
+    {
+      "name": "PhysicsBodyFilterSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyFilterSnapshot {\n    collisionMemberships: number[] | null;\n    collisionFilters: number[] | null;\n    solverMemberships: number[] | null;\n    solverFilters: number[] | null;\n}"
+    },
+    {
+      "name": "PhysicsBodyMaterialDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyMaterialDefinition {\n    friction?: number | null;\n    restitution?: number | null;\n    density?: number | null;\n}"
+    },
+    {
+      "name": "PhysicsBodyMaterialSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyMaterialSnapshot {\n    friction: number | null;\n    restitution: number | null;\n    density: number | null;\n}"
+    },
+    {
+      "name": "PhysicsBodyProviderStateSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyProviderStateSnapshot {\n    sleeping: boolean | null;\n    moving: boolean | null;\n    ccdEnabled: boolean | null;\n    linearVelocity: [\n        number,\n        number,\n        number\n    ] | null;\n    angularVelocity: [\n        number,\n        number,\n        number\n    ] | null;\n    material: PhysicsBodyMaterialSnapshot | null;\n    filter: PhysicsBodyFilterSnapshot | null;\n    backendId: string;\n    stepCount: number;\n}"
+    },
+    {
+      "name": "PhysicsBodyRuntimeBindingContext",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyRuntimeBindingContext {\n    activeBackend: RenderBackendState;\n    worldId: string;\n    startCount: number;\n    stepCount: number;\n    bodyId: string;\n    objectId: string;\n    objectName: string | null;\n    resolvedObjectName: string | null;\n    bodyType: PhysicsBodyType;\n    mass: number | null;\n    shape: PhysicsBodyShapeSnapshot | null;\n    material: PhysicsBodyMaterialSnapshot | null;\n    filter: PhysicsBodyFilterSnapshot | null;\n    activation?: PhysicsBodyActivationSnapshot | null;\n    transform: PhysicsBodyTransformSnapshot;\n}"
+    },
+    {
+      "name": "PhysicsBodyRuntimeBindingSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyRuntimeBindingSnapshot {\n    bodyId: string;\n    objectId: string;\n    objectName: string | null;\n    resolvedObjectName: string | null;\n    bodyType: PhysicsBodyType;\n    mass: number | null;\n    shape: PhysicsBodyShapeSnapshot | null;\n    material: PhysicsBodyMaterialSnapshot | null;\n    filter: PhysicsBodyFilterSnapshot | null;\n    activation?: PhysicsBodyActivationSnapshot | null;\n    transform: PhysicsBodyTransformSnapshot;\n}"
+    },
+    {
+      "name": "PhysicsBodyShapeDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export type PhysicsBodyShapeDefinition = {\n    kind: 'box';\n    size: [\n        number,\n        number,\n        number\n    ];\n} | {\n    kind: 'sphere';\n    radius: number;\n} | {\n    kind: 'capsule';\n    radius: number;\n    height: number;\n};"
+    },
+    {
+      "name": "PhysicsBodyShapeKind",
+      "source": "physics/types.d.ts",
+      "declaration": "export type PhysicsBodyShapeKind = 'box' | 'sphere' | 'capsule';"
+    },
+    {
+      "name": "PhysicsBodyShapeSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export type PhysicsBodyShapeSnapshot = PhysicsBodyShapeDefinition;"
+    },
+    {
+      "name": "PhysicsBodySnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodySnapshot {\n    id: string;\n    worldId: string;\n    objectId: string;\n    objectName: string | null;\n    bodyType: PhysicsBodyType;\n    mass: number | null;\n    shape: PhysicsBodyShapeSnapshot | null;\n    material: PhysicsBodyMaterialSnapshot | null;\n    filter: PhysicsBodyFilterSnapshot | null;\n    activation?: PhysicsBodyActivationSnapshot | null;\n    providerState?: PhysicsBodyProviderStateSnapshot | null;\n    active: boolean;\n    runtimeBindingActive: boolean;\n    resolvedObjectName: string | null;\n    transform: PhysicsBodyTransformSnapshot | null;\n}"
+    },
+    {
+      "name": "PhysicsBodyTransformSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsBodyTransformSnapshot {\n    position: [\n        number,\n        number,\n        number\n    ];\n    rotation: [\n        number,\n        number,\n        number\n    ];\n    scale: [\n        number,\n        number,\n        number\n    ];\n}"
+    },
+    {
+      "name": "PhysicsBodyType",
+      "source": "physics/types.d.ts",
+      "declaration": "export type PhysicsBodyType = 'static' | 'dynamic' | 'kinematic';"
+    },
+    {
+      "name": "PhysicsContactEventSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsContactEventSnapshot {\n    bodyAId: string;\n    bodyBId: string;\n    objectAId: string;\n    objectBId: string;\n    objectAName: string | null;\n    objectBName: string | null;\n    phase: PhysicsProviderContactPhase;\n    backendId: string;\n    stepCount: number;\n}"
+    },
+    {
+      "name": "PhysicsDebugLineSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsDebugLineSnapshot {\n    from: [\n        number,\n        number,\n        number\n    ];\n    to: [\n        number,\n        number,\n        number\n    ];\n    color: [\n        number,\n        number,\n        number,\n        number\n    ] | null;\n    backendId: string;\n    stepCount: number;\n}"
+    },
+    {
+      "name": "PhysicsFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface PhysicsFacade {\n    readonly state: Readonly<PhysicsState>;\n    registerBackend(definition: PhysicsBackendDefinition): boolean;\n    registerWorld(definition: PhysicsWorldDefinition): boolean;\n    unregisterBackend(backendId: string): boolean;\n    unregisterWorld(worldId: string): boolean;\n    registerBody(definition: PhysicsBodyDefinition): boolean;\n    unregisterBody(bodyId: string): boolean;\n    startWorld(worldId: string): Promise<void>;\n    stopWorld(worldId: string): Promise<boolean>;\n    stepWorld(worldId: string, deltaSeconds: number): Promise<void>;\n}"
+    },
+    {
+      "name": "PhysicsGravityVector",
+      "source": "physics/types.d.ts",
+      "declaration": "export type PhysicsGravityVector = [\n    number,\n    number,\n    number\n];"
+    },
+    {
+      "name": "PhysicsProvider",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProvider {\n    createWorld?(context: PhysicsProviderWorldContext): void | Promise<void>;\n    destroyWorld?(context: PhysicsProviderWorldContext): void | Promise<void>;\n    createBody?(context: PhysicsProviderBodyContext): void | Promise<void>;\n    syncBodyFromObject?(context: PhysicsProviderBodyContext): void | Promise<void>;\n    step?(context: PhysicsProviderStepContext): void | PhysicsProviderStepResult | Promise<void | PhysicsProviderStepResult>;\n    disposeBody?(context: PhysicsProviderBodyContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "PhysicsProviderBodyContext",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderBodyContext {\n    activeBackend: RenderBackendState;\n    worldId: string;\n    startCount: number;\n    backend: PhysicsWorldBackendBindingSnapshot;\n    body: PhysicsBodyRuntimeBindingSnapshot;\n}"
+    },
+    {
+      "name": "PhysicsProviderBodyState",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderBodyState {\n    bodyId: string;\n    sleeping?: boolean | null;\n    moving?: boolean | null;\n    ccdEnabled?: boolean | null;\n    linearVelocity?: [\n        number,\n        number,\n        number\n    ] | null;\n    angularVelocity?: [\n        number,\n        number,\n        number\n    ] | null;\n    material?: PhysicsBodyMaterialSnapshot | null;\n    filter?: PhysicsBodyFilterSnapshot | null;\n}"
+    },
+    {
+      "name": "PhysicsProviderBodyTransformUpdate",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderBodyTransformUpdate {\n    bodyId: string;\n    transform: PhysicsBodyTransformSnapshot;\n}"
+    },
+    {
+      "name": "PhysicsProviderContactEvent",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderContactEvent {\n    bodyAId: string;\n    bodyBId: string;\n    phase?: PhysicsProviderContactPhase;\n}"
+    },
+    {
+      "name": "PhysicsProviderContactPhase",
+      "source": "physics/types.d.ts",
+      "declaration": "export type PhysicsProviderContactPhase = 'started' | 'persisted' | 'ended';"
+    },
+    {
+      "name": "PhysicsProviderDebugLine",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderDebugLine {\n    from: [\n        number,\n        number,\n        number\n    ];\n    to: [\n        number,\n        number,\n        number\n    ];\n    color?: [\n        number,\n        number,\n        number,\n        number\n    ] | null;\n}"
+    },
+    {
+      "name": "PhysicsProviderStepContext",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderStepContext {\n    activeBackend: RenderBackendState;\n    worldId: string;\n    startCount: number;\n    stepCount: number;\n    deltaSeconds: number;\n    backend: PhysicsWorldBackendBindingSnapshot;\n    simulation: PhysicsWorldSimulationSnapshot;\n    runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "PhysicsProviderStepMetrics",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderStepMetrics {\n    totalMs?: number | null;\n    collisionDetectionMs?: number | null;\n    broadPhaseMs?: number | null;\n    narrowPhaseMs?: number | null;\n    solverMs?: number | null;\n    ccdMs?: number | null;\n    islandConstructionMs?: number | null;\n    userChangesMs?: number | null;\n}"
+    },
+    {
+      "name": "PhysicsProviderStepResult",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderStepResult {\n    bodyTransforms?: PhysicsProviderBodyTransformUpdate[];\n    bodyStates?: PhysicsProviderBodyState[];\n    contacts?: PhysicsProviderContactEvent[];\n    debugLines?: PhysicsProviderDebugLine[];\n    stepMetrics?: PhysicsProviderStepMetrics | null;\n}"
+    },
+    {
+      "name": "PhysicsProviderWorldContext",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsProviderWorldContext {\n    activeBackend: RenderBackendState;\n    worldId: string;\n    startCount: number;\n    backend: PhysicsWorldBackendBindingSnapshot;\n    simulation: PhysicsWorldSimulationSnapshot;\n    registeredBodyCount: number;\n    runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "PhysicsState",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsState {\n    activeBackend: RenderBackendState;\n    support: RenderFeatureSupportState;\n    physicsSupported: boolean;\n    registeredBackendCount: number;\n    registeredWorldCount: number;\n    registeredBodyCount: number;\n    activeWorldId: string | null;\n    activeBindingCount: number;\n    activeRuntimeBindingCount: number;\n    backends: PhysicsBackendSnapshot[];\n    worlds: PhysicsWorldSnapshot[];\n    bodies: PhysicsBodySnapshot[];\n}"
+    },
+    {
+      "name": "PhysicsStepMetricsSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsStepMetricsSnapshot {\n    totalMs: number | null;\n    collisionDetectionMs: number | null;\n    broadPhaseMs: number | null;\n    narrowPhaseMs: number | null;\n    solverMs: number | null;\n    ccdMs: number | null;\n    islandConstructionMs: number | null;\n    userChangesMs: number | null;\n    backendId: string;\n    stepCount: number;\n}"
+    },
+    {
+      "name": "PhysicsWorldBackendBindingDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldBackendBindingDefinition {\n    backendId: string;\n    alias?: string | null;\n    required?: boolean;\n}"
+    },
+    {
+      "name": "PhysicsWorldBackendBindingSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldBackendBindingSnapshot {\n    backendId: string;\n    backendLabel: string | null;\n    backendKind: PhysicsBackendKind | null;\n    alias: string | null;\n    required: boolean;\n}"
+    },
+    {
+      "name": "PhysicsWorldDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldDefinition {\n    id: string;\n    label?: string | null;\n    simulation?: PhysicsWorldSimulationDefinition | null;\n    backendBindings?: PhysicsWorldBackendBindingDefinition[];\n    start?(context: PhysicsWorldStartContext): void | Promise<void>;\n    step?(context: PhysicsWorldStepContext): void | Promise<void>;\n    stop?(context: PhysicsWorldStopContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "PhysicsWorldSimulationDefinition",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldSimulationDefinition {\n    gravity?: PhysicsGravityVector;\n    fixedTimeStepSeconds?: number | null;\n    maxSubSteps?: number | null;\n}"
+    },
+    {
+      "name": "PhysicsWorldSimulationSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldSimulationSnapshot {\n    gravity: PhysicsGravityVector;\n    fixedTimeStepSeconds: number | null;\n    maxSubSteps: number | null;\n}"
+    },
+    {
+      "name": "PhysicsWorldSnapshot",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldSnapshot {\n    id: string;\n    label: string | null;\n    status: PhysicsWorldStatus;\n    startCount: number;\n    stepCount: number;\n    registeredBodyCount: number;\n    activeBodyCount: number;\n    simulation: PhysicsWorldSimulationSnapshot;\n    lastStartedAt: number | null;\n    lastStoppedAt: number | null;\n    lastSteppedAt: number | null;\n    lastDurationMs: number | null;\n    lastStepDeltaSeconds: number | null;\n    lastErrorMessage: string | null;\n    boundBackendCount: number;\n    boundBackends: PhysicsWorldBackendBindingSnapshot[];\n    boundRuntimeBindingCount: number;\n    boundRuntimeBindings: PhysicsBodyRuntimeBindingSnapshot[];\n    recentContacts: PhysicsContactEventSnapshot[];\n    recentDebugLines: PhysicsDebugLineSnapshot[];\n    recentStepMetrics: PhysicsStepMetricsSnapshot | null;\n}"
+    },
+    {
+      "name": "PhysicsWorldStartContext",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldStartContext {\n    activeBackend: RenderBackendState;\n    worldId: string;\n    startCount: number;\n    registeredBodyCount: number;\n    simulation: PhysicsWorldSimulationSnapshot;\n    backendBindings: PhysicsWorldBackendBindingSnapshot[];\n    bodies: PhysicsBodySnapshot[];\n    runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "PhysicsWorldStatus",
+      "source": "physics/types.d.ts",
+      "declaration": "export type PhysicsWorldStatus = 'idle' | 'starting' | 'active' | 'failed';"
+    },
+    {
+      "name": "PhysicsWorldStepContext",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldStepContext {\n    activeBackend: RenderBackendState;\n    worldId: string;\n    stepCount: number;\n    deltaSeconds: number;\n    bodyCount: number;\n    simulation: PhysicsWorldSimulationSnapshot;\n    backendBindings: PhysicsWorldBackendBindingSnapshot[];\n    bodies: PhysicsBodySnapshot[];\n    runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "PhysicsWorldStopContext",
+      "source": "physics/types.d.ts",
+      "declaration": "export interface PhysicsWorldStopContext {\n    activeBackend: RenderBackendState;\n    worldId: string;\n    startCount: number;\n    stepCount: number;\n    simulation: PhysicsWorldSimulationSnapshot;\n    backendBindings: PhysicsWorldBackendBindingSnapshot[];\n    bodies: PhysicsBodySnapshot[];\n    runtimeBindings: PhysicsBodyRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "PostProcessingAntiAliasingStyle",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingAntiAliasingStyle = 'disabled' | 'balanced' | 'refined';"
+    },
+    {
+      "name": "PostProcessingBloomStyle",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingBloomStyle = 'subtle' | 'balanced' | 'dramatic';"
+    },
+    {
+      "name": "PostProcessingFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface PostProcessingFacade {\n    readonly state: Readonly<PostProcessingState>;\n    setEnabled(enabled: boolean): void;\n    applyPreset(preset: PostProcessingPreset): void;\n    applyQualityProfile(profile: PostProcessingQualityProfile): void;\n    applyViewMode(mode: PostProcessingViewMode): void;\n    setPassOrder(passOrder: PostProcessingPassOrder): void;\n    applyBloomStyle(style: PostProcessingBloomStyle): void;\n    applyOutlineStyle(style: PostProcessingOutlineStyle): void;\n    setOutlineScope(scope: PostProcessingOutlineScope): void;\n    restoreBaseSemantic(): void;\n    applyVisualStyle(style: PostProcessingVisualStyle): void;\n    applyAntiAliasingStyle(style: PostProcessingAntiAliasingStyle): void;\n    applyOutputStyle(style: PostProcessingOutputStyle): void;\n    setResolutionScale(scale: number): void;\n    setResolutionStrategy(strategy: PostProcessingResolutionStrategy): void;\n    setToneMapping(toneMapping: PostProcessingToneMapping): void;\n    setToneMappingExposure(exposure: number): void;\n    setOutputColorSpace(outputColorSpace: PostProcessingOutputColorSpace): void;\n    setOutlineEnabled(enabled: boolean): void;\n    setBloomEnabled(enabled: boolean): void;\n    setFxaaEnabled(enabled: boolean): void;\n    setBloomStrength(strength: number): void;\n    setBloomRadius(radius: number): void;\n    setBloomThreshold(threshold: number): void;\n}"
+    },
+    {
+      "name": "PostProcessingOutlineScope",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingOutlineScope = 'all' | 'hover-only' | 'selection-only';"
+    },
+    {
+      "name": "PostProcessingOutlineStyle",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingOutlineStyle = 'soft' | 'balanced' | 'bold';"
+    },
+    {
+      "name": "PostProcessingOutputColorSpace",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingOutputColorSpace = 'srgb' | 'linear-srgb';"
+    },
+    {
+      "name": "PostProcessingOutputStyle",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingOutputStyle = 'neutral' | 'vivid' | 'filmic';"
+    },
+    {
+      "name": "PostProcessingOverrideKey",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingOverrideKey = 'enabled' | 'quality-profile' | 'pass-order' | 'bloom-style' | 'outline-style' | 'outline-scope' | 'output-style' | 'anti-aliasing-style' | 'resolution-strategy' | 'resolution-scale' | 'tone-mapping' | 'tone-mapping-exposure' | 'output-color-space' | 'outline-enabled' | 'bloom-enabled' | 'fxaa-enabled' | 'bloom-strength' | 'bloom-radius' | 'bloom-threshold';"
+    },
+    {
+      "name": "PostProcessingPassOrder",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingPassOrder = 'outline-before-bloom' | 'bloom-before-outline';"
+    },
+    {
+      "name": "PostProcessingPreset",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingPreset = 'performance' | 'clarity' | 'cinematic';"
+    },
+    {
+      "name": "PostProcessingQualityProfile",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingQualityProfile = 'performance' | 'balanced' | 'quality';"
+    },
+    {
+      "name": "PostProcessingResolutionStrategy",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingResolutionStrategy = 'manual' | 'auto-performance' | 'auto-balanced' | 'auto-quality';"
+    },
+    {
+      "name": "PostProcessingSemanticBase",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingSemanticBase = {\n    kind: 'manual';\n    label: null;\n} | {\n    kind: 'preset';\n    label: PostProcessingPreset;\n} | {\n    kind: 'view-mode';\n    label: PostProcessingViewMode;\n} | {\n    kind: 'visual-style';\n    label: PostProcessingVisualStyle;\n};"
+    },
+    {
+      "name": "PostProcessingState",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export interface PostProcessingState {\n    enabled: boolean;\n    support: RenderFeatureSupportState;\n    preset: PostProcessingPreset | null;\n    viewMode: PostProcessingViewMode | null;\n    visualStyle: PostProcessingVisualStyle | null;\n    qualityProfile: PostProcessingQualityProfile | null;\n    passOrder: PostProcessingPassOrder;\n    resolutionStrategy: PostProcessingResolutionStrategy;\n    resolutionScale: number;\n    effectiveResolutionScale: number;\n    bloomStyle: PostProcessingBloomStyle | null;\n    outlineStyle: PostProcessingOutlineStyle | null;\n    outlineScope: PostProcessingOutlineScope;\n    outputStyle: PostProcessingOutputStyle | null;\n    antiAliasingStyle: PostProcessingAntiAliasingStyle | null;\n    toneMapping: PostProcessingToneMapping;\n    toneMappingExposure: number;\n    outputColorSpace: PostProcessingOutputColorSpace;\n    outlineEnabled: boolean;\n    bloomEnabled: boolean;\n    fxaaEnabled: boolean;\n    bloomStrength: number;\n    bloomRadius: number;\n    bloomThreshold: number;\n    semanticBase: PostProcessingSemanticBase;\n    overrideKeys: PostProcessingOverrideKey[];\n}"
+    },
+    {
+      "name": "PostProcessingToneMapping",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingToneMapping = 'none' | 'linear' | 'aces';"
+    },
+    {
+      "name": "PostProcessingViewMode",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingViewMode = 'browse' | 'inspect' | 'present';"
+    },
+    {
+      "name": "PostProcessingVisualStyle",
+      "source": "postprocessing/types.d.ts",
+      "declaration": "export type PostProcessingVisualStyle = 'technical' | 'balanced' | 'cinematic';"
+    },
+    {
+      "name": "RapierPhysicsProviderOptions",
+      "source": "physics/RapierPhysicsProvider.d.ts",
+      "declaration": "export interface RapierPhysicsProviderOptions {\n    defaultShape?: PhysicsBodyShapeSnapshot;\n}"
+    },
+    {
+      "name": "RegisteredTextureKind",
+      "source": "textures/types.d.ts",
+      "declaration": "export type RegisteredTextureKind = 'data' | 'canvas' | 'video';"
+    },
+    {
+      "name": "RegisteredTextureSnapshot",
+      "source": "textures/types.d.ts",
+      "declaration": "export interface RegisteredTextureSnapshot {\n    id: string;\n    kind: RegisteredTextureKind;\n    label: string | null;\n    width: number | null;\n    height: number | null;\n    format: number | null;\n    colorSpace: string | null;\n    sourceUrl: string | null;\n    createdAt: number;\n}"
+    },
+    {
+      "name": "RenderBackendKind",
+      "source": "render/types.d.ts",
+      "declaration": "export type RenderBackendKind = 'webgl' | 'webgpu';"
+    },
+    {
+      "name": "RenderBackendSelectionMode",
+      "source": "render/types.d.ts",
+      "declaration": "export type RenderBackendSelectionMode = 'explicit' | 'auto-default' | 'auto-fallback';"
+    },
+    {
+      "name": "RenderBackendSelectionReason",
+      "source": "render/types.d.ts",
+      "declaration": "export type RenderBackendSelectionReason = 'explicit-webgl' | 'explicit-webgpu' | 'auto-prefer-webgl-stable-default' | 'auto-fallback-webgpu-when-webgl-unavailable' | 'auto-fallback-webgpu-when-webgl-init-failed' | 'auto-fallback-webgl-when-webgpu-init-failed';"
+    },
+    {
+      "name": "RenderBackendState",
+      "source": "render/types.d.ts",
+      "declaration": "export type RenderBackendState = RenderBackendKind | 'unknown';"
+    },
+    {
+      "name": "RenderBackendStrategy",
+      "source": "render/types.d.ts",
+      "declaration": "export type RenderBackendStrategy = 'auto' | RenderBackendKind;"
+    },
+    {
+      "name": "RendererConfig",
+      "source": "config/types.d.ts",
+      "declaration": "export interface RendererConfig {\n    backend: RenderBackendStrategy;\n    antialias: boolean;\n    pixelRatio: number | 'auto';\n    clearColor: number;\n}"
+    },
+    {
+      "name": "RenderFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface RenderFacade {\n    readonly canvas: HTMLCanvasElement;\n    readonly viewport: Readonly<ViewportState>;\n    resize(): void;\n}"
+    },
+    {
+      "name": "RenderFeatureSupportMode",
+      "source": "render/types.d.ts",
+      "declaration": "export type RenderFeatureSupportMode = 'native' | 'degraded' | 'unsupported';"
+    },
+    {
+      "name": "RenderFeatureSupportState",
+      "source": "render/types.d.ts",
+      "declaration": "export interface RenderFeatureSupportState {\n    activeBackend: RenderBackendState;\n    mode: RenderFeatureSupportMode;\n    reason: string | null;\n}"
+    },
+    {
+      "name": "ResourceLoadSummary",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface ResourceLoadSummary {\n    started: number;\n    succeeded: number;\n    failed: number;\n    lastResourceUrl: string | null;\n    lastFailureCode: string | null;\n}"
+    },
+    {
+      "name": "SCENE_SERIALIZATION_SCHEMA_VERSION",
+      "source": "scene/serialization.d.ts",
+      "declaration": "SCENE_SERIALIZATION_SCHEMA_VERSION = 1"
+    },
+    {
+      "name": "SceneBoundsSnapshot",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface SceneBoundsSnapshot {\n    center: [\n        number,\n        number,\n        number\n    ];\n    size: [\n        number,\n        number,\n        number\n    ];\n    maxDim: number;\n}"
+    },
+    {
+      "name": "SceneDiagnosticsSummary",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface SceneDiagnosticsSummary {\n    rootChildren: number;\n    totalObjects: number;\n    loadedModelCount: number;\n    loadedModelNames: string[];\n}"
+    },
+    {
+      "name": "SceneFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface SceneFacade {\n    readonly summary: Readonly<SceneSummary>;\n    findByName(name: string): SceneObjectSnapshot | null;\n    getBoundsByName(name: string): SceneBoundsSnapshot | null;\n    serialize(): SceneSerializationSnapshot;\n}"
+    },
+    {
+      "name": "SceneJsonExportOptions",
+      "source": "exporters/types.d.ts",
+      "declaration": "export interface SceneJsonExportOptions {\n    filename?: string;\n    pretty?: boolean;\n    createdAt?: number;\n}"
+    },
+    {
+      "name": "SceneObjectSnapshot",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface SceneObjectSnapshot {\n    name: string | null;\n    type: string;\n    visible: boolean;\n    childCount: number;\n}"
+    },
+    {
+      "name": "SceneSerializationGeometrySnapshot",
+      "source": "scene/serialization.d.ts",
+      "declaration": "export interface SceneSerializationGeometrySnapshot {\n    type: string;\n    attributeNames: string[];\n    indexCount: number | null;\n}"
+    },
+    {
+      "name": "SceneSerializationJsonObject",
+      "source": "scene/serialization.d.ts",
+      "declaration": "export interface SceneSerializationJsonObject {\n    [key: string]: SceneSerializationJsonValue;\n}"
+    },
+    {
+      "name": "SceneSerializationJsonValue",
+      "source": "scene/serialization.d.ts",
+      "declaration": "export type SceneSerializationJsonValue = null | string | number | boolean | SceneSerializationJsonValue[] | SceneSerializationJsonObject;"
+    },
+    {
+      "name": "SceneSerializationMaterialSnapshot",
+      "source": "scene/serialization.d.ts",
+      "declaration": "export interface SceneSerializationMaterialSnapshot {\n    id: string;\n    name: string | null;\n    type: string;\n    color: string | null;\n    opacity: number | null;\n    transparent: boolean | null;\n    wireframe: boolean | null;\n}"
+    },
+    {
+      "name": "SceneSerializationObjectSnapshot",
+      "source": "scene/serialization.d.ts",
+      "declaration": "export interface SceneSerializationObjectSnapshot {\n    id: string;\n    name: string | null;\n    type: string;\n    visible: boolean;\n    childCount: number;\n    loadedModelRoot: boolean;\n    transform: SceneSerializationTransformSnapshot;\n    geometry: SceneSerializationGeometrySnapshot | null;\n    materials: SceneSerializationMaterialSnapshot[];\n    userData: SceneSerializationJsonObject | null;\n    children: SceneSerializationObjectSnapshot[];\n}"
+    },
+    {
+      "name": "SceneSerializationPlatformStateSnapshot",
+      "source": "scene/serialization.d.ts",
+      "declaration": "export interface SceneSerializationPlatformStateSnapshot {\n    measurements: MeasurementState;\n    annotations: AnnotationState;\n    overlays: OverlayState;\n    textures: TextureState;\n    assetCache: AssetCacheState;\n    assetPipeline: DebugAssetPipelineState;\n    inspector: InspectorState;\n    performance: PerformanceProfilerState;\n}"
+    },
+    {
+      "name": "SceneSerializationSnapshot",
+      "source": "scene/serialization.d.ts",
+      "declaration": "export interface SceneSerializationSnapshot {\n    schemaVersion: typeof SCENE_SERIALIZATION_SCHEMA_VERSION;\n    sdkVersion: string;\n    generatedAt: number;\n    summary: SceneSummary;\n    platformState: SceneSerializationPlatformStateSnapshot | null;\n    objects: SceneSerializationObjectSnapshot[];\n}"
+    },
+    {
+      "name": "SceneSerializationTransformSnapshot",
+      "source": "scene/serialization.d.ts",
+      "declaration": "export interface SceneSerializationTransformSnapshot {\n    position: [\n        number,\n        number,\n        number\n    ];\n    rotation: [\n        number,\n        number,\n        number\n    ];\n    scale: [\n        number,\n        number,\n        number\n    ];\n}"
+    },
+    {
+      "name": "SceneSummary",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface SceneSummary {\n    rootChildren: number;\n    totalObjects: number;\n    loadedModelCount: number;\n    loadedModelNames: string[];\n}"
+    },
+    {
+      "name": "SDK_VERSION",
+      "source": "core/constants.d.ts",
+      "declaration": "SDK_VERSION = \"1.0.0-alpha.0\""
+    },
+    {
+      "name": "SelectionFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface SelectionFacade {\n    readonly current: Readonly<SelectionSnapshot> | null;\n    selectByName(name: string): boolean;\n    clear(): void;\n}"
+    },
+    {
+      "name": "SelectionSnapshot",
+      "source": "interaction/types.d.ts",
+      "declaration": "export type SelectionSnapshot = InteractionHitSnapshot;"
+    },
+    {
+      "name": "ShadowFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface ShadowFacade {\n    readonly state: Readonly<ShadowState>;\n    setEnabled(enabled: boolean): void;\n    setQuality(quality: ShadowQualityPreset): void;\n    setBias(bias: number): void;\n    setNormalBias(normalBias: number): void;\n    setCoverage(coverage: number): void;\n    setMaxDistance(maxDistance: number): void;\n    setCastByName(name: string, enabled: boolean): boolean;\n    setCastOnSelection(enabled: boolean): boolean;\n    setReceiveByName(name: string, enabled: boolean): boolean;\n    setReceiveOnSelection(enabled: boolean): boolean;\n    clearByName(name: string): boolean;\n    clearSelection(): boolean;\n    clearAll(): void;\n}"
+    },
+    {
+      "name": "ShadowObjectSnapshot",
+      "source": "shadow/types.d.ts",
+      "declaration": "export interface ShadowObjectSnapshot {\n    objectId: string;\n    name: string | null;\n    castShadow: boolean;\n    receiveShadow: boolean;\n}"
+    },
+    {
+      "name": "ShadowQualityPreset",
+      "source": "shadow/types.d.ts",
+      "declaration": "export type ShadowQualityPreset = 'low' | 'medium' | 'high';"
+    },
+    {
+      "name": "ShadowState",
+      "source": "shadow/types.d.ts",
+      "declaration": "export interface ShadowState {\n    enabled: boolean;\n    support: RenderFeatureSupportState;\n    quality: ShadowQualityPreset;\n    bias: number;\n    normalBias: number;\n    coverage: number;\n    maxDistance: number;\n    castObjectCount: number;\n    receiveObjectCount: number;\n    objects: ShadowObjectSnapshot[];\n}"
+    },
+    {
+      "name": "SUPPORTED_MODEL_EXTENSIONS",
+      "source": "assets/types.d.ts",
+      "declaration": "SUPPORTED_MODEL_EXTENSIONS: readonly [\n    \"gltf\",\n    \"glb\",\n    \"fbx\",\n    \"obj\",\n    \"stl\",\n    \"ply\",\n    \"dae\",\n    \"3mf\",\n    \"vtk\"\n]"
+    },
+    {
+      "name": "SupportedModelExtension",
+      "source": "assets/types.d.ts",
+      "declaration": "export type SupportedModelExtension = (typeof SUPPORTED_MODEL_EXTENSIONS)[number];"
+    },
+    {
+      "name": "TextureChannel",
+      "source": "textures/types.d.ts",
+      "declaration": "export type TextureChannel = 'color-map' | 'normal-map' | 'roughness-map' | 'metalness-map';"
+    },
+    {
+      "name": "TextureFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface TextureFacade {\n    readonly state: Readonly<TextureState>;\n    applyColorMapByName(name: string, url: string): Promise<boolean>;\n    applyColorMapToSelection(url: string): Promise<boolean>;\n    applyNormalMapByName(name: string, url: string): Promise<boolean>;\n    applyNormalMapToSelection(url: string): Promise<boolean>;\n    applyRoughnessMapByName(name: string, url: string): Promise<boolean>;\n    applyRoughnessMapToSelection(url: string): Promise<boolean>;\n    applyMetalnessMapByName(name: string, url: string): Promise<boolean>;\n    applyMetalnessMapToSelection(url: string): Promise<boolean>;\n    registerDataTexture(data: BufferSource, options: DataTextureRegistrationOptions): RegisteredTextureSnapshot;\n    registerCanvasTexture(canvas: HTMLCanvasElement | OffscreenCanvas, options?: MediaTextureRegistrationOptions): RegisteredTextureSnapshot;\n    registerVideoTexture(video: HTMLVideoElement, options?: MediaTextureRegistrationOptions): RegisteredTextureSnapshot;\n    clearRegisteredTexture(id: string): boolean;\n    clearRegisteredTextures(): void;\n    clearChannelByName(name: string, channel: TextureChannel): boolean;\n    clearSelectionChannel(channel: TextureChannel): boolean;\n    clearByName(name: string): boolean;\n    clearSelection(): boolean;\n    clearAll(): void;\n}"
+    },
+    {
+      "name": "TextureOverrideSnapshot",
+      "source": "textures/types.d.ts",
+      "declaration": "export interface TextureOverrideSnapshot {\n    objectId: string;\n    name: string | null;\n    colorMapUrl: string | null;\n    normalMapUrl: string | null;\n    roughnessMapUrl: string | null;\n    metalnessMapUrl: string | null;\n}"
+    },
+    {
+      "name": "TextureState",
+      "source": "textures/types.d.ts",
+      "declaration": "export interface TextureState {\n    activeOverrideCount: number;\n    cachedTextureCount: number;\n    registeredTextureCount: number;\n    overrides: TextureOverrideSnapshot[];\n    registeredTextures: RegisteredTextureSnapshot[];\n}"
+    },
+    {
+      "name": "ThreeTSLProvider",
+      "source": "tsl/ThreeTSLProvider.d.ts",
+      "declaration": "export interface ThreeTSLProvider extends TSLProvider {\n    getSnapshot(): ThreeTSLProviderSnapshot;\n}"
+    },
+    {
+      "name": "ThreeTSLProviderOptions",
+      "source": "tsl/ThreeTSLProvider.d.ts",
+      "declaration": "export interface ThreeTSLProviderOptions {\n    createMaterial(context: TSLProviderMaterialOverrideContext): NodeMaterial | Promise<NodeMaterial>;\n}"
+    },
+    {
+      "name": "ThreeTSLProviderSnapshot",
+      "source": "tsl/ThreeTSLProvider.d.ts",
+      "declaration": "export interface ThreeTSLProviderSnapshot {\n    activeGraphCount: number;\n    materialTemplateCount: number;\n}"
+    },
+    {
+      "name": "TimeFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface TimeFacade {\n    readonly state: Readonly<TimeState>;\n    setTimeScale(scale: number): void;\n    pause(): void;\n    resume(): void;\n    reset(): void;\n}"
+    },
+    {
+      "name": "TimeState",
+      "source": "time/types.d.ts",
+      "declaration": "export type TimeState = FrameTickPayload;"
+    },
+    {
+      "name": "TransformFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface TransformFacade {\n    setPositionByName(name: string, position: [\n        number,\n        number,\n        number\n    ]): boolean;\n    setPositionOnSelection(position: [\n        number,\n        number,\n        number\n    ]): boolean;\n    setRotationByName(name: string, rotation: [\n        number,\n        number,\n        number\n    ]): boolean;\n    setRotationOnSelection(rotation: [\n        number,\n        number,\n        number\n    ]): boolean;\n    setScaleByName(name: string, scale: [\n        number,\n        number,\n        number\n    ]): boolean;\n    setScaleOnSelection(scale: [\n        number,\n        number,\n        number\n    ]): boolean;\n    setByName(name: string, transform: TransformInput): boolean;\n    setOnSelection(transform: TransformInput): boolean;\n    lookAtByName(name: string, target: [\n        number,\n        number,\n        number\n    ]): boolean;\n    lookAtSelection(target: [\n        number,\n        number,\n        number\n    ]): boolean;\n    resetByName(name: string): boolean;\n    resetSelection(): boolean;\n}"
+    },
+    {
+      "name": "TransformInput",
+      "source": "scene/types.d.ts",
+      "declaration": "export interface TransformInput {\n    position?: [\n        number,\n        number,\n        number\n    ];\n    rotation?: [\n        number,\n        number,\n        number\n    ];\n    scale?: [\n        number,\n        number,\n        number\n    ];\n}"
+    },
+    {
+      "name": "TSLFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface TSLFacade {\n    readonly state: Readonly<TSLState>;\n    registerGraph(definition: TSLGraphDefinition): boolean;\n    unregisterGraph(graphId: string): boolean;\n    activateGraph(graphId: string): Promise<void>;\n    deactivateGraph(graphId: string): Promise<boolean>;\n}"
+    },
+    {
+      "name": "TSLGraphActivationContext",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphActivationContext {\n    backend: TSLGraphBackend;\n    activation: number;\n    materialBindings: TSLMaterialBindingSnapshot[];\n    runtimeBindings: TSLGraphRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "TSLGraphBackend",
+      "source": "tsl/types.d.ts",
+      "declaration": "export type TSLGraphBackend = 'webgpu';"
+    },
+    {
+      "name": "TSLGraphDeactivationContext",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphDeactivationContext {\n    backend: TSLGraphBackend;\n    activation: number;\n    materialBindings: TSLMaterialBindingSnapshot[];\n    runtimeBindings: TSLGraphRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "TSLGraphDefinition",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphDefinition {\n    id: string;\n    label?: string | null;\n    backend?: TSLGraphBackend;\n    provider?: TSLProvider | null;\n    nodes?: TSLGraphNodeDefinition[] | null;\n    materialBindings?: TSLMaterialBindingDefinition[];\n    runtimeBindings?: TSLGraphRuntimeBindingDefinition[];\n    coordinate?(context: TSLGraphRuntimeBindingContext): void | Promise<void>;\n    activate(context: TSLGraphActivationContext): void | Promise<void>;\n    deactivate?(context: TSLGraphDeactivationContext): void | Promise<void>;\n    decoordinate?(context: TSLGraphRuntimeBindingContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "TSLGraphNodeDefinition",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphNodeDefinition {\n    id: string;\n    label?: string | null;\n    kind: TSLGraphNodeKind;\n}"
+    },
+    {
+      "name": "TSLGraphNodeKind",
+      "source": "tsl/types.d.ts",
+      "declaration": "export type TSLGraphNodeKind = 'input' | 'operator' | 'material' | 'output';"
+    },
+    {
+      "name": "TSLGraphNodeSnapshot",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphNodeSnapshot {\n    id: string;\n    label: string | null;\n    kind: TSLGraphNodeKind;\n}"
+    },
+    {
+      "name": "TSLGraphRuntimeBindingContext",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphRuntimeBindingContext {\n    backend: TSLGraphBackend;\n    activation: number;\n    runtimeBindings: TSLGraphRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "TSLGraphRuntimeBindingDefinition",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphRuntimeBindingDefinition {\n    id: string;\n    objectId?: string;\n    objectName?: string;\n    alias?: string | null;\n}"
+    },
+    {
+      "name": "TSLGraphRuntimeBindingSnapshot",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphRuntimeBindingSnapshot {\n    id: string;\n    objectId: string;\n    objectName: string | null;\n    resolvedObjectName: string | null;\n    alias: string | null;\n    transform: TSLObjectTransformSnapshot;\n}"
+    },
+    {
+      "name": "TSLGraphSnapshot",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLGraphSnapshot {\n    id: string;\n    label: string | null;\n    backend: TSLGraphBackend;\n    providerAttached: boolean;\n    status: TSLGraphStatus;\n    activationCount: number;\n    lastActivatedAt: number | null;\n    lastDeactivatedAt: number | null;\n    lastDurationMs: number | null;\n    lastErrorMessage: string | null;\n    graphNodeCount: number;\n    graphNodes: TSLGraphNodeSnapshot[];\n    boundObjectCount: number;\n    boundObjects: TSLMaterialBindingSnapshot[];\n    boundRuntimeBindingCount: number;\n    boundRuntimeBindings: TSLGraphRuntimeBindingSnapshot[];\n    lastActivationResult: TSLProviderActivationResultSnapshot | null;\n}"
+    },
+    {
+      "name": "TSLGraphStatus",
+      "source": "tsl/types.d.ts",
+      "declaration": "export type TSLGraphStatus = 'idle' | 'activating' | 'active' | 'failed';"
+    },
+    {
+      "name": "TSLMaterialBindingDefinition",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLMaterialBindingDefinition {\n    objectId?: string;\n    objectName?: string;\n    color?: string | number;\n    wireframe?: boolean;\n}"
+    },
+    {
+      "name": "TSLMaterialBindingSnapshot",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLMaterialBindingSnapshot {\n    objectId: string;\n    objectName: string | null;\n    resolvedObjectName: string | null;\n    transform: TSLObjectTransformSnapshot;\n}"
+    },
+    {
+      "name": "TSLObjectTransformSnapshot",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLObjectTransformSnapshot {\n    position: [\n        number,\n        number,\n        number\n    ];\n    rotation: [\n        number,\n        number,\n        number\n    ];\n    scale: [\n        number,\n        number,\n        number\n    ];\n}"
+    },
+    {
+      "name": "TSLProvider",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProvider {\n    compileGraph?(context: TSLProviderGraphContext): void | TSLProviderActivationResult | Promise<void | TSLProviderActivationResult>;\n    createMaterialOverride?(context: TSLProviderMaterialOverrideContext): void | Promise<void>;\n    createNodeMaterialOverride?(context: TSLProviderMaterialOverrideContext): NodeMaterial | Promise<NodeMaterial>;\n    applyGraphToObject?(context: TSLProviderApplyContext): void | Promise<void>;\n    disposeGraph?(context: TSLProviderDisposeContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "TSLProviderActivationMetrics",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProviderActivationMetrics {\n    graphNodeCount?: number | null;\n    materialBindingCount?: number | null;\n    runtimeBindingCount?: number | null;\n    materialOverrideCount?: number | null;\n    appliedObjectCount?: number | null;\n    durationMs?: number | null;\n}"
+    },
+    {
+      "name": "TSLProviderActivationMetricsSnapshot",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProviderActivationMetricsSnapshot {\n    graphNodeCount: number | null;\n    materialBindingCount: number | null;\n    runtimeBindingCount: number | null;\n    materialOverrideCount: number | null;\n    appliedObjectCount: number | null;\n    durationMs: number | null;\n}"
+    },
+    {
+      "name": "TSLProviderActivationResult",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProviderActivationResult {\n    status?: 'compiled' | 'applied' | 'skipped' | null;\n    label?: string | null;\n    metrics?: TSLProviderActivationMetrics | null;\n    messages?: string[] | null;\n}"
+    },
+    {
+      "name": "TSLProviderActivationResultSnapshot",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProviderActivationResultSnapshot {\n    status: 'compiled' | 'applied' | 'skipped';\n    label: string | null;\n    metrics: TSLProviderActivationMetricsSnapshot;\n    messages: string[];\n    activation: number;\n    backend: TSLGraphBackend;\n}"
+    },
+    {
+      "name": "TSLProviderApplyContext",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProviderApplyContext extends TSLProviderMaterialOverrideContext {\n}"
+    },
+    {
+      "name": "TSLProviderDisposeContext",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProviderDisposeContext extends TSLProviderGraphContext {\n}"
+    },
+    {
+      "name": "TSLProviderGraphContext",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProviderGraphContext {\n    backend: TSLGraphBackend;\n    graphId: string;\n    graphLabel: string | null;\n    activation: number;\n    graphNodes: TSLGraphNodeSnapshot[];\n    materialBindings: TSLMaterialBindingSnapshot[];\n    runtimeBindings: TSLGraphRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "TSLProviderMaterialOverrideContext",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLProviderMaterialOverrideContext extends TSLProviderGraphContext {\n    materialBinding: TSLMaterialBindingSnapshot;\n    materialBindingIndex: number;\n}"
+    },
+    {
+      "name": "TSLState",
+      "source": "tsl/types.d.ts",
+      "declaration": "export interface TSLState {\n    activeBackend: RenderBackendState;\n    tslSupported: boolean;\n    registeredGraphCount: number;\n    activeGraphCount: number;\n    totalBoundObjectCount: number;\n    activeRuntimeBindingCount: number;\n    graphs: TSLGraphSnapshot[];\n}"
+    },
+    {
+      "name": "ViewportDiagnosticsState",
+      "source": "diagnostics/types.d.ts",
+      "declaration": "export interface ViewportDiagnosticsState {\n    width: number;\n    height: number;\n    pixelRatio: number;\n}"
+    },
+    {
+      "name": "ViewportState",
+      "source": "render/types.d.ts",
+      "declaration": "export interface ViewportState {\n    width: number;\n    height: number;\n    pixelRatio: number;\n}"
+    },
+    {
+      "name": "WebGPUComputeBindGroup",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBindGroup {\n}"
+    },
+    {
+      "name": "WebGPUComputeBindGroupDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBindGroupDescriptor {\n    label?: string;\n    layout: WebGPUComputeBindGroupLayout;\n    entries: WebGPUComputeBindGroupEntry[];\n}"
+    },
+    {
+      "name": "WebGPUComputeBindGroupEntry",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBindGroupEntry {\n    binding: number;\n    resource: WebGPUComputeBindingResource;\n}"
+    },
+    {
+      "name": "WebGPUComputeBindGroupLayout",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBindGroupLayout {\n}"
+    },
+    {
+      "name": "WebGPUComputeBindGroupLayoutDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBindGroupLayoutDescriptor {\n    label?: string;\n    entries: WebGPUComputeBindGroupLayoutEntry[];\n}"
+    },
+    {
+      "name": "WebGPUComputeBindGroupLayoutEntry",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBindGroupLayoutEntry {\n    binding: number;\n    visibility: number;\n    buffer?: {\n        type: 'storage' | 'read-only-storage';\n    };\n    storageTexture?: {\n        access: 'read-only' | 'write-only' | 'read-write';\n        format: string;\n    };\n}"
+    },
+    {
+      "name": "WebGPUComputeBindGroupRuntime",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBindGroupRuntime {\n    group: number;\n    layout: WebGPUComputeBindGroupLayout;\n    bindGroup: WebGPUComputeBindGroup;\n}"
+    },
+    {
+      "name": "WebGPUComputeBindingResource",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export type WebGPUComputeBindingResource = WebGPUComputeBufferBinding | WebGPUComputeTexture | WebGPUComputeTextureView;"
+    },
+    {
+      "name": "WebGPUComputeBuffer",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBuffer {\n    destroy?(): void;\n}"
+    },
+    {
+      "name": "WebGPUComputeBufferBinding",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBufferBinding {\n    buffer: WebGPUComputeBuffer;\n    offset?: number;\n    size?: number;\n}"
+    },
+    {
+      "name": "WebGPUComputeBufferDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeBufferDescriptor {\n    label?: string;\n    size: number;\n    usage: number;\n}"
+    },
+    {
+      "name": "WebGPUComputeCommandBuffer",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeCommandBuffer {\n}"
+    },
+    {
+      "name": "WebGPUComputeCommandEncoder",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeCommandEncoder {\n    beginComputePass(descriptor?: WebGPUComputePassDescriptor): WebGPUComputePassEncoder;\n    finish(): WebGPUComputeCommandBuffer;\n}"
+    },
+    {
+      "name": "WebGPUComputeCommandEncoderDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeCommandEncoderDescriptor {\n    label?: string;\n}"
+    },
+    {
+      "name": "WebGPUComputeErrorScopeFilter",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export type WebGPUComputeErrorScopeFilter = 'validation' | 'out-of-memory' | 'internal';"
+    },
+    {
+      "name": "WebGPUComputeGPUError",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeGPUError {\n    message?: string;\n}"
+    },
+    {
+      "name": "WebGPUComputePassDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputePassDescriptor {\n    label?: string;\n}"
+    },
+    {
+      "name": "WebGPUComputePassEncoder",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputePassEncoder {\n    setPipeline(pipeline: WebGPUComputePipeline): void;\n    setBindGroup(index: number, bindGroup: WebGPUComputeBindGroup): void;\n    dispatchWorkgroups(x: number, y?: number, z?: number): void;\n    end(): void;\n}"
+    },
+    {
+      "name": "WebGPUComputePipeline",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputePipeline {\n}"
+    },
+    {
+      "name": "WebGPUComputePipelineDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputePipelineDescriptor {\n    label?: string;\n    layout?: WebGPUComputePipelineLayout | 'auto';\n    compute: {\n        module: WebGPUComputeShaderModule;\n        entryPoint: string;\n    };\n}"
+    },
+    {
+      "name": "WebGPUComputePipelineLayout",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputePipelineLayout {\n}"
+    },
+    {
+      "name": "WebGPUComputePipelineLayoutDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputePipelineLayoutDescriptor {\n    label?: string;\n    bindGroupLayouts: WebGPUComputeBindGroupLayout[];\n}"
+    },
+    {
+      "name": "WebGPUComputeProviderDevice",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeProviderDevice {\n    readonly limits?: {\n        readonly maxComputeWorkgroupsPerDimension: number;\n    };\n    createBuffer(descriptor: WebGPUComputeBufferDescriptor): WebGPUComputeBuffer;\n    createTexture(descriptor: WebGPUComputeTextureDescriptor): WebGPUComputeTexture;\n    createShaderModule?(descriptor: WebGPUComputeShaderModuleDescriptor): WebGPUComputeShaderModule;\n    createPipelineLayout?(descriptor: WebGPUComputePipelineLayoutDescriptor): WebGPUComputePipelineLayout;\n    createComputePipeline?(descriptor: WebGPUComputePipelineDescriptor): WebGPUComputePipeline;\n    createBindGroupLayout?(descriptor: WebGPUComputeBindGroupLayoutDescriptor): WebGPUComputeBindGroupLayout;\n    createBindGroup?(descriptor: WebGPUComputeBindGroupDescriptor): WebGPUComputeBindGroup;\n    createCommandEncoder?(descriptor?: WebGPUComputeCommandEncoderDescriptor): WebGPUComputeCommandEncoder;\n    pushErrorScope?(filter: WebGPUComputeErrorScopeFilter): void;\n    popErrorScope?(): Promise<WebGPUComputeGPUError | null>;\n    queue?: WebGPUComputeQueue;\n}"
+    },
+    {
+      "name": "WebGPUComputeProviderDispatchPipelineRuntime",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeProviderDispatchPipelineRuntime {\n    shaderModule: WebGPUComputeShaderModule | null;\n    pipelineLayout: WebGPUComputePipelineLayout | null;\n    pipeline: WebGPUComputePipeline | null;\n    bindGroupLayout: WebGPUComputeBindGroupLayout | null;\n    bindGroup: WebGPUComputeBindGroup | null;\n    bindGroups: WebGPUComputeBindGroupRuntime[];\n    pipelineReused: boolean;\n    bindGroupLayoutReuseCount: number;\n    bindGroupReuseCount: number;\n}"
+    },
+    {
+      "name": "WebGPUComputeProviderDispatchRuntimeContext",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeProviderDispatchRuntimeContext {\n    resources: WebGPUComputeProviderResourceRuntime[];\n    runtimeViews: WebGPUComputeProviderRuntimeView[];\n    dispatch: ComputeTaskDispatchSnapshot | null;\n    dispatches: ComputeTaskDispatchSnapshot[];\n    shaderModule: WebGPUComputeShaderModule | null;\n    pipelineLayout: WebGPUComputePipelineLayout | null;\n    pipeline: WebGPUComputePipeline | null;\n    bindGroupLayout: WebGPUComputeBindGroupLayout | null;\n    bindGroup: WebGPUComputeBindGroup | null;\n    bindGroups: WebGPUComputeBindGroupRuntime[];\n    dispatchRuntimes: WebGPUComputeProviderDispatchPipelineRuntime[];\n    commandEncoder: WebGPUComputeCommandEncoder | null;\n    computePass: WebGPUComputePassEncoder | null;\n    commandBuffer: WebGPUComputeCommandBuffer | null;\n    commandBuffers: WebGPUComputeCommandBuffer[];\n    submittedWorkDone: Promise<void> | null;\n    gpuErrorScope: Promise<WebGPUComputeGPUError | null> | null;\n    gpuErrors: WebGPUComputeGPUError[];\n    metrics: WebGPUComputeProviderRuntimeMetrics;\n}"
+    },
+    {
+      "name": "WebGPUComputeProviderOptions",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeProviderOptions {\n    device: WebGPUComputeProviderDevice | NativeWebGPUDevice | (() => WebGPUComputeProviderDevice | NativeWebGPUDevice | null);\n    autoDispatch?: boolean;\n    awaitSubmittedWorkDone?: boolean;\n    reusePipelines?: boolean;\n    reuseBindGroupLayouts?: boolean;\n    reuseBindGroups?: boolean;\n    errorScope?: WebGPUComputeErrorScopeFilter | null;\n    awaitErrorScope?: boolean;\n    storageBufferUsage?: number;\n    storageTextureUsage?: number;\n    dispatch?(context: ComputeProviderDispatchContext, runtime: WebGPUComputeProviderDispatchRuntimeContext): void | ComputeProviderDispatchResult | Promise<void | ComputeProviderDispatchResult>;\n}"
+    },
+    {
+      "name": "WebGPUComputeProviderResourceRuntime",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeProviderResourceRuntime {\n    resource: ComputeTaskResourceBindingSnapshot;\n    handle: WebGPUComputeBuffer | WebGPUComputeTexture;\n}"
+    },
+    {
+      "name": "WebGPUComputeProviderRuntimeMetrics",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeProviderRuntimeMetrics {\n    createdPipelineCount: number;\n    reusedPipelineCount: number;\n    createdBindGroupLayoutCount: number;\n    reusedBindGroupLayoutCount: number;\n    createdBindGroupCount: number;\n    reusedBindGroupCount: number;\n    gpuErrorCount: number;\n}"
+    },
+    {
+      "name": "WebGPUComputeProviderRuntimeView",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeProviderRuntimeView {\n    runtimeBinding: ComputeTaskRuntimeBindingSnapshot;\n    resource: WebGPUComputeProviderResourceRuntime;\n    textureView: WebGPUComputeTextureView | null;\n}"
+    },
+    {
+      "name": "WebGPUComputeQueue",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeQueue {\n    submit(commandBuffers: WebGPUComputeCommandBuffer[]): void;\n    onSubmittedWorkDone?(): Promise<void>;\n}"
+    },
+    {
+      "name": "WebGPUComputeShaderModule",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeShaderModule {\n}"
+    },
+    {
+      "name": "WebGPUComputeShaderModuleDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeShaderModuleDescriptor {\n    label?: string;\n    code: string;\n}"
+    },
+    {
+      "name": "WebGPUComputeTexture",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeTexture {\n    createView?(descriptor?: WebGPUComputeTextureViewDescriptor): WebGPUComputeTextureView;\n    destroy?(): void;\n}"
+    },
+    {
+      "name": "WebGPUComputeTextureDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeTextureDescriptor {\n    label?: string;\n    size: ComputeTextureExtent;\n    format: string;\n    usage: number;\n}"
+    },
+    {
+      "name": "WebGPUComputeTextureView",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeTextureView {\n}"
+    },
+    {
+      "name": "WebGPUComputeTextureViewDescriptor",
+      "source": "compute/WebGPUComputeProvider.d.ts",
+      "declaration": "export interface WebGPUComputeTextureViewDescriptor {\n    label?: string;\n    format?: string;\n    dimension?: '1d' | '2d' | '2d-array' | '3d';\n    baseMipLevel?: number;\n    mipLevelCount?: number;\n    baseArrayLayer?: number;\n    arrayLayerCount?: number;\n}"
+    },
+    {
+      "name": "WebGPUPostFXBackend",
+      "source": "postfx/types.d.ts",
+      "declaration": "export type WebGPUPostFXBackend = 'webgpu';"
+    },
+    {
+      "name": "WebGPUPostFXBlendComponent",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXBlendComponent {\n    operation: 'add';\n    srcFactor: 'one' | 'src-alpha';\n    dstFactor: 'zero' | 'one' | 'one-minus-src-alpha';\n}"
+    },
+    {
+      "name": "WebGPUPostFXBlendState",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXBlendState {\n    color: WebGPUPostFXBlendComponent;\n    alpha: WebGPUPostFXBlendComponent;\n}"
+    },
+    {
+      "name": "WebGPUPostFXColorTargetState",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXColorTargetState {\n    format: string;\n    blend?: WebGPUPostFXBlendState;\n}"
+    },
+    {
+      "name": "WebGPUPostFXCommandBuffer",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXCommandBuffer {\n}"
+    },
+    {
+      "name": "WebGPUPostFXCommandEncoder",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXCommandEncoder {\n    beginComputePass?(descriptor?: WebGPUPostFXComputePassDescriptor): WebGPUPostFXComputePassEncoder;\n    beginRenderPass(descriptor: WebGPUPostFXRenderPassDescriptor): WebGPUPostFXRenderPassEncoder;\n    finish(): WebGPUPostFXCommandBuffer;\n}"
+    },
+    {
+      "name": "WebGPUPostFXCommandEncoderDescriptor",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXCommandEncoderDescriptor {\n    label?: string;\n}"
+    },
+    {
+      "name": "WebGPUPostFXComputePassDescriptor",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXComputePassDescriptor {\n    label?: string;\n}"
+    },
+    {
+      "name": "WebGPUPostFXComputePassEncoder",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXComputePassEncoder {\n    setPipeline(pipeline: WebGPUPostFXComputePipeline): void;\n    dispatchWorkgroups(x: number, y?: number, z?: number): void;\n    end(): void;\n}"
+    },
+    {
+      "name": "WebGPUPostFXComputePipeline",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXComputePipeline {\n}"
+    },
+    {
+      "name": "WebGPUPostFXComputePipelineDescriptor",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXComputePipelineDescriptor {\n    label?: string;\n    layout?: 'auto';\n    compute: {\n        module: WebGPUPostFXShaderModule;\n        entryPoint: string;\n    };\n}"
+    },
+    {
+      "name": "WebGPUPostFXDepthStencilState",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXDepthStencilState {\n    format: string;\n    depthWriteEnabled: boolean;\n    depthCompare: 'always';\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectDefinition",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXEffectDefinition {\n    id: string;\n    label?: string | null;\n    backend?: WebGPUPostFXBackend;\n    pipelineBindings?: WebGPUPostFXEffectPipelineBindingDefinition[];\n    postProcessingBindings?: WebGPUPostFXEffectPostProcessingBindingDefinition[];\n    provider?: WebGPUPostFXProvider | null;\n    enable(context: WebGPUPostFXEffectEnableContext): void | Promise<void>;\n    disable?(context: WebGPUPostFXEffectDisableContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectDisableContext",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXEffectDisableContext {\n    backend: WebGPUPostFXBackend;\n    enableCount: number;\n    pipelineBindings: WebGPUPostFXEffectPipelineBindingSnapshot[];\n    postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[];\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectEnableContext",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXEffectEnableContext {\n    backend: WebGPUPostFXBackend;\n    enableCount: number;\n    pipelineBindings: WebGPUPostFXEffectPipelineBindingSnapshot[];\n    postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[];\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectPipelineBindingDefinition",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXEffectPipelineBindingDefinition {\n    pipelineId: string;\n    stage?: WebGPUPostFXPipelineStage;\n    alias?: string | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectPipelineBindingSnapshot",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXEffectPipelineBindingSnapshot {\n    pipelineId: string;\n    pipelineLabel: string | null;\n    pipelineKind: WebGPUPostFXPipelineKind | null;\n    stage: WebGPUPostFXPipelineStage;\n    alias: string | null;\n    providerDescriptor: WebGPUPostFXPipelineProviderDescriptorSnapshot | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectPostProcessingBindingDefinition",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXEffectPostProcessingBindingDefinition {\n    id: string;\n    kind: WebGPUPostFXPostProcessingBindingKind;\n    alias?: string | null;\n    value: WebGPUPostFXPostProcessingBindingValue;\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectPostProcessingBindingSnapshot",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXEffectPostProcessingBindingSnapshot {\n    id: string;\n    kind: WebGPUPostFXPostProcessingBindingKind;\n    alias: string | null;\n    value: WebGPUPostFXPostProcessingBindingValue;\n    previousValue: WebGPUPostFXPostProcessingBindingValue;\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectSnapshot",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXEffectSnapshot {\n    id: string;\n    label: string | null;\n    backend: WebGPUPostFXBackend;\n    status: WebGPUPostFXEffectStatus;\n    enableCount: number;\n    lastEnabledAt: number | null;\n    lastDisabledAt: number | null;\n    lastDurationMs: number | null;\n    lastErrorMessage: string | null;\n    providerAttached: boolean;\n    boundPipelineCount: number;\n    boundPipelines: WebGPUPostFXEffectPipelineBindingSnapshot[];\n    boundPostProcessingCount: number;\n    boundPostProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[];\n    lastApplyResult: WebGPUPostFXProviderApplyResultSnapshot | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXEffectStatus",
+      "source": "postfx/types.d.ts",
+      "declaration": "export type WebGPUPostFXEffectStatus = 'idle' | 'enabling' | 'enabled' | 'failed';"
+    },
+    {
+      "name": "WebGPUPostFXErrorScopeFilter",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export type WebGPUPostFXErrorScopeFilter = 'validation' | 'out-of-memory' | 'internal';"
+    },
+    {
+      "name": "WebGPUPostFXFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface WebGPUPostFXFacade {\n    readonly state: Readonly<WebGPUPostFXState>;\n    registerPipeline(definition: WebGPUPostFXPipelineDefinition): boolean;\n    registerEffect(definition: WebGPUPostFXEffectDefinition): boolean;\n    unregisterPipeline(pipelineId: string): boolean;\n    unregisterEffect(effectId: string): boolean;\n    enableEffect(effectId: string): Promise<void>;\n    disableEffect(effectId: string): Promise<boolean>;\n}"
+    },
+    {
+      "name": "WebGPUPostFXGPUError",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXGPUError {\n    message?: string;\n}"
+    },
+    {
+      "name": "WebGPUPostFXPipelineBlendMode",
+      "source": "postfx/types.d.ts",
+      "declaration": "export type WebGPUPostFXPipelineBlendMode = 'replace' | 'alpha' | 'additive';"
+    },
+    {
+      "name": "WebGPUPostFXPipelineDefinition",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXPipelineDefinition {\n    id: string;\n    label?: string | null;\n    kind: WebGPUPostFXPipelineKind;\n    stage?: WebGPUPostFXPipelineStage;\n    providerDescriptor?: WebGPUPostFXPipelineProviderDescriptorDefinition | null;\n    acquire?(context: WebGPUPostFXPipelineLifecycleContext): void | Promise<void>;\n    release?(context: WebGPUPostFXPipelineLifecycleContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "WebGPUPostFXPipelineKind",
+      "source": "postfx/types.d.ts",
+      "declaration": "export type WebGPUPostFXPipelineKind = 'compute' | 'render';"
+    },
+    {
+      "name": "WebGPUPostFXPipelineLifecycleContext",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXPipelineLifecycleContext {\n    backend: WebGPUPostFXBackend;\n    effectId: string;\n    enableCount: number;\n    pipelineId: string;\n    stage: WebGPUPostFXPipelineStage;\n    alias: string | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXPipelineProviderDescriptorDefinition",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXPipelineProviderDescriptorDefinition {\n    label?: string | null;\n    shaderCode?: string | null;\n    entryPoint?: string | null;\n    workgroups?: readonly [\n        number,\n        number,\n        number\n    ] | null;\n    colorFormat?: string | null;\n    depthFormat?: string | null;\n    blendMode?: WebGPUPostFXPipelineBlendMode | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXPipelineProviderDescriptorSnapshot",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXPipelineProviderDescriptorSnapshot {\n    label: string | null;\n    shaderCode: string | null;\n    entryPoint: string | null;\n    workgroups: [\n        number,\n        number,\n        number\n    ] | null;\n    colorFormat: string | null;\n    depthFormat: string | null;\n    blendMode: WebGPUPostFXPipelineBlendMode | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXPipelineSnapshot",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXPipelineSnapshot {\n    id: string;\n    label: string | null;\n    kind: WebGPUPostFXPipelineKind;\n    stage: WebGPUPostFXPipelineStage;\n    providerDescriptor: WebGPUPostFXPipelineProviderDescriptorSnapshot | null;\n    activeBindingCount: number;\n    ownerEffectIds: string[];\n    lastAcquiredAt: number | null;\n    lastReleasedAt: number | null;\n    lastErrorMessage: string | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXPipelineStage",
+      "source": "postfx/types.d.ts",
+      "declaration": "export type WebGPUPostFXPipelineStage = 'setup' | 'main' | 'composite';"
+    },
+    {
+      "name": "WebGPUPostFXPostProcessingBindingKind",
+      "source": "postfx/types.d.ts",
+      "declaration": "export type WebGPUPostFXPostProcessingBindingKind = 'enabled' | 'quality-profile' | 'resolution-strategy' | 'resolution-scale' | 'output-style' | 'tone-mapping' | 'tone-mapping-exposure' | 'output-color-space';"
+    },
+    {
+      "name": "WebGPUPostFXPostProcessingBindingValue",
+      "source": "postfx/types.d.ts",
+      "declaration": "export type WebGPUPostFXPostProcessingBindingValue = boolean | number | null | PostProcessingQualityProfile | PostProcessingResolutionStrategy | PostProcessingOutputStyle | PostProcessingToneMapping | PostProcessingOutputColorSpace;"
+    },
+    {
+      "name": "WebGPUPostFXProvider",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXProvider {\n    createPipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>;\n    acquirePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>;\n    applyEffect?(context: WebGPUPostFXProviderEffectContext): void | WebGPUPostFXProviderApplyResult | Promise<void | WebGPUPostFXProviderApplyResult>;\n    releasePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>;\n    disposePipeline?(context: WebGPUPostFXProviderPipelineContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderApplyMetrics",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderApplyMetrics {\n    pipelineCount?: number | null;\n    postProcessingBindingCount?: number | null;\n    computePipelineCount?: number | null;\n    renderPipelineCount?: number | null;\n    createdPipelineCount?: number | null;\n    reusedPipelineCount?: number | null;\n    submittedCommandBufferCount?: number | null;\n    gpuErrorCount?: number | null;\n    durationMs?: number | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderApplyMetricsSnapshot",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderApplyMetricsSnapshot {\n    pipelineCount: number | null;\n    postProcessingBindingCount: number | null;\n    computePipelineCount: number | null;\n    renderPipelineCount: number | null;\n    createdPipelineCount: number | null;\n    reusedPipelineCount: number | null;\n    submittedCommandBufferCount: number | null;\n    gpuErrorCount: number | null;\n    durationMs: number | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderApplyResult",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderApplyResult {\n    status?: 'applied' | 'deferred' | 'skipped' | null;\n    label?: string | null;\n    metrics?: WebGPUPostFXProviderApplyMetrics | null;\n    messages?: string[] | null;\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderApplyResultSnapshot",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderApplyResultSnapshot {\n    status: 'applied' | 'deferred' | 'skipped';\n    label: string | null;\n    metrics: WebGPUPostFXProviderApplyMetricsSnapshot;\n    messages: string[];\n    enableCount: number;\n    backend: WebGPUPostFXBackend;\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderDevice",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderDevice {\n    createShaderModule?(descriptor: WebGPUPostFXShaderModuleDescriptor): WebGPUPostFXShaderModule;\n    createComputePipeline?(descriptor: WebGPUPostFXComputePipelineDescriptor): WebGPUPostFXComputePipeline;\n    createRenderPipeline?(descriptor: WebGPUPostFXRenderPipelineDescriptor): WebGPUPostFXRenderPipeline;\n    createCommandEncoder?(descriptor?: WebGPUPostFXCommandEncoderDescriptor): WebGPUPostFXCommandEncoder;\n    pushErrorScope?(filter: WebGPUPostFXErrorScopeFilter): void;\n    popErrorScope?(): Promise<WebGPUPostFXGPUError | null>;\n    queue?: WebGPUPostFXQueue;\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderEffectContext",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderEffectContext {\n    backend: WebGPUPostFXBackend;\n    effectId: string;\n    effectLabel: string | null;\n    enableCount: number;\n    pipelineBindings: WebGPUPostFXEffectPipelineBindingSnapshot[];\n    postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[];\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderEffectRuntime",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderEffectRuntime {\n    pipelines: WebGPUPostFXProviderPipelineRuntime[];\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderOptions",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderOptions {\n    device: WebGPUPostFXProviderDevice | NativeWebGPUDevice | (() => WebGPUPostFXProviderDevice | NativeWebGPUDevice | null);\n    defaultColorFormat?: string;\n    autoDispatch?: boolean;\n    autoRender?: boolean;\n    reusePipelines?: boolean;\n    awaitSubmittedWorkDone?: boolean;\n    errorScope?: WebGPUPostFXErrorScopeFilter | null;\n    awaitErrorScope?: boolean;\n    renderVertexCount?: number;\n    renderInstanceCount?: number;\n    vertexShaderCode?: string;\n    vertexEntryPoint?: string;\n    renderPassDescriptor?(context: WebGPUPostFXProviderPipelineContext, runtime: WebGPUPostFXProviderPipelineRuntime): WebGPUPostFXRenderPassDescriptor;\n    createPipeline?(context: WebGPUPostFXProviderPipelineContext, runtime: WebGPUPostFXProviderPipelineRuntime): void | Promise<void>;\n    acquirePipeline?(context: WebGPUPostFXProviderPipelineContext, runtime: WebGPUPostFXProviderPipelineRuntime): void | Promise<void>;\n    applyEffect?(context: WebGPUPostFXProviderEffectContext, runtime: WebGPUPostFXProviderEffectRuntime): void | WebGPUPostFXProviderApplyResult | Promise<void | WebGPUPostFXProviderApplyResult>;\n    releasePipeline?(context: WebGPUPostFXProviderPipelineContext, runtime: WebGPUPostFXProviderPipelineRuntime): void | Promise<void>;\n    disposePipeline?(context: WebGPUPostFXProviderPipelineContext, runtime: WebGPUPostFXProviderPipelineRuntime): void | Promise<void>;\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderPipelineContext",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderPipelineContext {\n    backend: WebGPUPostFXBackend;\n    effectId: string;\n    effectLabel: string | null;\n    enableCount: number;\n    pipeline: WebGPUPostFXEffectPipelineBindingSnapshot;\n    pipelineBindings: WebGPUPostFXEffectPipelineBindingSnapshot[];\n    postProcessingBindings: WebGPUPostFXEffectPostProcessingBindingSnapshot[];\n}"
+    },
+    {
+      "name": "WebGPUPostFXProviderPipelineRuntime",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXProviderPipelineRuntime {\n    pipeline: WebGPUPostFXEffectPipelineBindingSnapshot;\n    shaderModule: WebGPUPostFXShaderModule | null;\n    computePipeline: WebGPUPostFXComputePipeline | null;\n    renderPipeline: WebGPUPostFXRenderPipeline | null;\n    createdPipeline: boolean;\n    reusedPipeline: boolean;\n    commandEncoder: WebGPUPostFXCommandEncoder | null;\n    computePass: WebGPUPostFXComputePassEncoder | null;\n    renderPass: WebGPUPostFXRenderPassEncoder | null;\n    commandBuffer: WebGPUPostFXCommandBuffer | null;\n    submittedWorkDone: Promise<void> | null;\n    gpuErrorScope: Promise<WebGPUPostFXGPUError | null> | null;\n    gpuError: WebGPUPostFXGPUError | null;\n    acquired: boolean;\n}"
+    },
+    {
+      "name": "WebGPUPostFXQueue",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXQueue {\n    submit(commandBuffers: WebGPUPostFXCommandBuffer[]): void;\n    onSubmittedWorkDone?(): Promise<void>;\n}"
+    },
+    {
+      "name": "WebGPUPostFXRenderPassColorAttachment",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXRenderPassColorAttachment {\n    view: WebGPUPostFXTextureView;\n    loadOp: 'load' | 'clear';\n    storeOp: 'store' | 'discard';\n    clearValue?: unknown;\n}"
+    },
+    {
+      "name": "WebGPUPostFXRenderPassDepthStencilAttachment",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXRenderPassDepthStencilAttachment {\n    view: WebGPUPostFXTextureView;\n    depthLoadOp?: 'load' | 'clear';\n    depthStoreOp?: 'store' | 'discard';\n    depthClearValue?: number;\n}"
+    },
+    {
+      "name": "WebGPUPostFXRenderPassDescriptor",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXRenderPassDescriptor {\n    label?: string;\n    colorAttachments?: WebGPUPostFXRenderPassColorAttachment[];\n    depthStencilAttachment?: WebGPUPostFXRenderPassDepthStencilAttachment;\n}"
+    },
+    {
+      "name": "WebGPUPostFXRenderPassEncoder",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXRenderPassEncoder {\n    setPipeline(pipeline: WebGPUPostFXRenderPipeline): void;\n    draw(vertexCount: number, instanceCount?: number, firstVertex?: number, firstInstance?: number): void;\n    end(): void;\n}"
+    },
+    {
+      "name": "WebGPUPostFXRenderPipeline",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXRenderPipeline {\n}"
+    },
+    {
+      "name": "WebGPUPostFXRenderPipelineDescriptor",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXRenderPipelineDescriptor {\n    label?: string;\n    layout?: 'auto';\n    vertex: {\n        module: WebGPUPostFXShaderModule;\n        entryPoint: string;\n    };\n    fragment?: {\n        module: WebGPUPostFXShaderModule;\n        entryPoint: string;\n        targets: WebGPUPostFXColorTargetState[];\n    };\n    depthStencil?: WebGPUPostFXDepthStencilState;\n}"
+    },
+    {
+      "name": "WebGPUPostFXShaderModule",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXShaderModule {\n}"
+    },
+    {
+      "name": "WebGPUPostFXShaderModuleDescriptor",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXShaderModuleDescriptor {\n    label?: string;\n    code: string;\n}"
+    },
+    {
+      "name": "WebGPUPostFXState",
+      "source": "postfx/types.d.ts",
+      "declaration": "export interface WebGPUPostFXState {\n    activeBackend: RenderBackendState;\n    support: RenderFeatureSupportState;\n    webgpuPostFXSupported: boolean;\n    registeredPipelineCount: number;\n    registeredEffectCount: number;\n    enabledEffectCount: number;\n    activeBindingCount: number;\n    activePostProcessingBindingCount: number;\n    pipelines: WebGPUPostFXPipelineSnapshot[];\n    effects: WebGPUPostFXEffectSnapshot[];\n}"
+    },
+    {
+      "name": "WebGPUPostFXTextureView",
+      "source": "postfx/WebGPUPostFXProvider.d.ts",
+      "declaration": "export interface WebGPUPostFXTextureView {\n}"
+    },
+    {
+      "name": "WebXRRuntime",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntime {\n    requestSession(mode: XRSessionMode, options?: WebXRRuntimeSessionInit): Promise<WebXRRuntimeSession>;\n}"
+    },
+    {
+      "name": "WebXRRuntimeHitTestSource",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeHitTestSource {\n    cancel?(): void;\n}"
+    },
+    {
+      "name": "WebXRRuntimeHitTestSourceOptions",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeHitTestSourceOptions {\n    space: WebXRRuntimeReferenceSpace;\n    entityTypes?: string[];\n}"
+    },
+    {
+      "name": "WebXRRuntimeInputSource",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeInputSource {\n    handedness?: string;\n    targetRayMode?: string;\n    profiles?: string[];\n}"
+    },
+    {
+      "name": "WebXRRuntimeProviderOptions",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeProviderOptions {\n    xr: WebXRRuntime | NativeWebXRRuntime | (() => WebXRRuntime | NativeWebXRRuntime | null);\n    renderLoopProbe?: boolean | WebXRRuntimeRenderLoopProbeOptions;\n    sessionInit?: WebXRRuntimeSessionInit | ((context: XRProviderSessionContext) => WebXRRuntimeSessionInit | undefined);\n    requestSession?(context: XRProviderSessionContext, runtime: WebXRRuntimeProviderSessionRuntime): void | XRProviderStartResult | Promise<void | XRProviderStartResult>;\n    resolveReferenceSpace?(context: XRProviderRuntimeBindingContext, runtime: WebXRRuntimeProviderSessionRuntime, referenceSpace: WebXRRuntimeReferenceSpace): void | Promise<void>;\n    resolveInputSource?(context: XRProviderRuntimeBindingContext, runtime: WebXRRuntimeProviderSessionRuntime, inputSource: WebXRRuntimeInputSource | null): void | Promise<void>;\n    createHitTestSource?(context: XRProviderRuntimeBindingContext, runtime: WebXRRuntimeProviderSessionRuntime, hitTestSource: WebXRRuntimeHitTestSource): void | Promise<void>;\n    disposeRuntimeBinding?(context: XRProviderRuntimeBindingContext, runtime: WebXRRuntimeProviderSessionRuntime): void | Promise<void>;\n    endSession?(context: XRProviderSessionContext, runtime: WebXRRuntimeProviderSessionRuntime): void | Promise<void>;\n}"
+    },
+    {
+      "name": "WebXRRuntimeProviderSessionRuntime",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeProviderSessionRuntime {\n    session: WebXRRuntimeSession;\n    referenceSpaces: Map<string, WebXRRuntimeReferenceSpace>;\n    inputSources: Map<string, WebXRRuntimeInputSource | null>;\n    hitTestSources: Map<string, WebXRRuntimeHitTestSource>;\n}"
+    },
+    {
+      "name": "WebXRRuntimeReferenceSpace",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeReferenceSpace {\n}"
+    },
+    {
+      "name": "WebXRRuntimeRenderLoopProbeOptions",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeRenderLoopProbeOptions {\n    timeoutMs?: number;\n}"
+    },
+    {
+      "name": "WebXRRuntimeSession",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeSession {\n    inputSources?: Iterable<WebXRRuntimeInputSource> | WebXRRuntimeInputSource[];\n    requestReferenceSpace?(type: string): Promise<WebXRRuntimeReferenceSpace>;\n    requestHitTestSource?(options: WebXRRuntimeHitTestSourceOptions): Promise<WebXRRuntimeHitTestSource>;\n    requestAnimationFrame?(callback: (time: number, frame: unknown) => void): number;\n    cancelAnimationFrame?(handle: number): void;\n    end?(): void | Promise<void>;\n}"
+    },
+    {
+      "name": "WebXRRuntimeSessionInit",
+      "source": "xr/WebXRRuntimeProvider.d.ts",
+      "declaration": "export interface WebXRRuntimeSessionInit {\n    requiredFeatures?: string[];\n    optionalFeatures?: string[];\n}"
+    },
+    {
+      "name": "XRCapabilityDefinition",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRCapabilityDefinition {\n    id: string;\n    label?: string | null;\n    kind: XRCapabilityKind;\n    acquire?(context: XRCapabilityLifecycleContext): void | Promise<void>;\n    release?(context: XRCapabilityLifecycleContext): void | Promise<void>;\n    coordinate?(context: XRCapabilityRuntimeBindingContext): void | Promise<void>;\n    decoordinate?(context: XRCapabilityRuntimeBindingContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "XRCapabilityKind",
+      "source": "xr/types.d.ts",
+      "declaration": "export type XRCapabilityKind = 'reference-space' | 'input-source' | 'hit-test' | 'anchor' | 'layer';"
+    },
+    {
+      "name": "XRCapabilityLifecycleContext",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRCapabilityLifecycleContext {\n    activeBackend: RenderBackendState;\n    sessionId: string;\n    sessionMode: XRSessionMode;\n    startCount: number;\n    capabilityId: string;\n    alias: string | null;\n    required: boolean;\n}"
+    },
+    {
+      "name": "XRCapabilityRuntimeBindingContext",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRCapabilityRuntimeBindingContext {\n    activeBackend: RenderBackendState;\n    sessionId: string;\n    sessionMode: XRSessionMode;\n    startCount: number;\n    capabilityId: string;\n    capabilityAlias: string | null;\n    bindingId: string;\n    bindingKind: XRCapabilityKind;\n    bindingAlias: string | null;\n    required: boolean;\n    referenceSpaceType: XRReferenceSpaceType | null;\n    handedness: XRInputSourceHandedness | null;\n    targetRayMode: XRInputSourceTargetRayMode | null;\n    profile: string | null;\n    entityTypes: XRHitTestEntityType[];\n    referenceSpaceBindingId: string | null;\n}"
+    },
+    {
+      "name": "XRCapabilitySnapshot",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRCapabilitySnapshot {\n    id: string;\n    label: string | null;\n    kind: XRCapabilityKind;\n    activeBindingCount: number;\n    ownerSessionIds: string[];\n    lastAcquiredAt: number | null;\n    lastReleasedAt: number | null;\n    lastErrorMessage: string | null;\n}"
+    },
+    {
+      "name": "XRFacade",
+      "source": "core/facades.d.ts",
+      "declaration": "export interface XRFacade {\n    readonly state: Readonly<XRState>;\n    registerCapability(definition: XRCapabilityDefinition): boolean;\n    registerSession(definition: XRSessionDefinition): boolean;\n    unregisterCapability(capabilityId: string): boolean;\n    unregisterSession(sessionId: string): boolean;\n    startSession(sessionId: string): Promise<void>;\n    stopSession(sessionId: string): Promise<boolean>;\n}"
+    },
+    {
+      "name": "XRHitTestEntityType",
+      "source": "xr/types.d.ts",
+      "declaration": "export type XRHitTestEntityType = 'point' | 'plane' | 'mesh';"
+    },
+    {
+      "name": "XRInputSourceHandedness",
+      "source": "xr/types.d.ts",
+      "declaration": "export type XRInputSourceHandedness = 'left' | 'right' | 'none' | 'any';"
+    },
+    {
+      "name": "XRInputSourceTargetRayMode",
+      "source": "xr/types.d.ts",
+      "declaration": "export type XRInputSourceTargetRayMode = 'tracked-pointer' | 'gaze' | 'screen' | 'transient-pointer' | 'any';"
+    },
+    {
+      "name": "XRProviderRuntimeBindingContext",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRProviderRuntimeBindingContext extends XRProviderSessionContext {\n    runtimeBinding: XRSessionRuntimeBindingSnapshot;\n}"
+    },
+    {
+      "name": "XRProviderSessionContext",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRProviderSessionContext {\n    activeBackend: RenderBackendState;\n    sessionId: string;\n    sessionLabel: string | null;\n    mode: XRSessionMode;\n    startCount: number;\n    capabilityBindings: XRSessionCapabilityBindingSnapshot[];\n    runtimeBindings: XRSessionRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "XRProviderStartMetrics",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRProviderStartMetrics {\n    capabilityBindingCount?: number | null;\n    runtimeBindingCount?: number | null;\n    resolvedRuntimeBindingCount?: number | null;\n    requiredCapabilityCount?: number | null;\n    optionalCapabilityCount?: number | null;\n    durationMs?: number | null;\n    renderLoopProbeCount?: number | null;\n    renderFrameCount?: number | null;\n    renderedViewCount?: number | null;\n    renderLoopDurationMs?: number | null;\n}"
+    },
+    {
+      "name": "XRProviderStartMetricsSnapshot",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRProviderStartMetricsSnapshot {\n    capabilityBindingCount: number | null;\n    runtimeBindingCount: number | null;\n    resolvedRuntimeBindingCount: number | null;\n    requiredCapabilityCount: number | null;\n    optionalCapabilityCount: number | null;\n    durationMs: number | null;\n    renderLoopProbeCount: number | null;\n    renderFrameCount: number | null;\n    renderedViewCount: number | null;\n    renderLoopDurationMs: number | null;\n}"
+    },
+    {
+      "name": "XRProviderStartResult",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRProviderStartResult {\n    status?: 'started' | 'deferred' | 'skipped' | null;\n    label?: string | null;\n    metrics?: XRProviderStartMetrics | null;\n    messages?: string[] | null;\n}"
+    },
+    {
+      "name": "XRProviderStartResultSnapshot",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRProviderStartResultSnapshot {\n    status: 'started' | 'deferred' | 'skipped';\n    label: string | null;\n    metrics: XRProviderStartMetricsSnapshot;\n    messages: string[];\n    startCount: number;\n    activeBackend: RenderBackendState;\n}"
+    },
+    {
+      "name": "XRReferenceSpaceType",
+      "source": "xr/types.d.ts",
+      "declaration": "export type XRReferenceSpaceType = 'viewer' | 'local' | 'local-floor' | 'bounded-floor' | 'unbounded';"
+    },
+    {
+      "name": "XRRuntimeProvider",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRRuntimeProvider {\n    getNativeSession?(context: XRProviderSessionContext): NativeWebXRSession | null;\n    requestSession?(context: XRProviderSessionContext): void | XRProviderStartResult | Promise<void | XRProviderStartResult>;\n    resolveReferenceSpace?(context: XRProviderRuntimeBindingContext): void | Promise<void>;\n    resolveInputSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>;\n    createHitTestSource?(context: XRProviderRuntimeBindingContext): void | Promise<void>;\n    disposeRuntimeBinding?(context: XRProviderRuntimeBindingContext): void | Promise<void>;\n    endSession?(context: XRProviderSessionContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "XRSessionCapabilityBindingDefinition",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRSessionCapabilityBindingDefinition {\n    capabilityId: string;\n    alias?: string | null;\n    required?: boolean;\n}"
+    },
+    {
+      "name": "XRSessionCapabilityBindingSnapshot",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRSessionCapabilityBindingSnapshot {\n    capabilityId: string;\n    capabilityLabel: string | null;\n    capabilityKind: XRCapabilityKind | null;\n    alias: string | null;\n    required: boolean;\n}"
+    },
+    {
+      "name": "XRSessionDefinition",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRSessionDefinition {\n    id: string;\n    label?: string | null;\n    mode: XRSessionMode;\n    capabilityBindings?: XRSessionCapabilityBindingDefinition[];\n    runtimeBindings?: XRSessionRuntimeBindingDefinition[];\n    provider?: XRRuntimeProvider | null;\n    start(context: XRSessionStartContext): void | Promise<void>;\n    stop?(context: XRSessionStopContext): void | Promise<void>;\n}"
+    },
+    {
+      "name": "XRSessionMode",
+      "source": "xr/types.d.ts",
+      "declaration": "export type XRSessionMode = 'inline' | 'immersive-vr' | 'immersive-ar';"
+    },
+    {
+      "name": "XRSessionRuntimeBindingDefinition",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRSessionRuntimeBindingDefinition {\n    id: string;\n    kind: XRCapabilityKind;\n    capabilityId?: string;\n    capabilityAlias?: string | null;\n    alias?: string | null;\n    required?: boolean;\n    referenceSpaceType?: XRReferenceSpaceType | null;\n    handedness?: XRInputSourceHandedness | null;\n    targetRayMode?: XRInputSourceTargetRayMode | null;\n    profile?: string | null;\n    entityTypes?: XRHitTestEntityType[];\n    referenceSpaceBindingId?: string | null;\n}"
+    },
+    {
+      "name": "XRSessionRuntimeBindingSnapshot",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRSessionRuntimeBindingSnapshot {\n    id: string;\n    kind: XRCapabilityKind;\n    capabilityId: string;\n    capabilityLabel: string | null;\n    capabilityKind: XRCapabilityKind | null;\n    capabilityAlias: string | null;\n    alias: string | null;\n    required: boolean;\n    referenceSpaceType: XRReferenceSpaceType | null;\n    handedness: XRInputSourceHandedness | null;\n    targetRayMode: XRInputSourceTargetRayMode | null;\n    profile: string | null;\n    entityTypes: XRHitTestEntityType[];\n    referenceSpaceBindingId: string | null;\n}"
+    },
+    {
+      "name": "XRSessionSnapshot",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRSessionSnapshot {\n    id: string;\n    label: string | null;\n    mode: XRSessionMode;\n    status: XRSessionStatus;\n    startCount: number;\n    lastStartedAt: number | null;\n    lastStoppedAt: number | null;\n    lastDurationMs: number | null;\n    lastErrorMessage: string | null;\n    providerAttached: boolean;\n    boundCapabilityCount: number;\n    boundCapabilities: XRSessionCapabilityBindingSnapshot[];\n    boundRuntimeBindingCount: number;\n    boundRuntimeBindings: XRSessionRuntimeBindingSnapshot[];\n    lastStartResult: XRProviderStartResultSnapshot | null;\n}"
+    },
+    {
+      "name": "XRSessionStartContext",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRSessionStartContext {\n    activeBackend: RenderBackendState;\n    mode: XRSessionMode;\n    startCount: number;\n    capabilityBindings: XRSessionCapabilityBindingSnapshot[];\n    runtimeBindings: XRSessionRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "XRSessionStatus",
+      "source": "xr/types.d.ts",
+      "declaration": "export type XRSessionStatus = 'idle' | 'starting' | 'active' | 'failed';"
+    },
+    {
+      "name": "XRSessionStopContext",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRSessionStopContext {\n    activeBackend: RenderBackendState;\n    mode: XRSessionMode;\n    startCount: number;\n    capabilityBindings: XRSessionCapabilityBindingSnapshot[];\n    runtimeBindings: XRSessionRuntimeBindingSnapshot[];\n}"
+    },
+    {
+      "name": "XRState",
+      "source": "xr/types.d.ts",
+      "declaration": "export interface XRState {\n    activeBackend: RenderBackendState;\n    support: RenderFeatureSupportState;\n    xrApiAvailable: boolean;\n    xrSupported: boolean;\n    registeredCapabilityCount: number;\n    registeredSessionCount: number;\n    activeSessionId: string | null;\n    activeSessionMode: XRSessionMode | null;\n    activeBindingCount: number;\n    activeRuntimeBindingCount: number;\n    capabilities: XRCapabilitySnapshot[];\n    sessions: XRSessionSnapshot[];\n}"
+    }
+  ]
+}

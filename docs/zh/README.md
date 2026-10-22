@@ -12,6 +12,14 @@
 
 适合用于理解项目定位、目标架构和阶段推进方式。
 
+- [稳定版发布差距与执行计划](./stable-release-plan.md)
+- [公开 API / schema 兼容契约](../api/compatibility-contract.md)
+- [原生 GPU / TSL / XR 接入示例](../api/runtime-providers.md)
+- [资源安全与格式验收](./asset-security-and-formats.md)
+- [官方复杂模型与失败恢复](./complex-asset-validation.md)
+- [生命周期可靠性](./lifecycle-reliability.md)
+- [外部接入与迁移指南](./stable-migration-guide.md)
+- [性能基线](./performance-baseline.md)
 - [cerebro3d-task-plan.md](./cerebro3d-task-plan.md)
 - [cerebro3d-architecture-v2.md](./cerebro3d-architecture-v2.md)
 - [cerebro3d-technical-handoff.md](./cerebro3d-technical-handoff.md)

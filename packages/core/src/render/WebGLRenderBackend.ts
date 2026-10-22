@@ -23,10 +23,11 @@ export class WebGLRenderBackend implements IRenderBackend {
       const renderer = new WebGLRenderer({
         antialias: this.context.configManager.renderer.antialias,
       })
-
-      renderer.domElement.setAttribute('data-engine', 'Cerebro3D Engine v2-alpha')
-      this.context.container.appendChild(renderer.domElement)
+      // Store ownership before DOM operations so a partial init can be disposed.
       this.renderer = renderer
+      renderer.domElement.setAttribute('data-engine', 'Cerebro3D Engine v2-alpha')
+      renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost)
+      this.context.container.appendChild(renderer.domElement)
     } catch (error) {
       this.context.diagnosticsManager.recordError({
         code: RENDER_ERROR_CODES.RENDERER_CREATE_FAILED,
@@ -47,6 +48,7 @@ export class WebGLRenderBackend implements IRenderBackend {
 
   public resize(width: number, height: number, pixelRatio: number): void {
     const renderer = this.getWebGLRenderer()
+    if (renderer.xr.isPresenting) return
     renderer.setPixelRatio(pixelRatio)
     renderer.setSize(width, height)
   }
@@ -56,9 +58,34 @@ export class WebGLRenderBackend implements IRenderBackend {
       return
     }
 
-    this.renderer.dispose()
-    this.renderer.forceContextLoss()
+    const renderer = this.renderer
     this.renderer = null
+    renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost)
+    try {
+      renderer.dispose()
+    } finally {
+      try {
+        renderer.forceContextLoss()
+      } finally {
+        renderer.domElement.remove()
+      }
+    }
+  }
+
+  private readonly handleContextLost = (): void => {
+    if (!this.renderer) return
+    this.context.diagnosticsManager.recordError({
+      code: RENDER_ERROR_CODES.RENDER_LOOP_FAILED,
+      level: 'error',
+      message: 'WebGL context was lost. Dispose and recreate the engine to resume rendering.',
+      module: 'WebGLRenderBackend',
+      phase: 'runtime',
+      action: 'contextLost',
+    })
+    this.context.eventBus.emit('renderContextLost', {
+      backend: 'webgl',
+      message: 'WebGL context was lost; engine recreation is required.',
+    })
   }
 
   public getRuntimeInfo(): RenderBackendRuntimeInfo {

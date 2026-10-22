@@ -1,4 +1,5 @@
 import type { RenderBackendState, RenderFeatureSupportState } from '../render/types'
+import type { NativeWebXRSession } from './WebXRRuntimeProvider'
 
 export type XRSessionMode = 'inline' | 'immersive-vr' | 'immersive-ar'
 
@@ -137,6 +138,7 @@ export interface XRProviderStartMetrics {
   durationMs?: number | null
   renderLoopProbeCount?: number | null
   renderFrameCount?: number | null
+  renderedViewCount?: number | null
   renderLoopDurationMs?: number | null
 }
 
@@ -148,6 +150,8 @@ export interface XRProviderStartResult {
 }
 
 export interface XRRuntimeProvider {
+  /** Native-session providers enable SDK projection-layer scene rendering. */
+  getNativeSession?(context: XRProviderSessionContext): NativeWebXRSession | null
   requestSession?(
     context: XRProviderSessionContext
   ): void | XRProviderStartResult | Promise<void | XRProviderStartResult>
@@ -223,6 +227,7 @@ export interface XRProviderStartMetricsSnapshot {
   durationMs: number | null
   renderLoopProbeCount: number | null
   renderFrameCount: number | null
+  renderedViewCount: number | null
   renderLoopDurationMs: number | null
 }
 

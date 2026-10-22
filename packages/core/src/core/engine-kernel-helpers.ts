@@ -81,44 +81,100 @@ export function integrateEngineModel(
   model: Object3D,
   modules: EngineModules,
   loadedModels: Set<Object3D>
-): SceneBounds {
-  modules.objectManager.add(model)
+): SceneBounds | null {
+  // add() emits sceneGraphChanged synchronously. Track ownership first so a
+  // listener calling clearModels() can release the model being integrated.
   loadedModels.add(model)
-  modules.animationManager.registerObject(model)
-  const bounds = modules.boundsManager.calculate(model)
-  modules.lightingManager.adjustToBounds(bounds)
-  return bounds
+  try {
+    modules.objectManager.add(model)
+    if (!loadedModels.has(model)) {
+      return null
+    }
+    modules.animationManager.registerObject(model)
+    const bounds = modules.boundsManager.calculate(model)
+    modules.lightingManager.adjustToBounds(bounds)
+    return bounds
+  } catch (error) {
+    const cleanupErrors: unknown[] = []
+    try {
+      modules.animationManager.unregisterObject(model)
+    } catch (cleanupError) {
+      cleanupErrors.push(cleanupError)
+    }
+    try {
+      discardEngineModel(model, modules)
+    } catch (cleanupError) {
+      cleanupErrors.push(cleanupError)
+    } finally {
+      loadedModels.delete(model)
+    }
+    if (cleanupErrors.length > 0) {
+      throw new CerebroError({
+        code: CORE_ERROR_CODES.ENGINE_DISPOSE_FAILED,
+        level: 'error',
+        message: 'Model integration failed and its resources could not be fully released.',
+        module: 'EngineKernel',
+        phase: 'runtime',
+        action: 'integrateModel',
+        cause: [error, ...cleanupErrors],
+      })
+    }
+    throw error
+  }
 }
 
 export function disposeEngineLoadedModels(
   modules: EngineModules,
   loadedModels: Set<Object3D>
 ): number {
-  modules.animationManager.stopAll()
-  modules.highlightManager.clear()
-  modules.selectionManager.clear()
-  modules.gizmoManager.detach()
-  modules.shadowManager.clearAll()
-  modules.textureManager.clearAll()
-  modules.materialManager.clearAllScopes()
-  modules.measurementManager.clearAll()
-  modules.annotationManager.clearAll()
-  modules.overlayManager.clearAll()
-
   const models = [...loadedModels]
+  // Remove ownership before any callbacks so reentrant clearModels() cannot recurse.
+  loadedModels.clear()
+  const errors: unknown[] = []
+  const attempt = (cleanup: () => void): void => {
+    try {
+      cleanup()
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  attempt(() => modules.animationManager.stopAll())
+  attempt(() => modules.highlightManager.clear())
+  attempt(() => modules.selectionManager.clear())
+  attempt(() => modules.gizmoManager.detach())
+  attempt(() => modules.shadowManager.clearAll())
+  attempt(() => modules.textureManager.clearAll())
+  attempt(() => modules.materialManager.clearAllScopes())
+  attempt(() => modules.measurementManager.clearAll())
+  attempt(() => modules.annotationManager.clearAll())
+  attempt(() => modules.overlayManager.clearAll())
   models.forEach((model) => {
-    modules.animationManager.unregisterObject(model)
-    modules.objectManager.disposeObject(model)
-    modules.modelLoaderManager.releaseLoadedModel(model)
-    loadedModels.delete(model)
+    attempt(() => modules.animationManager.unregisterObject(model))
+    attempt(() => modules.objectManager.disposeObject(model))
+    attempt(() => modules.modelLoaderManager.releaseLoadedModel(model))
   })
+
+  if (errors.length > 0) {
+    throw new CerebroError({
+      code: CORE_ERROR_CODES.ENGINE_DISPOSE_FAILED,
+      level: 'error',
+      message: `Model cleanup failed in ${errors.length} operation(s).`,
+      module: 'EngineKernel',
+      phase: 'dispose',
+      action: 'disposeLoadedModels',
+      cause: errors,
+    })
+  }
 
   return models.length
 }
 
 export function discardEngineModel(model: Object3D, modules: EngineModules): void {
-  modules.objectManager.disposeObject(model)
-  modules.modelLoaderManager.releaseLoadedModel(model)
+  try {
+    modules.objectManager.disposeObject(model)
+  } finally {
+    modules.modelLoaderManager.releaseLoadedModel(model)
+  }
 }
 
 export function resolveAdjacentClipName(
