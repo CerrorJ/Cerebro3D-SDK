@@ -20,13 +20,13 @@
 | 加载与归档 | 12 类真实资源，URL/缓存克隆/File 共 36 次加载；受限 ZIP32/DEFLATE 预检进入实际 3MF loader | `pnpm check:models`、[安全与格式](asset-security-and-formats.md) |
 | 复杂模型 | 官方固定 commit / SHA256 的骨骼、无名节点动画与 PBR 贴图；修复克隆 UUID 动画绑定、动画所属根查找及 skeleton 纹理释放 | `node packages/core/tests/run-complex-assets-browser.mjs` |
 | 引擎生命周期 | 并发销毁、异步加载晚到、宿主 DOM 所有权、重复挂载、初始化失败回收；真实 context loss 与 RAF 异常转终止销毁 | `pnpm check:lifecycle`、[生命周期](lifecycle-reliability.md) |
-| Manager 清理 | Compute / Physics / XR 按实际资源登记清理；部分初始化失败、业务清理抛错、晚到结果、重复 stop/dispose 回归 | Core 测试、[Compute](compute-lifecycle-contract.md)、[Physics](physics-lifecycle-contract.md) |
+| Manager 清理 | Compute / Physics / TSL / PostFX / XR 按实际资源登记清理；部分初始化失败、业务清理抛错、晚到结果、重复 stop/dispose 回归 | Core 测试、[Compute](compute-lifecycle-contract.md)、[Physics](physics-lifecycle-contract.md)、[PostFX](postfx-lifecycle-contract.md) |
 | 原生 WebGPU | GPUDevice 直接接入；真实 compute 读回、四 pass PostFX 像素/混合/深度验证、Three TSL 场景像素与材质恢复 | `pnpm check:package --webgpu --cycles 3` |
 | 框架与浏览器 | tarball 原生 TS / Vue 挂载卸载；Chrome 100 轮，Edge/Firefox/WebKit 各 20 轮；待创建组件卸载竞态 | `pnpm check:release --full` |
 | 发布门禁 | 报告绑定 SDK 和依赖指纹；缺失、过期、畸形、仅 truthy 的报告均拒绝；strict provider 不接受 blocked | `pnpm check:stable:selftest`、`pnpm check:stable` |
-| CI | Windows Node 22/24、Firefox/WebKit 与手动长测工作流定义 | `.github/workflows/release-check.yml`；尚需远程执行 |
+| CI | Windows Node 22/24、Firefox/WebKit 与手动长测工作流；软件渲染配置、真实像素、进程树退出、管道关闭与阶段超时证据 | `.github/workflows/release-check.yml`；Firefox/WebKit 已通过，最新 Node 22/24 的清理超时仍阻塞完整矩阵 |
 
-专项通过后仍须用最终代码重跑完整软件矩阵。开发中单项报告不能替代冻结代码的报告。XR 场景双目渲染接线、失败资源用例、压力基线与最终长测在本轮继续收尾，最终结果记录在本文末尾。
+专项通过后仍须用最终代码重跑完整软件矩阵。开发中单项报告不能替代冻结代码的报告。本轮已完成 XR 场景双目渲染接线、失败资源恢复和压力基线；实际头显覆盖另列，最终软件结果记录在本文末尾。
 
 ## 支持范围与证据边界
 
@@ -42,16 +42,29 @@
 
 以下工作量以最终软件矩阵和长测通过、没有新增阻塞缺陷为前提；设备取得之前无法承诺全量稳定版日期。
 
-| ID | 剩余交付 | 完成判据 | 依赖 / 估算 |
+| ID | 交付 | 完成判据 | 状态、依赖 / 估算 |
 | --- | --- | --- | --- |
-| S1 | 最终软件冻结与复验 | API/类型/测试、真实包、四引擎、资源、丢失上下文、原生 GPU、严格 provider 全通过且指纹一致 | 本轮推进；新缺陷先修复重跑 |
-| S2 | 30 分钟原生 GPU 联动长测 | 每 5 秒采样且帧数前进；每分钟重复 Physics/Compute/PostFX/TSL；资源受限、无未恢复错误 | S1；实际连续 30 分钟，不能沿用旧代码计时 |
+| S1 | 最终软件冻结与本机复验 | API/类型/测试、真实包、四引擎、资源、丢失上下文、原生 GPU、严格 provider 全通过且指纹一致 | 已通过本机 25 项完整软件矩阵；远程另列 C1 |
+| S2 | 30 分钟原生 GPU 联动长测 | 每 5 秒采样且帧数前进；每分钟重复 Physics/Compute/PostFX/TSL；资源受限、无未恢复错误 | 已实际通过：357 次采样、29 轮 provider 联动、约 10.6 万帧 |
 | H1 | 第二套物理 GPU / 驱动 | 不同真实 GPU/驱动运行相同包，Compute/PostFX/TSL、清理和设备失效检查通过 | 设备暂无；可用后约 0.5–1 人日，失败修复另算 |
 | H2 | 真实 XR 头显 | native WebXR、权限、参考空间/输入、真实场景双目渲染、结束与卸载通过并保留证据 | 头显暂无；可用后约 1–2 人日，兼容修复另算 |
-| C1 | 远程 CI | 同一代码版本在 GitHub Actions Node 22/24 与跨浏览器任务通过，记录 run URL | 软件冻结后约 0.5 人日；本地通过不等于远程执行 |
-| R1 | RC 安装、观察与发布核对 | 版本一致、候选包安装回归；至少 3 个工作日逐日观察，零开放发布阻塞；验证目标 registry 和 scope 发布权限 | H1/H2/C1；约 0.5–1 人日操作 + 实际观察期 |
+| C1 | 远程 CI | 同一代码版本在 GitHub Actions Node 22/24 与跨浏览器任务通过，记录 run URL | 阻塞：最新 Node 22/24 均在 Physics 业务通过后清理超时；约 0.5–1 人日定位与受控复验，未知修复另算；见下方 C1 执行计划 |
+| R1 | RC 安装、观察与发布核对 | 版本一致、候选包安装回归；完整 3 个工作日逐日观察且跨度至少 72 小时，零开放发布阻塞；验证目标 registry 和 scope 发布权限 | H1/H2/C1；约 0.5–1 人日操作 + 实际观察期 |
 
-软件验收通过后，外部验证与发布操作预计还需 **2.5–4.5 人日，加设备等待和至少 3 个工作日 RC 观察**。这不是承诺日期，也不含未来新发现缺陷的修复时间。没有第二 GPU 或头显时保持预发布。
+本机软件矩阵已通过，剩余 CI 定位、外部验证与发布操作的基础工作量为 **2.5–5 人日，加设备等待和至少 3 个工作日 RC 观察（跨度至少 72 小时）**。其中 CI 的 0.5–1 人日仅为定位与受控复验预算，不是未知缺陷的修复上限；总量也不含后续发现问题的修复时间。设备暂无且 CI 未通过，无法承诺正式稳定版日期，当前保持预发布。
+
+设备到位后 H1 与 H2 可并行验收，C1 和发布身份/scope 核验也可同期推进。R1 的最终候选版本准备先于 H1/H2，实际观察在设备与 CI 证据齐备后进行；观察跨越至少 72 小时，并保留至少 3 个不同工作日的真实记录。新发现缺陷若改变 SDK 或依赖，回到 S1/S2/C1 复验，并重新观察该候选内容。
+
+### C1：下一步软件阻塞处理
+
+1. 固定失败提交、Windows runner 镜像、Node/Chrome 版本和渲染参数，先复现 Physics 单项；对照 Node 22/24，避免同时更换多个变量。
+2. 在同一条运行时间线上采集页面报告生成、CDP 返回、报告写盘开始/结束、CDP 关闭、身份请求和原生快照的实际时刻；结合事先启动的低频系统采样区分 CPU/内存/调度、磁盘或管道阻塞。采样只涉及自有进程，不能靠猜测认定 RAF、杀毒软件或 Node 是根因。
+3. 根据证据实现最小修复，保留业务 10 项、同实例身份、真实退出/管道关闭和全部 POST 身份无 live/unknown 的判据。不得延长超时、吞掉清理错误或换旧报告获取绿色。
+4. 同一修复提交先连续完成至少 3 次定向 Physics 验收，再完成远程 Node 22/24、Firefox/WebKit 全矩阵，下载并核对产物提交、SDK 指纹和官方 SHA256；全部通过后才能批准 CI 门禁。
+
+优先完成 C1；设备暂无不阻碍软件定位。第一阶段预算 0.5–1 人日，交付根因证据与修复/复验结果；若仍不能定位，则交付带系统采样的最小复现和新的估算，不承诺这段预算内一定修复。此前无变更重跑和一次 WARP 单变量实验已失败，不继续用盲目重跑代替定位。
+
+设备可用后的执行命令、证据字段和发布权限核验见[设备与 RC 交接清单](stable-release-handoff.md)。
 
 发布操作前置条件另有实际缺口：本机对 `https://registry.npmjs.org` 执行 `npm whoami` 返回 `ENEEDAUTH`，尚未登录。最初 TLS 建连失败，复用本机已启用代理并以进程级 npm 配置路由后，审计与 registry 查询已连通；未改全局配置。未登录查询目标包返回 `E404`（不存在或没有读取权限），不能据此确认 scope 所有权或发布授权。记录在 `artifacts/release/publish-preflight.json`。本轮未登录、未上传；后续需在实际发布环境核验账号及 scope 权限。这属于发布操作前置条件，不把它混作软件测试失败。
 
@@ -88,4 +101,14 @@ pnpm check:stable
 
 ## 本轮最终复验记录
 
-最终复验正在进行。冻结代码并完成实际运行后再填写结果，不预先标记完成。
+本机完整软件矩阵 25 项均通过，`release-check.json.softwareChecksPassed === true`；Core 48 个测试文件、557 项测试通过，Node 22.23.3 另用实际二进制复跑类型、测试和 API 检查全部通过；公开 API 基线为 445。依赖审计没有已知漏洞。新增的清理回归覆盖真实子孙进程、创建时间身份、原生终止回执、畸形输出、PID 复用、CDP 归属与临时目录边界；原生快照在浏览器启动前编译预热，PRE 后请求经 PID 与实例校验的浏览器正常退出，再核对实际退出、管道关闭和 POST 全部身份。报告在尝试全部清理后才写入，清理失败不能留下通过记录。
+
+所有最终报告绑定 SDK 指纹 `be913d4c99e5021cc04943890dc12bbad77bb3e43198af0eb84a6cedeee98c05`。实际 tarball SHA256 为 `44db7b5fe9b236b2b248a415b8e2d34a8b61491dc63bd1fa24e2b4680d8323a1`，包含编译产物、声明、README 和许可证，独立安装、严格类型检查及生产构建均通过。
+
+原生 TS / Vue 的 Chrome 各 100 轮，Edge / Firefox / WebKit 各 20 轮，原生 WebGPU 各 3 轮通过。12 类加载/解码资源共 36 次真实加载通过；3 个官方复杂模型及 3 类失败恢复通过；原生 context loss、203,522 三角形压力场景及 6 项 strict WebGPU provider 工作流通过。
+
+30 分钟长测于 2026-10-22 08:58:56–09:28:58 UTC 实际运行完成。单入口耗时 1,800,833 毫秒，357 次资源/帧数采样、29 轮 Physics/Compute/PostFX/TSL 联动，无未处理浏览器异常；末次采样累计 105,992 帧。首末几何数量均为 4、纹理数量均为 2、模型/测量各 1。早先随源码修复取消的计时没有计入本次结果。
+
+远程 Firefox / WebKit 任务已通过并下载核对报告指纹。Firefox 原环境报告 `AllowWebgl2:false`；显式 ANGLE/WARP 软件配置可实际读回红色像素并完成 TS/Vue 各 20 轮，不能计为第二物理 GPU。Node 22 在此前 `a785d28` 的运行通过；同提交 Node 24 的初次执行与一次隔离重跑均在 Physics 业务 10 项通过后，出现身份接口和原生 PRE 快照超时。之后 Windows Physics 明确使用 ANGLE D3D11 WARP，实际场景已确认 WARP，但 [提交 `5febff1` 的远程实验](https://github.com/CerrorJ/Cerebro3D-SDK/actions/runs/39786274090) 中 Node 22/24 均在业务 10 项通过后清理失败：Node 22 身份验证通过，随后 PRE 约 65.6 秒超时；Node 24 身份连接约 9 秒超时，随后 PRE 约 67.2 秒超时。WARP 没有解决此阻塞，不作为已修复结论。四份产物均核对实际运行提交、官方 ZIP SHA256 和报告指纹；`remote-ci.json.ok === false`，没有用局部业务通过替代 CI 通过。全部失败日志与原报告保留，根因尚未确定。
+
+当前稳定门禁为 **12/16**，剩余为远程 CI、真实 XR、第二物理 GPU 和 RC 观察。本机软件验收完成不代表完整远程软件验收已完成。候选分支为 `stabilize/full-release-20261022`；未合并主分支、未创建正式版本 tag、未发布 npm，也未完成 RC 观察。
