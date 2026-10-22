@@ -105,18 +105,36 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
       browser: options.browser }, { tempPrefix: 'cerebro3d-consumer-browser-' })
     for (const entry of options.vue === false ? ['release.html'] : ['release.html', 'vue-release.html']) {
       const pageUrl = new URL(entry, url).toString()
-      const page = await openCdpPage(browser.debuggingUrl, 'about:blank')
-      const client = await CdpClient.connect(page.webSocketDebuggerUrl)
       const runtimeErrors = []
-      client.on('Runtime.exceptionThrown', ({ exceptionDetails }) => runtimeErrors.push(exceptionDetails.exception?.description ?? exceptionDetails.text))
+      const consoleMessages = []
+      const attempt = { entry, runtimeErrors, consoleMessages, ok: false }
+      report.runs.push(attempt)
+      let client
       try {
+        const page = await withDeadline(openCdpPage(browser.debuggingUrl, 'about:blank'), 10_000, 'Open CDP page')
+        client = await withDeadline(CdpClient.connect(page.webSocketDebuggerUrl), 10_000, 'Connect CDP page')
+        client.on('Runtime.exceptionThrown', ({ exceptionDetails }) => runtimeErrors.push(exceptionDetails.exception?.description ?? exceptionDetails.text))
+        client.on('Runtime.consoleAPICalled', (event) => {
+          if (consoleMessages.length < 500) consoleMessages.push({ type: event.type,
+            text: event.args.map((arg) => String(arg.value ?? arg.description ?? arg.type)).join(' ').slice(0, 12_000) })
+        })
         await client.send('Runtime.enable')
         await client.send('Page.enable')
         const loaded = client.waitForEvent('Page.loadEventFired', 30_000)
         await client.send('Page.navigate', { url: pageUrl })
         await loaded
+        if ((options.backend ?? 'webgl') === 'webgl') {
+          const probe = await withDeadline(client.send('Runtime.evaluate', {
+            expression: `(${probeWebGL.toString()})()`, returnByValue: true, timeout: 10_000,
+          }), 15_000, 'WebGL2 preflight')
+          if (probe.exceptionDetails) throw new Error(probe.exceptionDetails.exception?.description ?? probe.exceptionDetails.text)
+          attempt.webgl = probe.result?.value
+          if (!attempt.webgl?.webgl2 || attempt.webgl.pixel.join(',') !== '255,0,0,255' || attempt.webgl.glError !== 0) {
+            throw new Error(`WebGL2 environment preflight failed: ${JSON.stringify(attempt.webgl)}`)
+          }
+        }
         const timeout = (options.soakMs ?? 0) + (options.cycles ?? 1) * 10_000 + 60_000
-        const response = await client.send('Runtime.evaluate', {
+        const work = client.send('Runtime.evaluate', {
           expression: `(async () => {
             const started = Date.now()
             while (!window.__CEREBRO3D_RELEASE__) {
@@ -127,14 +145,31 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
           })()`,
           awaitPromise: true, returnByValue: true, timeout,
         })
-        if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text)
+        const response = await withProgressWatchdog(work, async () => {
+          const result = await withDeadline(client.send('Runtime.evaluate', {
+            expression: 'window.__CEREBRO3D_RELEASE_PROGRESS__ ?? null',
+            returnByValue: true, timeout: 2_000,
+          }), 4_000, 'Consumer progress poll')
+          if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
+          return result.result?.value ?? null
+        }, attempt.progress = {})
+        if (response.exceptionDetails) {
+          attempt.fixtureError = response.exceptionDetails
+          throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text)
+        }
         const run = response.result?.value
         if (run?.ok !== true) throw new Error('Consumer fixture did not return a successful result')
         if (runtimeErrors.length) throw new Error(`Unhandled browser errors: ${runtimeErrors.join('; ')}`)
-        report.runs.push({ entry, runtimeErrors, ...run })
+        Object.assign(attempt, run)
+      } catch (error) {
+        attempt.error = error.message
+        console.error(`Consumer CDP failure evidence: ${JSON.stringify(attempt)}`)
+        throw error
       } finally {
-        await client.send('Page.close').catch(() => {})
-        client.close()
+        if (client) {
+          await withDeadline(client.send('Page.close'), 2_000, 'Close consumer page').catch(() => {})
+          client.close()
+        }
       }
     }
     report.ok = true
@@ -155,6 +190,50 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
       }
     }
   }
+}
+
+/** Node-side deadline independent of a stalled renderer's pending evaluate. */
+export function withProgressWatchdog(work, readProgress, evidence, { pollIntervalMs = 2_000, stallTimeoutMs = 60_000 } = {}) {
+  const started = Date.now()
+  let lastProgressAt = started
+  let previous = null
+  let polling = false
+  let stopped = false
+  let timer
+  Object.assign(evidence, { pollIntervalMs, stallTimeoutMs, firstProgressMs: null, lastProgressMs: null,
+    lastProgress: null, samples: [], lastPollError: null, stalled: false })
+  const watchdog = new Promise((_, reject) => {
+    timer = setInterval(() => {
+      if (Date.now() - lastProgressAt >= stallTimeoutMs) {
+        evidence.stalled = true
+        evidence.stalledAfterMs = Date.now() - lastProgressAt
+        reject(new Error(`Consumer made no ${previous === null ? 'first ' : ''}progress for ${stallTimeoutMs}ms.`))
+        return
+      }
+      if (polling) return
+      polling = true
+      Promise.resolve().then(readProgress).then((progress) => {
+        if (stopped || progress === null || progress === undefined) return
+        const token = JSON.stringify(progress)
+        if (token !== previous) {
+          previous = token
+          lastProgressAt = Date.now()
+          const elapsedMs = lastProgressAt - started
+          evidence.firstProgressMs ??= elapsedMs
+          evidence.lastProgressMs = elapsedMs
+          evidence.lastProgress = progress
+          evidence.samples.push({ elapsedMs, progress })
+          if (evidence.samples.length > 120) evidence.samples.shift()
+        }
+      }).catch((error) => { if (!stopped) evidence.lastPollError = error.message })
+        .finally(() => { polling = false })
+    }, pollIntervalMs)
+  })
+  return Promise.race([work, watchdog]).finally(() => {
+    stopped = true
+    clearInterval(timer)
+    evidence.finishedAfterMs = Date.now() - started
+  })
 }
 
 function captureConsole(page, messages) {
