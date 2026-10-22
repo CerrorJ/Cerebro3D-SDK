@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { sdkFingerprint } from '../../../scripts/release-evidence.mjs'
+import { createChildProcessState, terminateChildProcess } from './browser-smoke-utils.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const playgroundRoot = resolve(scriptDir, '..')
@@ -88,15 +89,16 @@ async function runWorkflowStep(workflowManifest, step, fullOutput, summaryOutput
     summaryOutput,
   ]
   const startedAt = Date.now()
+  console.log(`[workflow] ${step.id} start ${new Date(startedAt).toISOString()}`)
   // A runner that crashes must not inherit a previous successful summary.
   await rm(summaryOutput, { force: true })
   await rm(fullOutput, { force: true })
-  const childResult = await runNode(args)
+  const childResult = await runWorkflowNode(args, { label: step.id })
   const summaryResult = await readJsonResult(summaryOutput)
   const childManifestResult = await readJsonResult(resolve(playgroundRoot, step.manifest))
   const durationMs = Date.now() - startedAt
 
-  return resolveWorkflowStepResult({
+  const result = resolveWorkflowStepResult({
     workflowManifest,
     step,
     childResult,
@@ -106,6 +108,8 @@ async function runWorkflowStep(workflowManifest, step, fullOutput, summaryOutput
     fullOutput,
     summaryOutput,
   })
+  console.log(`[workflow] ${step.id} complete ok=${result.ok} exit=${childResult.exitCode} closed=${childResult.closeObserved} durationMs=${durationMs}`)
+  return result
 }
 
 export function resolveWorkflowStepResult({
@@ -134,6 +138,8 @@ export function resolveWorkflowStepResult({
   const stepOk =
     summarySucceeded &&
     childResult.exitCode === 0 &&
+    !childResult.lifecycleError &&
+    !childResult.timedOut &&
     childManifestResult.ok &&
     missingSummaryFields.length === 0 &&
     strictReasons.length === 0
@@ -152,6 +158,8 @@ export function resolveWorkflowStepResult({
     reasons: [
       ...(Array.isArray(summary?.reasons) ? summary.reasons : []),
       ...(childResult.exitCode === 0 ? [] : ['runner-exit-code']),
+      ...(childResult.lifecycleError ? ['runner-lifecycle-failed'] : []),
+      ...(childResult.timedOut ? ['runner-stage-timeout'] : []),
       ...(summaryResult.ok ? [] : ['summary-read-failed']),
       ...(childManifestResult.ok ? [] : ['manifest-read-failed']),
       ...(missingSummaryFields.length > 0 ? ['summary-field-missing'] : []),
@@ -167,6 +175,7 @@ export function resolveWorkflowStepResult({
     summaryOutput,
     summary,
     exitCode: childResult.exitCode,
+    process: childResult,
   }
 }
 
@@ -212,33 +221,114 @@ function hasSummaryField(summary, field) {
   return true
 }
 
-function runNode(args) {
+export function runWorkflowNode(args, { label = 'workflow-runner', timeoutMs = 240_000, drainMs = 1_500,
+  cwd = playgroundRoot, onDiagnostic = () => {}, spawnChild = spawn } = {}) {
   return new Promise((resolvePromise) => {
-    const child = spawn(process.execPath, args, {
-      cwd: playgroundRoot,
+    const child = spawnChild(process.execPath, args, {
+      cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     })
+    const state = createChildProcessState(child)
     let stdout = ''
     let stderr = ''
+    let exitObserved = false
+    let closeObserved = false
+    let exitCode = null
+    let signal = null
+    let timedOut = false
+    let forcedStdioClose = false
+    let lifecycleError = null
+    let cleanupError = null
+    let settled = false
+    let cleaning = false
+    let drainTimer
+    let closeTimer
+    const startedAt = Date.now()
+    const events = []
+    const outputDrains = new Set()
+    const forwardOutput = (source, destination, chunk) => {
+      if (!destination.write(chunk)) {
+        source.pause()
+        const resume = () => { outputDrains.delete(cleanup); if (!source.destroyed) source.resume() }
+        const cleanup = () => destination.removeListener('drain', resume)
+        outputDrains.add(cleanup)
+        destination.once('drain', resume)
+      }
+    }
+    const diagnose = (event, detail = {}) => {
+      const record = { event, at: new Date().toISOString(), elapsedMs: Date.now() - startedAt, pid: child.pid ?? null, ...detail }
+      if (events.length < 100) events.push(record)
+      console.log(`[workflow] ${label} ${event} ${JSON.stringify(record)}`)
+      try { onDiagnostic(record) } catch { /* Logging callbacks do not own the child. */ }
+    }
+    const finish = () => {
+      if (settled || cleaning) return
+      settled = true
+      clearTimeout(stageTimer)
+      clearTimeout(drainTimer)
+      clearTimeout(closeTimer)
+      for (const cleanup of outputDrains) cleanup()
+      outputDrains.clear()
+      resolvePromise({ exitCode: timedOut ? 1 : exitCode ?? 1, signal, exitObserved, closeObserved,
+        timedOut, forcedStdioClose, lifecycleError, cleanupError, pid: child.pid ?? null,
+        stdout, stderr, events, elapsedMs: Date.now() - startedAt })
+    }
+    const terminate = async () => {
+      if (cleaning) return
+      cleaning = true
+      try { await terminateChildProcess(child, state) }
+      catch (error) {
+        cleanupError = error instanceof Error ? error.message : String(error)
+        lifecycleError ??= 'Owned runner cleanup failed.'
+        diagnose('cleanup-failed', { error: cleanupError })
+      } finally { cleaning = false; finish() }
+    }
+    const stageTimer = setTimeout(() => {
+      timedOut = true
+      lifecycleError = `Runner stage exceeded ${timeoutMs}ms without a confirmed exit.`
+      diagnose('stage-timeout', { timeoutMs })
+      void terminate()
+    }, timeoutMs)
 
     child.stdout?.setEncoding('utf8')
     child.stderr?.setEncoding('utf8')
     child.stdout?.on('data', (chunk) => {
-      stdout += chunk
+      stdout = (stdout + chunk).slice(-65_536)
+      forwardOutput(child.stdout, process.stdout, chunk)
     })
     child.stderr?.on('data', (chunk) => {
-      stderr += chunk
+      stderr = (stderr + chunk).slice(-65_536)
+      forwardOutput(child.stderr, process.stderr, chunk)
     })
+    child.on('spawn', () => diagnose('spawn'))
     child.on('error', (error) => {
-      resolvePromise({ exitCode: 1, stdout, stderr: `${stderr}\n${error.message}` })
+      lifecycleError = `Runner process error: ${error.message}`
+      diagnose('process-error', { error: error.message })
+      // Spawn errors have no exit event; close still confirms owned pipe teardown.
+      if (closeObserved) finish()
     })
-    child.on('close', (exitCode) => {
-      resolvePromise({
-        exitCode: exitCode ?? 1,
-        stdout,
-        stderr,
-      })
+    child.on('exit', (code, exitSignal) => {
+      exitObserved = true
+      exitCode = code
+      signal = exitSignal
+      clearTimeout(stageTimer)
+      diagnose('exit', { exitCode, signal })
+      drainTimer = setTimeout(() => {
+        if (closeObserved) return
+        forcedStdioClose = true
+        lifecycleError ??= `Runner exited but owned stdio did not close within ${drainMs}ms.`
+        diagnose('stdio-drain-timeout', { drainMs, exitCode, signal })
+        child.stdout?.destroy()
+        child.stderr?.destroy()
+        closeTimer = setTimeout(() => { void terminate() }, 2_000)
+      }, drainMs)
+    })
+    child.on('close', (code, closeSignal) => {
+      closeObserved = true
+      if (!exitObserved) { exitCode = code; signal = closeSignal; lifecycleError ??= 'Runner closed without an exit event.' }
+      diagnose('close', { exitCode: code, signal: closeSignal })
+      finish()
     })
   })
 }

@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 
-import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  CdpClient,
+  formatRuntimeException,
+  launchBrowser,
+  launchPlaygroundServer,
+  openCdpPage,
+  waitForHttpOk,
+  writeJsonArtifact,
+} from './browser-smoke-utils.mjs'
 import {
   evaluateProviderResultCoverageGate,
   evaluateProviderSmokeReport,
@@ -38,14 +43,18 @@ async function main() {
 
   try {
     if (options.serve) {
-      const server = await launchPlaygroundServer(options)
+      const server = await launchPlaygroundServer(options, playgroundRoot)
 
       serverCleanup = server.cleanup
+      await waitForHttpOk(smokeUrl, options.timeoutMs, server.state)
     }
 
     const session = options.debuggingUrl
       ? { debuggingUrl: options.debuggingUrl, cleanup }
-      : await launchBrowser(options)
+      : await launchBrowser(options, {
+          tempPrefix: 'cerebro3d-provider-smoke-',
+          createArgs: createProviderBrowserLaunchArgs,
+        })
 
     cleanup = session.cleanup
 
@@ -115,58 +124,15 @@ async function main() {
       client.close()
     }
   } finally {
-    if (!options.keepBrowser) {
-      await cleanup()
-    }
-
-    if (options.serve) {
-      await serverCleanup()
+    try {
+      if (!options.keepBrowser) await cleanup()
+    } finally {
+      if (options.serve) await serverCleanup()
     }
   }
 }
 
-async function launchPlaygroundServer(options) {
-  const viteBin = resolve(playgroundRoot, 'node_modules/vite/bin/vite.js')
-
-  if (!fileExists(viteBin)) {
-    throw new Error(`Unable to locate Vite CLI at ${viteBin}.`)
-  }
-
-  const serverUrl = new URL(options.url)
-  const host = serverUrl.hostname || '127.0.0.1'
-  const port = serverUrl.port || (serverUrl.protocol === 'https:' ? '443' : '80')
-  const child = spawn(
-    process.execPath,
-    [viteBin, '--host', host, '--port', port, '--strictPort'],
-    {
-      cwd: playgroundRoot,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    }
-  )
-  const state = createChildProcessState(child)
-
-  await waitForHttp(options.url, options.timeoutMs, () => state)
-
-  return {
-    cleanup: async () => {
-      child.kill()
-      await wait(500)
-    },
-  }
-}
-
-async function launchBrowser(options) {
-  const browserPath = options.browser ?? findBrowserExecutable()
-
-  if (!browserPath) {
-    throw new Error(
-      'Unable to locate Chrome or Edge. Pass --browser <path> or --debugging-url <url>.'
-    )
-  }
-
-  const userDataDir = await mkdtemp(join(tmpdir(), 'cerebro3d-provider-smoke-'))
-  const debuggingUrl = `http://127.0.0.1:${options.debugPort}`
+function createProviderBrowserLaunchArgs(options, userDataDir) {
   const args = [
     `--remote-debugging-port=${options.debugPort}`,
     '--remote-debugging-address=127.0.0.1',
@@ -177,52 +143,9 @@ async function launchBrowser(options) {
     '--disable-extensions',
     '--disable-gpu',
   ]
-
-  if (!options.headed) {
-    args.push('--headless=new')
-  }
-
+  if (!options.headed) args.push('--headless=new')
   args.push('about:blank')
-
-  const child = spawn(browserPath, args, {
-    stdio: ['ignore', 'ignore', 'pipe'],
-    windowsHide: true,
-  })
-  const state = createChildProcessState(child)
-
-  await waitForCdp(debuggingUrl, options.timeoutMs, () => state)
-
-  return {
-    debuggingUrl,
-    cleanup: async () => {
-      child.kill()
-      await wait(500)
-      await rm(userDataDir, { recursive: true, force: true })
-    },
-  }
-}
-
-async function openCdpPage(debuggingUrl, url) {
-  const encodedUrl = encodeURIComponent(url)
-  let response = await fetch(`${debuggingUrl}/json/new?${encodedUrl}`, {
-    method: 'PUT',
-  })
-
-  if (!response.ok && response.status === 405) {
-    response = await fetch(`${debuggingUrl}/json/new?${encodedUrl}`)
-  }
-
-  if (!response.ok) {
-    throw new Error(`Unable to open CDP page: ${response.status} ${response.statusText}`)
-  }
-
-  const page = await response.json()
-
-  if (!page.webSocketDebuggerUrl) {
-    throw new Error('CDP did not return a page websocket URL.')
-  }
-
-  return page
+  return args
 }
 
 async function runProviderSmokeInPage(client, options, url) {
@@ -312,164 +235,6 @@ function parseBrowserJsonResult(value) {
   }
 
   return JSON.parse(value)
-}
-
-async function waitForCdp(debuggingUrl, timeoutMs, getBrowserState) {
-  const startedAt = Date.now()
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const browserState = getBrowserState?.()
-
-    if (browserState?.exited) {
-      throw new Error(formatExitedProcessError('Browser', browserState))
-    }
-
-    try {
-      const response = await fetch(`${debuggingUrl}/json/version`)
-
-      if (response.ok) {
-        return
-      }
-    } catch {
-      // Chrome 进程已启动不代表 CDP 端口已就绪，按超时窗口继续等待。
-    }
-
-    await wait(100)
-  }
-
-  throw new Error(`Timed out waiting for CDP endpoint at ${debuggingUrl}.`)
-}
-
-async function waitForHttp(url, timeoutMs, getServerState) {
-  const startedAt = Date.now()
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const serverState = getServerState?.()
-
-    if (serverState?.exited) {
-      throw new Error(formatExitedProcessError('Playground server', serverState))
-    }
-
-    try {
-      const response = await fetch(url)
-
-      if (response.ok) {
-        return
-      }
-    } catch {
-      // Vite dev server 可能仍在初始化，HTTP ready 后再继续。
-    }
-
-    await wait(100)
-  }
-
-  throw new Error(`Timed out waiting for playground server at ${url}.`)
-}
-
-class CdpClient {
-  static connect(webSocketUrl) {
-    return new Promise((resolve, reject) => {
-      const socket = new WebSocket(webSocketUrl)
-      const client = new CdpClient(socket)
-
-      socket.addEventListener('open', () => resolve(client), { once: true })
-      socket.addEventListener(
-        'error',
-        () => reject(new Error('Unable to connect to CDP websocket.')),
-        { once: true }
-      )
-    })
-  }
-
-  constructor(socket) {
-    this.socket = socket
-    this.nextId = 1
-    this.pending = new Map()
-    this.eventWaiters = new Map()
-
-    socket.addEventListener('message', (event) => {
-      this.handleMessage(event.data)
-    })
-  }
-
-  send(method, params = {}) {
-    const id = this.nextId++
-    const payload = JSON.stringify({ id, method, params })
-
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
-      this.socket.send(payload)
-    })
-  }
-
-  waitForEvent(method, timeoutMs) {
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.removeEventWaiter(method, waiter)
-        reject(new Error(`Timed out waiting for CDP event ${method}.`))
-      }, timeoutMs)
-      const waiter = {
-        resolve: (params) => {
-          clearTimeout(timeout)
-          resolve(params)
-        },
-      }
-      const waiters = this.eventWaiters.get(method) ?? []
-
-      waiters.push(waiter)
-      this.eventWaiters.set(method, waiters)
-    })
-  }
-
-  close() {
-    this.socket.close()
-  }
-
-  handleMessage(raw) {
-    const message = JSON.parse(raw)
-
-    if (message.id) {
-      const pending = this.pending.get(message.id)
-
-      if (!pending) {
-        return
-      }
-
-      this.pending.delete(message.id)
-
-      if (message.error) {
-        pending.reject(new Error(message.error.message))
-        return
-      }
-
-      pending.resolve(message.result)
-      return
-    }
-
-    if (message.method) {
-      const waiters = this.eventWaiters.get(message.method)
-      const waiter = waiters?.shift()
-
-      if (waiters?.length === 0) {
-        this.eventWaiters.delete(message.method)
-      }
-
-      waiter?.resolve(message.params ?? {})
-    }
-  }
-
-  removeEventWaiter(method, waiter) {
-    const waiters = this.eventWaiters.get(method)
-
-    if (!waiters) {
-      return
-    }
-
-    this.eventWaiters.set(
-      method,
-      waiters.filter((item) => item !== waiter)
-    )
-  }
 }
 
 function parseArgs(args) {
@@ -587,47 +352,6 @@ function readBackend(value) {
   }
 
   return value
-}
-
-function findBrowserExecutable() {
-  const candidates =
-    process.platform === 'win32'
-      ? [
-          join(process.env.PROGRAMFILES ?? '', 'Google/Chrome/Application/chrome.exe'),
-          join(
-            process.env['PROGRAMFILES(X86)'] ?? '',
-            'Google/Chrome/Application/chrome.exe'
-          ),
-          join(process.env.LOCALAPPDATA ?? '', 'Google/Chrome/Application/chrome.exe'),
-          join(process.env.PROGRAMFILES ?? '', 'Microsoft/Edge/Application/msedge.exe'),
-          join(
-            process.env['PROGRAMFILES(X86)'] ?? '',
-            'Microsoft/Edge/Application/msedge.exe'
-          ),
-        ]
-      : process.platform === 'darwin'
-        ? [
-            '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-            '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-          ]
-        : [
-            '/usr/bin/google-chrome',
-            '/usr/bin/google-chrome-stable',
-            '/usr/bin/chromium',
-            '/usr/bin/chromium-browser',
-            '/usr/bin/microsoft-edge',
-          ]
-
-  return candidates.find((candidate) => candidate && basename(candidate) && fileExists(candidate))
-}
-
-function fileExists(path) {
-  return existsSync(path)
-}
-
-async function writeJsonArtifact(outputPath, payload) {
-  await mkdir(dirname(outputPath), { recursive: true })
-  await writeFile(outputPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
 }
 
 export function createSummaryOutput(output) {
@@ -1067,43 +791,6 @@ function createDebugSummary(state) {
     recentErrors: Number(counters.recentErrors ?? 0),
     recentDegradations: Number(counters.recentDegradations ?? 0),
   }
-}
-
-function createChildProcessState(child) {
-  const state = {
-    exited: false,
-    exitCode: null,
-    stderr: '',
-  }
-
-  child.stderr?.setEncoding('utf8')
-  child.stderr?.on('data', (chunk) => {
-    state.stderr += chunk
-  })
-  child.on('exit', (code) => {
-    state.exited = true
-    state.exitCode = code
-  })
-
-  return state
-}
-
-function formatExitedProcessError(label, state) {
-  const detail = state.stderr?.trim()
-  const suffix = detail ? `\n${detail}` : ''
-
-  return `${label} exited before it became ready with code ${state.exitCode}.${suffix}`
-}
-
-function formatRuntimeException(exceptionDetails) {
-  const description = exceptionDetails.exception?.description
-  const text = exceptionDetails.text
-
-  return description || text || 'Runtime.evaluate failed in the browser.'
-}
-
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function printHelp() {

@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { CdpClient, launchBrowser as launchManagedBrowser, launchPlaygroundServer as launchManagedServer, waitForHttpOk } from './browser-smoke-utils.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const playgroundRoot = resolve(scriptDir, '..')
@@ -90,94 +89,39 @@ async function main() {
         process.exitCode = runOutcome.suggestedExitCode
       }
     } finally {
-      client.close()
+      await client.close()
     }
   } finally {
-    if (!options.keepBrowser) {
-      await cleanup()
-    }
-
-    if (options.serve) {
-      await serverCleanup()
+    try {
+      if (!options.keepBrowser) await cleanup()
+    } finally {
+      if (options.serve) await serverCleanup()
     }
   }
 }
 
 async function launchPlaygroundServer(options) {
-  const viteBin = resolve(playgroundRoot, 'node_modules/vite/bin/vite.js')
-
-  if (!fileExists(viteBin)) {
-    throw new Error(`Unable to locate Vite CLI at ${viteBin}.`)
-  }
-
-  const serverUrl = new URL(options.url)
-  const host = serverUrl.hostname || '127.0.0.1'
-  const port = serverUrl.port || (serverUrl.protocol === 'https:' ? '443' : '80')
-  const child = spawn(
-    process.execPath,
-    [viteBin, '--host', host, '--port', port, '--strictPort'],
-    {
-      cwd: playgroundRoot,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    }
-  )
-  const state = createChildProcessState(child)
-
-  await waitForHttp(options.url, options.timeoutMs, () => state)
-
-  return {
-    cleanup: async () => {
-      child.kill()
-      await wait(500)
-    },
+  const server = await launchManagedServer(options, playgroundRoot)
+  try {
+    await waitForHttpOk(options.url, options.timeoutMs, server.state)
+    return server
+  } catch (error) {
+    await server.cleanup()
+    throw error
   }
 }
 
 async function launchBrowser(options) {
-  const browserPath = options.browser ?? findBrowserExecutable()
-
-  if (!browserPath) {
-    throw new Error(
-      'Unable to locate Chrome or Edge. Pass --browser <path> or --debugging-url <url>.'
-    )
-  }
-
-  const userDataDir = await mkdtemp(join(tmpdir(), 'cerebro3d-physics-hardening-'))
-  const debuggingUrl = `http://127.0.0.1:${options.debugPort}`
-  const args = [
-    `--remote-debugging-port=${options.debugPort}`,
-    '--remote-debugging-address=127.0.0.1',
-    `--user-data-dir=${userDataDir}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    '--disable-extensions',
-    '--disable-gpu',
-  ]
-
-  if (!options.headed) {
-    args.push('--headless=new')
-  }
-
-  args.push('about:blank')
-
-  const child = spawn(browserPath, args, {
-    stdio: ['ignore', 'ignore', 'pipe'],
-    windowsHide: true,
+  return launchManagedBrowser({ ...options, browser: options.browser ?? findBrowserExecutable() }, {
+    tempPrefix: 'cerebro3d-physics-hardening-',
+    createArgs: (launchOptions, userDataDir) => [
+      `--remote-debugging-port=${launchOptions.debugPort}`,
+      '--remote-debugging-address=127.0.0.1', `--user-data-dir=${userDataDir}`,
+      '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+      '--disable-extensions', '--disable-gpu',
+      ...(!launchOptions.headed ? ['--headless=new'] : []), 'about:blank',
+    ],
   })
-  const state = createChildProcessState(child)
-
-  await waitForCdp(debuggingUrl, options.timeoutMs, () => state)
-
-  return {
-    debuggingUrl,
-    cleanup: async () => {
-      child.kill()
-      await wait(500)
-      await rm(userDataDir, { recursive: true, force: true })
-    },
-  }
 }
 
 async function openCdpPage(debuggingUrl, url) {
@@ -425,164 +369,6 @@ function parseBrowserJsonResult(value) {
   return JSON.parse(value)
 }
 
-async function waitForCdp(debuggingUrl, timeoutMs, getBrowserState) {
-  const startedAt = Date.now()
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const browserState = getBrowserState?.()
-
-    if (browserState?.exited) {
-      throw new Error(formatExitedProcessError('Browser', browserState))
-    }
-
-    try {
-      const response = await fetch(`${debuggingUrl}/json/version`)
-
-      if (response.ok) {
-        return
-      }
-    } catch {
-      // Chrome 进程已启动不代表 CDP 端口已就绪，按超时窗口继续等待。
-    }
-
-    await wait(100)
-  }
-
-  throw new Error(`Timed out waiting for CDP endpoint at ${debuggingUrl}.`)
-}
-
-async function waitForHttp(url, timeoutMs, getServerState) {
-  const startedAt = Date.now()
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const serverState = getServerState?.()
-
-    if (serverState?.exited) {
-      throw new Error(formatExitedProcessError('Playground server', serverState))
-    }
-
-    try {
-      const response = await fetch(url)
-
-      if (response.ok) {
-        return
-      }
-    } catch {
-      // Vite dev server 可能仍在初始化，HTTP ready 后再继续。
-    }
-
-    await wait(100)
-  }
-
-  throw new Error(`Timed out waiting for playground server at ${url}.`)
-}
-
-class CdpClient {
-  static connect(webSocketUrl) {
-    return new Promise((resolve, reject) => {
-      const socket = new WebSocket(webSocketUrl)
-      const client = new CdpClient(socket)
-
-      socket.addEventListener('open', () => resolve(client), { once: true })
-      socket.addEventListener(
-        'error',
-        () => reject(new Error('Unable to connect to CDP websocket.')),
-        { once: true }
-      )
-    })
-  }
-
-  constructor(socket) {
-    this.socket = socket
-    this.nextId = 1
-    this.pending = new Map()
-    this.eventWaiters = new Map()
-
-    socket.addEventListener('message', (event) => {
-      this.handleMessage(event.data)
-    })
-  }
-
-  send(method, params = {}) {
-    const id = this.nextId++
-    const payload = JSON.stringify({ id, method, params })
-
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
-      this.socket.send(payload)
-    })
-  }
-
-  waitForEvent(method, timeoutMs) {
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.removeEventWaiter(method, waiter)
-        reject(new Error(`Timed out waiting for CDP event ${method}.`))
-      }, timeoutMs)
-      const waiter = {
-        resolve: (params) => {
-          clearTimeout(timeout)
-          resolve(params)
-        },
-      }
-      const waiters = this.eventWaiters.get(method) ?? []
-
-      waiters.push(waiter)
-      this.eventWaiters.set(method, waiters)
-    })
-  }
-
-  close() {
-    this.socket.close()
-  }
-
-  handleMessage(raw) {
-    const message = JSON.parse(raw)
-
-    if (message.id) {
-      const pending = this.pending.get(message.id)
-
-      if (!pending) {
-        return
-      }
-
-      this.pending.delete(message.id)
-
-      if (message.error) {
-        pending.reject(new Error(message.error.message))
-        return
-      }
-
-      pending.resolve(message.result)
-      return
-    }
-
-    if (message.method) {
-      const waiters = this.eventWaiters.get(message.method)
-      const waiter = waiters?.shift()
-
-      if (waiters?.length === 0) {
-        this.eventWaiters.delete(message.method)
-      }
-
-      waiter?.resolve(message.params ?? {})
-    }
-  }
-
-  removeEventWaiter(method, waiter) {
-    const waiters = this.eventWaiters.get(method)
-
-    if (!waiters) {
-      return
-    }
-
-    this.eventWaiters.set(
-      method,
-      waiters.filter((item) => item !== waiter)
-    )
-  }
-}
-
 function parseArgs(args) {
   const options = {
     url: DEFAULT_PLAYGROUND_URL,
@@ -727,32 +513,6 @@ function fileExists(path) {
 async function writeJsonArtifact(outputPath, payload) {
   await mkdir(dirname(outputPath), { recursive: true })
   await writeFile(outputPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
-}
-
-function createChildProcessState(child) {
-  const state = {
-    exited: false,
-    exitCode: null,
-    stderr: '',
-  }
-
-  child.stderr?.setEncoding('utf8')
-  child.stderr?.on('data', (chunk) => {
-    state.stderr += chunk
-  })
-  child.on('exit', (code) => {
-    state.exited = true
-    state.exitCode = code
-  })
-
-  return state
-}
-
-function formatExitedProcessError(label, state) {
-  const detail = state.stderr?.trim()
-  const suffix = detail ? `\n${detail}` : ''
-
-  return `${label} exited before it became ready with code ${state.exitCode}.${suffix}`
 }
 
 function formatRuntimeException(exceptionDetails) {

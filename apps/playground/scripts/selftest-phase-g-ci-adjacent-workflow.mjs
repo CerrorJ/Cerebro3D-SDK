@@ -4,10 +4,13 @@ import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import {
   resolveMissingSummaryFields,
   resolveWorkflowStepResult,
   evaluateStrictSummary,
+  runWorkflowNode,
 } from './run-phase-g-ci-adjacent-workflow.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -261,6 +264,54 @@ assertEqual(evaluateStrictSummary({ ok: true, expectedBlocked: true, counts: { p
 assertEqual(evaluateStrictSummary({ ok: true }).includes('strict-counts-not-passing'), true, 'Strict gate must reject missing counts.')
 assertEqual(evaluateStrictSummary({ counts: { passed: 0, failed: 0, blocked: 0, total: 0 } }).includes('strict-counts-not-passing'), true, 'Strict gate must reject empty runs.')
 assertEqual(evaluateStrictSummary({ counts: { passed: 3, failed: 0, blocked: 0, total: 4 } }).includes('strict-counts-not-passing'), true, 'Strict gate must reject inconsistent totals.')
+
+const normalEvents = []
+const normalChild = await runWorkflowNode(['-e', "process.stdout.write('wrapper-normal-output\\n')"], {
+  label: 'selftest-normal', timeoutMs: 5_000, drainMs: 100, onDiagnostic: (event) => normalEvents.push(event.event),
+})
+assertEqual(normalChild.exitCode, 0, 'Expected the real normal child exit code.')
+assertEqual(normalChild.exitObserved && normalChild.closeObserved, true, 'Normal child must confirm both exit and close.')
+assertEqual(normalChild.lifecycleError, null, 'Normal child must not require forced stdio teardown.')
+assertEqual(normalEvents.join(','), 'spawn,exit,close', 'Expected real-time ordered child lifecycle diagnostics.')
+assertEqual(normalChild.stdout.includes('wrapper-normal-output'), true, 'Expected bounded output evidence.')
+
+// Model exit-before-close deterministically across Windows pipe implementations.
+// This verifies the wrapper state machine, not the remote incident's root cause.
+const retainedPipeChild = await runWorkflowNode([], { label: 'selftest-held-pipe', timeoutMs: 5_000, drainMs: 50,
+  spawnChild: () => {
+    const child = new EventEmitter()
+    child.stdout = new PassThrough()
+    child.stderr = new PassThrough()
+    let closedStreams = 0
+    for (const stream of [child.stdout, child.stderr]) stream.on('close', () => {
+      if (++closedStreams === 2) child.emit('close', 0, null)
+    })
+    queueMicrotask(() => { child.emit('spawn'); child.emit('exit', 0, null) })
+    return child
+  },
+})
+assertEqual(retainedPipeChild.exitCode, 0, 'An exited runner retains its actual zero exit code for diagnostics.')
+assertEqual(retainedPipeChild.exitObserved, true, 'Held stdio must not be mistaken for a live parent runner.')
+assertEqual(retainedPipeChild.closeObserved, true, 'Owned pipe destruction must permit close to settle.')
+assertEqual(retainedPipeChild.forcedStdioClose, true, 'Expected a grandchild-held pipe to trigger bounded drain.')
+assertEqual(Boolean(retainedPipeChild.lifecycleError), true, 'Forced stdio destruction must remain a lifecycle failure.')
+const greenSummary = { outputSchemaVersion: 1, ok: true, suggestedExitCode: 0, reasons: [] }
+const lifecycleFailure = resolveWorkflowStepResult({
+  workflowManifest: sampleWorkflowManifest, step: sampleStep, childResult: retainedPipeChild,
+  summaryResult: { ok: true, value: greenSummary },
+  childManifestResult: { ok: true, value: { summaryFields: Object.keys(greenSummary) } },
+  durationMs: retainedPipeChild.elapsedMs, fullOutput: 'test.full.json', summaryOutput: 'test.summary.json',
+})
+assertEqual(lifecycleFailure.ok, false, 'A green summary cannot override a child lifecycle failure.')
+assertEqual(lifecycleFailure.reasons.includes('runner-lifecycle-failed'), true, 'Expected explicit lifecycle failure reason.')
+
+const timedOutChild = await runWorkflowNode(['-e', 'setInterval(() => {}, 1000)'], {
+  label: 'selftest-timeout', timeoutMs: 100, drainMs: 100,
+})
+assertEqual(timedOutChild.timedOut, true, 'A permanently active runner must reach the stage deadline.')
+assertEqual(timedOutChild.exitCode !== 0, true, 'A stage timeout must never become successful.')
+assertEqual(timedOutChild.exitObserved && timedOutChild.closeObserved, true, 'Shared owned-process cleanup must confirm exit and close.')
+assertEqual(timedOutChild.cleanupError, null, 'Expected successful shared cleanup of the timed-out test child.')
 
 console.log('Phase G CI-adjacent workflow selftest passed.')
 

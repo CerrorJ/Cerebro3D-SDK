@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 
+const trackedChildren = new WeakMap()
+const childCleanups = new WeakMap()
+
 export async function launchPlaygroundServer(options, playgroundRoot) {
   const viteBin = resolve(playgroundRoot, 'node_modules/vite/bin/vite.js')
 
@@ -49,8 +52,8 @@ export async function launchBrowser(options, config) {
   try {
     await waitForCdp(debuggingUrl, options.timeoutMs, state)
   } catch (error) {
-    await terminateChildProcess(child, state)
-    await removeBrowserProfile(userDataDir, config.tempPrefix)
+    try { await terminateChildProcess(child, state) }
+    finally { await removeBrowserProfile(userDataDir, config.tempPrefix) }
     throw error
   }
 
@@ -139,10 +142,27 @@ export class CdpClient {
   static async connect(webSocketUrl) {
     const socket = new WebSocket(webSocketUrl)
     const client = new CdpClient(socket)
-    await new Promise((resolvePromise, rejectPromise) => {
-      socket.addEventListener('open', resolvePromise, { once: true })
-      socket.addEventListener('error', rejectPromise, { once: true })
-    })
+    try {
+      await new Promise((resolvePromise, rejectPromise) => {
+        const finish = (error) => {
+          clearTimeout(timer)
+          socket.removeEventListener('open', opened)
+          socket.removeEventListener('error', failed)
+          socket.removeEventListener('close', failed)
+          if (error) rejectPromise(error)
+          else resolvePromise()
+        }
+        const opened = () => finish()
+        const failed = () => finish(new Error('Unable to connect to CDP websocket.'))
+        const timer = setTimeout(() => finish(new Error('CDP websocket connection timed out.')), 15_000)
+        socket.addEventListener('open', opened, { once: true })
+        socket.addEventListener('error', failed, { once: true })
+        socket.addEventListener('close', failed, { once: true })
+      })
+    } catch (error) {
+      await client.close()
+      throw error
+    }
     socket.addEventListener('message', (event) => client.handleMessage(event.data))
     socket.addEventListener('close', () => client.rejectPending(new Error('CDP connection closed.')))
     socket.addEventListener('error', () => client.rejectPending(new Error('CDP connection failed.')))
@@ -170,7 +190,8 @@ export class CdpClient {
         resolve: (value) => { clearTimeout(timeout); resolvePromise(value) },
         reject: (error) => { clearTimeout(timeout); rejectPromise(error) },
       })
-      this.socket.send(payload)
+      try { this.socket.send(payload) }
+      catch (error) { this.pending.delete(id); clearTimeout(timeout); rejectPromise(error) }
     })
   }
 
@@ -196,7 +217,18 @@ export class CdpClient {
 
   close() {
     this.rejectPending(new Error('CDP client closed.'))
-    this.socket.close()
+    this.eventListeners.clear()
+    if (this.socket.readyState === WebSocket.CLOSED) return Promise.resolve()
+    return new Promise((resolvePromise) => {
+      const finish = () => {
+        clearTimeout(timer)
+        this.socket.removeEventListener('close', finish)
+        resolvePromise()
+      }
+      const timer = setTimeout(finish, 1_000)
+      this.socket.addEventListener('close', finish, { once: true })
+      try { this.socket.close() } catch { finish() }
+    })
   }
 
   on(method, listener) {
@@ -312,10 +344,13 @@ export function findBrowserExecutable() {
 }
 
 export function createChildProcessState(child) {
-  const state = { exited: false, exitCode: null, signal: null, stderr: '' }
+  const state = { exited: false, closed: false, exitCode: null, signal: null, stderr: '' }
+  trackedChildren.set(child, state)
+  // Drain both pipes: an unread Vite stdout can fill its OS pipe and block exit.
+  child.stdout?.resume()
   child.stderr?.setEncoding('utf8')
   child.stderr?.on('data', (chunk) => {
-    state.stderr += chunk
+    state.stderr = (state.stderr + chunk).slice(-64_000)
   })
   child.on('exit', (exitCode, signal) => {
     state.exited = true
@@ -327,16 +362,147 @@ export function createChildProcessState(child) {
     state.exitCode = -1
     state.stderr += error.message
   })
+  child.on('close', () => { state.closed = true })
   return state
 }
 
-export async function terminateChildProcess(child, state) {
-  if (!child.killed && !state.exited) {
-    child.kill()
-  }
+export function terminateChildProcess(child, state) {
+  if (trackedChildren.get(child) !== state) return Promise.reject(new Error('Refusing to terminate an untracked child process.'))
+  if (childCleanups.has(child)) return childCleanups.get(child)
+  const cleanup = terminateOwnedProcessTree(child, state)
+  childCleanups.set(child, cleanup)
+  return cleanup
+}
 
-  await Promise.race([waitForChildExit(child, state), wait(2_000)])
-  child.unref?.()
+async function terminateOwnedProcessTree(child, state) {
+  if (state.closed) {
+    destroyChildStdio(child)
+    if (child.pid !== undefined && !state.cleanupVerification) {
+      throw new Error('Owned child closed before process-tree inventory; descendants cannot be verified safely.')
+    }
+    return
+  }
+  const pid = child.pid
+  let ownedPids = []
+  let failure
+  try {
+    if (pid !== undefined) {
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) throw new Error('Invalid owned child PID.')
+      if (state.exited) throw new Error('Owned child exited before process-tree inventory; descendants cannot be verified safely.')
+      ownedPids = await snapshotProcessTree(pid)
+      // Never reuse an exited child's numeric PID as authority over a new process.
+      if (state.exited) throw new Error('Owned child exited during process-tree inventory; refusing stale-PID cleanup.')
+      if (!state.exited) {
+        if (process.platform === 'win32') {
+          // Kill while the owned parent still exists: killing only Chrome's
+          // parent first can orphan renderers which retain inherited pipe handles.
+          try { await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F']) }
+          catch (error) { if (ownedPids.some(processExists)) throw error }
+        } else {
+          for (const ownedPid of [...ownedPids].reverse()) {
+            try { process.kill(ownedPid, 'SIGTERM') } catch (error) { if (error.code !== 'ESRCH') throw error }
+          }
+        }
+      }
+      let survivors = await waitForProcessesExit(ownedPids, 2_000)
+      if (survivors.length && process.platform !== 'win32' && !state.exited) {
+        for (const ownedPid of survivors) {
+          try { process.kill(ownedPid, 'SIGKILL') } catch (error) { if (error.code !== 'ESRCH') throw error }
+        }
+        survivors = await waitForProcessesExit(survivors, 2_000)
+      }
+      if (survivors.length) throw new Error(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
+    }
+  } catch (error) {
+    failure = error
+    // A failed inventory must not skip killing the known, still-owned child.
+    if (!state.exited) {
+      try { child.kill('SIGKILL') } catch { /* Preserve the cleanup failure. */ }
+    }
+  } finally {
+    // 'exit' does not imply inherited stdio has closed. Explicitly release only
+    // this child's streams, then wait for the actual close event.
+    destroyChildStdio(child)
+  }
+  await waitForProcessClose(child, state, 2_000)
+  if (!state.closed) {
+    child.unref?.()
+    throw failure ?? new Error(`Owned process ${pid ?? 'spawn failure'} did not close after termination.`)
+  }
+  if (failure) throw failure
+  state.cleanupVerification = { rootPid: pid ?? null, ownedPids, closed: true, verifiedAt: new Date().toISOString() }
+}
+
+function destroyChildStdio(child) {
+  child.stdin?.destroy()
+  child.stdout?.destroy()
+  child.stderr?.destroy()
+}
+
+async function snapshotProcessTree(pid) {
+  const output = process.platform === 'win32'
+    ? await cleanupCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId,$_.ParentProcessId }"])
+    : await cleanupCommand('ps', ['-eo', 'pid=,ppid='])
+  const rows = output.trim().split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number))
+  const owned = new Set([pid])
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const [childPid, parentPid] of rows) {
+      if (Number.isSafeInteger(childPid) && childPid > 0 && owned.has(parentPid) && !owned.has(childPid)) {
+        owned.add(childPid)
+        changed = true
+      }
+    }
+  }
+  return [...owned]
+}
+
+function processExists(pid) {
+  try { process.kill(pid, 0); return true }
+  catch (error) { if (error.code === 'ESRCH') return false; throw error }
+}
+
+async function waitForProcessesExit(pids, timeoutMs) {
+  const deadline = Date.now() + timeoutMs
+  let survivors = pids.filter(processExists)
+  while (survivors.length && Date.now() < deadline) {
+    await wait(50)
+    survivors = survivors.filter(processExists)
+  }
+  return survivors
+}
+
+function waitForProcessClose(child, state, timeoutMs) {
+  if (state.closed) return Promise.resolve()
+  return new Promise((resolvePromise) => {
+    const finish = () => { clearTimeout(timer); child.off('close', finish); resolvePromise() }
+    const timer = setTimeout(finish, timeoutMs)
+    child.once('close', finish)
+  })
+}
+
+function cleanupCommand(command, args) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    let output = ''
+    let errorOutput = ''
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      child.stdout.destroy()
+      child.stderr.destroy()
+      rejectPromise(new Error(`Cleanup command ${command} timed out.`))
+    }, 10_000)
+    child.stdout.on('data', (chunk) => { output = (output + chunk).slice(-1_000_000) })
+    child.stderr.on('data', (chunk) => { errorOutput = (errorOutput + chunk).slice(-8_000) })
+    child.on('error', (error) => { clearTimeout(timer); rejectPromise(error) })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (code === 0) resolvePromise(output)
+      else rejectPromise(new Error(`Cleanup command ${command} exited ${code}: ${errorOutput}`))
+    })
+  })
 }
 
 export function waitForChildExit(child, state) {
@@ -370,9 +536,9 @@ export function wait(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms))
 }
 
-async function removeBrowserProfile(directory, prefix) {
+export async function removeBrowserProfile(directory, prefix) {
   const tempRelative = relative(resolve(tmpdir()), resolve(directory))
-  if (isAbsolute(tempRelative) || tempRelative.startsWith('..') || !basename(directory).startsWith(prefix)) {
+  if (!prefix || !tempRelative || isAbsolute(tempRelative) || tempRelative.startsWith('..') || !basename(directory).startsWith(prefix)) {
     throw new Error('Refusing to remove a browser profile outside the managed temporary directory.')
   }
   await rm(directory, { recursive: true, force: true, maxRetries: 3 })

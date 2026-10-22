@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once, EventEmitter } from 'node:events'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import {
+  CdpClient, createChildProcessState, removeBrowserProfile, terminateChildProcess,
+} from './browser-smoke-utils.mjs'
+
+const startedAt = Date.now()
+let checks = 0
+
+class FakeSocket extends EventTarget {
+  readyState = 1
+  send() { throw new Error('synchronous transport failure') }
+  close() { this.readyState = 3; this.dispatchEvent(new Event('close')) }
+}
+const client = new CdpClient(new FakeSocket())
+await assert.rejects(client.send('test'), /synchronous transport failure/)
+assert.equal(client.pending.size, 0)
+const waiting = client.waitForEvent('test', 60_000).catch((error) => error)
+client.on('test', () => {})
+await client.close()
+assert.match((await waiting).message, /closed/)
+assert.equal(client.eventWaiters.size, 0)
+assert.equal(client.eventListeners.size, 0)
+checks += 1
+
+function fakeChild(pid) {
+  const child = new EventEmitter()
+  child.pid = pid
+  child.stdin = new PassThrough()
+  child.stdout = new PassThrough()
+  child.stderr = new PassThrough()
+  child.killCalls = 0
+  child.kill = () => { child.killCalls += 1; throw new Error('must not signal a stale PID') }
+  return child
+}
+
+const failedSpawn = fakeChild(undefined)
+const failedState = createChildProcessState(failedSpawn)
+const cleanup = terminateChildProcess(failedSpawn, failedState)
+assert.equal(terminateChildProcess(failedSpawn, failedState), cleanup)
+setImmediate(() => failedSpawn.emit('close', -1))
+await cleanup
+assert.ok(failedState.closed && failedSpawn.stdin.destroyed && failedSpawn.stdout.destroyed && failedSpawn.stderr.destroyed)
+await assert.rejects(terminateChildProcess(new EventEmitter(), failedState), /untracked/)
+checks += 1
+
+// A live new process stands in for a reused old PID. A completed/exited child
+// object must not inventory or signal the process which now has that number.
+const sentinel = spawn(process.execPath, ['-e', 'console.log("ready"); setInterval(() => {}, 1000)'], {
+  stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+})
+const sentinelState = createChildProcessState(sentinel)
+try {
+  await once(sentinel.stdout, 'data')
+  for (const closed of [true, false]) {
+    const stale = fakeChild(sentinel.pid)
+    const staleState = createChildProcessState(stale)
+    staleState.exited = true
+    staleState.closed = closed
+    const operation = terminateChildProcess(stale, staleState)
+    if (closed) await assert.rejects(operation, /closed before process-tree inventory/)
+    else {
+      setImmediate(() => stale.emit('close', 0))
+      await assert.rejects(operation, /exited before process-tree inventory/)
+    }
+    assert.equal(stale.killCalls, 0)
+    assert.doesNotThrow(() => process.kill(sentinel.pid, 0))
+    assert.ok(stale.stdout.destroyed && stale.stderr.destroyed)
+  }
+  checks += 1
+} finally {
+  await terminateChildProcess(sentinel, sentinelState)
+}
+
+// This actual grandchild inherits the parent's pipes. Cleanup must kill the
+// owned tree and observe close, not merely exit/unref its parent.
+const nested = `const { spawn } = require('node:child_process');
+spawn(process.execPath, ['-e', 'console.log(process.pid); setInterval(() => {}, 1000)'],
+  { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
+setInterval(() => {}, 1000);`
+const parent = spawn(process.execPath, ['-e', nested], {
+  stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+})
+const parentState = createChildProcessState(parent)
+let grandchildPid
+try {
+  grandchildPid = Number((await once(parent.stdout, 'data'))[0].toString().trim())
+  assert.ok(Number.isSafeInteger(grandchildPid) && grandchildPid > 0)
+  await terminateChildProcess(parent, parentState)
+  assert.equal(parentState.closed, true)
+  assert.ok(parentState.cleanupVerification.ownedPids.includes(grandchildPid))
+  for (const pid of parentState.cleanupVerification.ownedPids) {
+    assert.throws(() => process.kill(pid, 0), (error) => error.code === 'ESRCH')
+  }
+  await terminateChildProcess(parent, parentState)
+  checks += 1
+} finally {
+  await terminateChildProcess(parent, parentState)
+}
+
+// A natural 'close' can coexist with a detached descendant whose stdio is
+// ignored. Do not call this verified cleanup or use the parent's stale PID.
+const detachedParent = spawn(process.execPath, ['-e', `
+const { spawn } = require('node:child_process');
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'],
+  { detached: true, stdio: 'ignore', windowsHide: true });
+child.unref(); console.log(child.pid);`], {
+  stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+})
+const detachedState = createChildProcessState(detachedParent)
+const detachedClosed = once(detachedParent, 'close')
+let detachedPid
+try {
+  detachedPid = Number((await once(detachedParent.stdout, 'data'))[0].toString().trim())
+  assert.ok(Number.isSafeInteger(detachedPid) && detachedPid > 0 && detachedPid !== process.pid)
+  await detachedClosed
+  assert.equal(detachedState.closed, true)
+  assert.doesNotThrow(() => process.kill(detachedPid, 0))
+  await assert.rejects(terminateChildProcess(detachedParent, detachedState), /closed before process-tree inventory/)
+  assert.equal(detachedState.cleanupVerification, undefined)
+  assert.doesNotThrow(() => process.kill(detachedPid, 0))
+  checks += 1
+} finally {
+  // This PID came directly from the child just created by this regression;
+  // production cleanup intentionally refuses to reconstruct this ownership.
+  if (Number.isSafeInteger(detachedPid) && detachedPid > 0 && detachedPid !== process.pid) {
+    if (process.platform === 'win32') {
+      const killer = spawn('taskkill', ['/PID', String(detachedPid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      await once(killer, 'close')
+    } else {
+      try { process.kill(detachedPid, 'SIGKILL') } catch (error) { if (error.code !== 'ESRCH') throw error }
+    }
+    assert.throws(() => process.kill(detachedPid, 0), (error) => error.code === 'ESRCH')
+  }
+}
+
+await assert.rejects(removeBrowserProfile(tmpdir(), ''), /Refusing/)
+await assert.rejects(removeBrowserProfile(process.cwd(), 'Cerebro'), /Refusing/)
+const profile = await mkdtemp(join(tmpdir(), 'cerebro3d-cleanup-selftest-'))
+await removeBrowserProfile(profile, 'cerebro3d-cleanup-selftest-')
+checks += 1
+
+const missingClose = fakeChild(undefined)
+let unrefs = 0
+missingClose.unref = () => { unrefs += 1 }
+await assert.rejects(terminateChildProcess(missingClose, createChildProcessState(missingClose)), /did not close/)
+assert.equal(unrefs, 1)
+assert.ok(missingClose.stdout.destroyed && missingClose.stderr.destroyed)
+checks += 1
+
+console.log(JSON.stringify({ ok: true, checks, nodeVersion: process.version, elapsedMs: Date.now() - startedAt,
+  actualOwnedTree: parentState.cleanupVerification }))
