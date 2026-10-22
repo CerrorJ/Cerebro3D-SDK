@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 const trackedChildren = new WeakMap()
 const childCleanups = new WeakMap()
@@ -386,20 +387,24 @@ async function terminateOwnedProcessTree(child, state) {
   let ownedPids = []
   let failure
   let terminationOutput = null
+  let windowsPreSnapshot = null
   try {
     if (pid !== undefined) {
       if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) throw new Error('Invalid owned child PID.')
       if (state.exited) throw new Error('Owned child exited before process-tree inventory; descendants cannot be verified safely.')
       if (process.platform === 'win32') {
-        // taskkill /T performs native enumeration and termination together.
-        // Avoid WMI cold-start queries and preserve the native per-process
-        // receipts, then verify every reported terminated PID is actually gone.
-        // https://learn.microsoft.com/windows-server/administration/windows-commands/taskkill
+        windowsPreSnapshot = await snapshotWindowsProcesses()
+        if (!windowsPreSnapshot.some(([entryPid]) => entryPid === pid)) {
+          throw new Error('Owned root was missing from the native pre-termination snapshot.')
+        }
         if (state.exited) throw new Error('Owned child exited before native tree termination; refusing stale-PID cleanup.')
         const result = await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F'], { captureResult: true })
         state.terminationResult = result
         terminationOutput = result.stdout
-        try { ownedPids = validateTaskkillResult(result, pid) }
+        try {
+          const reported = validateTaskkillResult(result, pid, windowsPreSnapshot)
+          ownedPids = [...new Set([...collectDescendantPids(windowsPreSnapshot, [pid]), ...reported])]
+        }
         catch (error) {
           error.message += ` Native taskkill result: ${JSON.stringify(result)}`
           throw error
@@ -419,6 +424,15 @@ async function terminateOwnedProcessTree(child, state) {
         survivors = await waitForProcessesExit(survivors, 2_000)
       }
       if (survivors.length) throw new Error(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
+      if (process.platform === 'win32') {
+        const postSnapshot = await snapshotWindowsProcesses()
+        verifyWindowsCleanupEvidence(pid, windowsPreSnapshot, state.terminationResult, postSnapshot)
+        state.nativeSnapshotEvidence = {
+          boundary: 'native-pre-post-snapshot',
+          preOwnedRows: windowsPreSnapshot.filter(([entryPid]) => ownedPids.includes(entryPid)),
+          postOwnedRows: postSnapshot.filter(([entryPid]) => ownedPids.includes(entryPid)),
+        }
+      }
     }
   } catch (error) {
     failure = error
@@ -439,7 +453,8 @@ async function terminateOwnedProcessTree(child, state) {
   if (failure) throw failure
   if (pid !== undefined && !state.exited) throw new Error('Owned root closed without a confirmed process exit.')
   state.cleanupVerification = { rootPid: pid ?? null, ownedPids, closed: true,
-    inventory: process.platform === 'win32' ? 'taskkill-native-tree' : 'ps-parent-tree',
+    inventory: process.platform === 'win32' ? 'toolhelp32-pre-post+taskkill' : 'ps-parent-tree',
+    snapshotEvidence: state.nativeSnapshotEvidence ?? null,
     terminationOutput, terminationResult: state.terminationResult ?? null, verifiedAt: new Date().toISOString() }
 }
 
@@ -485,43 +500,106 @@ export function parseTaskkillTerminatedPids(output, rootPid) {
   return [...pids]
 }
 
-export function validateTaskkillResult(result, rootPid) {
-  if (result.truncated || ![0, 128].includes(result.code) || result.signal) {
+export async function snapshotWindowsProcesses() {
+  if (process.platform !== 'win32') throw new Error('Toolhelp32 snapshots require Windows.')
+  const script = fileURLToPath(new URL('./windows-process-snapshot.ps1', import.meta.url))
+  const output = await cleanupCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { timeoutMs: 30_000 })
+  return parseProcessSnapshot(output)
+}
+
+export function parseProcessSnapshot(output) {
+  const rows = []
+  const seen = new Set()
+  for (const line of output.split(/\r?\n/).map((value) => value.trim()).filter(Boolean)) {
+    const match = /^(\d+)\s+(\d+)$/.exec(line)
+    const pid = Number(match?.[1])
+    const parentPid = Number(match?.[2])
+    if (!match || !Number.isSafeInteger(pid) || !Number.isSafeInteger(parentPid) || seen.has(pid)) {
+      throw new Error(`Invalid native process snapshot row: ${line}`)
+    }
+    seen.add(pid)
+    rows.push([pid, parentPid])
+  }
+  if (!rows.length) throw new Error('Native process snapshot was empty.')
+  return rows
+}
+
+export function collectDescendantPids(rows, seeds) {
+  const owned = new Set(seeds)
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const [pid, parentPid] of rows) {
+      if (pid > 0 && owned.has(parentPid) && !owned.has(pid)) { owned.add(pid); changed = true }
+    }
+  }
+  return [...owned]
+}
+
+export function validateTaskkillResult(result, rootPid, preSnapshot = []) {
+  if (result.truncated !== false || !Number.isSafeInteger(result.code) || result.code < 0 || result.signal) {
     throw new Error('Native taskkill failed or returned incomplete output.')
   }
-  const successfulPids = parseTaskkillTerminatedPids(result.stdout, rootPid)
-  const receipts = result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-  if (!receipts.every((line) => /^(?:SUCCESS|成功)\s*[:：]/i.test(line))) {
-    throw new Error('Native taskkill output lacked a classified success receipt.')
+  const lines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  const parents = new Map(preSnapshot)
+  const reported = new Set()
+  let rootSucceeded = false
+  const addReceipt = (line, success) => {
+    const english = success
+      ? /^SUCCESS:\s*The process(?: ".*?")? with PID (\d+)(?: \(child process of PID (\d+)\))? has been terminated\.$/i
+      : /^ERROR:\s*The process(?: ".*?")? with PID (\d+)(?: \(child process of PID (\d+)\))? could not be terminated\.$/i
+    const chinese = success
+      ? /^成功[:：]\s*已终止\s+PID\s*(?:为\s*)?(\d+)(?:\s*\(属于\s+PID\s*(?:为\s*)?(\d+)\s*(?:的)?子进程\))?\s*的进程[。.]$/
+      : /^错误[:：]\s*(?:无法|未能)终止\s+PID\s*(?:为\s*)?(\d+)(?:\s*\(属于\s+PID\s*(?:为\s*)?(\d+)\s*(?:的)?子进程\))?\s*的进程[。.]$/
+    const match = english.exec(line) ?? chinese.exec(line)
+    const pid = Number(match?.[1])
+    const parentPid = match?.[2] === undefined ? null : Number(match[2])
+    if (!match || !Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid ||
+      (parentPid !== null && (!Number.isSafeInteger(parentPid) || parentPid <= 0)) ||
+      (pid !== rootPid && parentPid === null) || (pid === rootPid && !success)) {
+      throw new Error(`Cannot verify native taskkill receipt: ${line}`)
+    }
+    if (parentPid !== null) {
+      if (parents.has(pid) && parents.get(pid) !== parentPid) throw new Error('Conflicting native taskkill parent relationship.')
+      parents.set(pid, parentPid)
+    }
+    reported.add(pid)
+    if (pid === rootPid && success) rootSucceeded = true
   }
-  const errors = result.stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-  if (result.code === 0) {
-    if (errors.length) throw new Error('Native taskkill returned unexpected error output.')
-    return successfulPids
-  }
-  // 128 is acceptable only for already-exited CHILDREN alongside an explicit
-  // successful root receipt. This is a syntax check; the caller must still
-  // verify every enumerated PID is gone, root exit, and owned stdio close.
-  if (!errors.length || errors.length % 2 !== 0) {
-    throw new Error('Native taskkill 128 lacked a complete success/already-exited receipt.')
-  }
-  const pids = new Set(successfulPids)
+  for (const line of lines(result.stdout)) addReceipt(line, true)
+  const errors = lines(result.stderr)
+  if (errors.length % 2) throw new Error('Native taskkill error receipt was incomplete.')
   for (let index = 0; index < errors.length; index += 2) {
-    const header = errors[index]
-    const reason = errors[index + 1]
-    const englishHeader = /^ERROR:\s*The process(?: ".*?")? with PID \d+(?: \(child process of PID \d+\))? could not be terminated\.$/i
-    const chineseHeader = /^错误[:：]\s*(?:无法|未能)终止\s+PID\s*(?:为\s*)?\d+(?:\s*\(属于\s+PID\s*(?:为\s*)?\d+\s*(?:的)?子进程\))?\s*的进程[。.]$/
-    const knownReason = /^(?:Reason:\s*There is no running instance of the task\.|原因[:：]\s*(?:没有此任务的运行实例|没有运行的任务实例|该任务没有运行的实例|不存在运行的任务实例)[。.])$/i
-    if ((!englishHeader.test(header) && !chineseHeader.test(header)) || !knownReason.test(reason)) {
-      throw new Error('Native taskkill 128 contained an unknown termination failure.')
+    addReceipt(errors[index], false)
+    // Reasons are diagnostics, never a substitute for objective process exit.
+    if (!/^(?:Reason|原因)[:：]\s*\S.*$/i.test(errors[index + 1])) {
+      throw new Error('Native taskkill error receipt lacked a complete reason.')
     }
-    const pid = Number(/\bPID\b(?:[ \t]|[^\x00-\x7F])*(\d+)(?=[ \t(]|$)/i.exec(header)?.[1])
-    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === rootPid || pid === process.pid) {
-      throw new Error('Native taskkill 128 did not identify an already-exited child PID.')
-    }
-    pids.add(pid)
   }
-  return [...pids]
+  if (!rootSucceeded) throw new Error('Native taskkill output did not confirm successful termination of the owned root PID.')
+  for (const pid of reported) {
+    const visited = new Set()
+    let current = pid
+    while (current !== rootPid) {
+      if (visited.has(current) || !parents.has(current)) throw new Error('Native taskkill receipt had an unowned or cyclic parent chain.')
+      visited.add(current)
+      current = parents.get(current)
+      if (!current) throw new Error('Native taskkill receipt did not reach the owned root.')
+    }
+  }
+  return [...reported]
+}
+
+export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postSnapshot) {
+  if (!preSnapshot.some(([pid]) => pid === rootPid)) throw new Error('Owned root was missing from the native pre-termination snapshot.')
+  const reported = validateTaskkillResult(result, rootPid, preSnapshot)
+  const known = [...new Set([...collectDescendantPids(preSnapshot, [rootPid]), ...reported])]
+  const survivors = known.filter(processExists)
+  if (survivors.length) throw new Error(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
+  const descendants = new Set(collectDescendantPids(postSnapshot, known))
+  const postOwned = postSnapshot.filter(([pid]) => descendants.has(pid))
+  if (postOwned.length) throw new Error(`Native post-snapshot retained owned processes or descendants: ${postOwned.map(([pid]) => pid).join(', ')}.`)
+  return known
 }
 
 function processExists(pid) {
@@ -548,7 +626,7 @@ function waitForProcessClose(child, state, timeoutMs) {
   })
 }
 
-function cleanupCommand(command, args, { captureResult = false } = {}) {
+function cleanupCommand(command, args, { captureResult = false, timeoutMs = 10_000 } = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     const output = []
@@ -561,7 +639,7 @@ function cleanupCommand(command, args, { captureResult = false } = {}) {
       child.stdout.destroy()
       child.stderr.destroy()
       rejectPromise(new Error(`Cleanup command ${command} timed out.`))
-    }, 10_000)
+    }, timeoutMs)
     child.stdout.on('data', (chunk) => {
       outputBytes += chunk.length
       if (outputBytes > 1_000_000) outputTruncated = true

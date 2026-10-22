@@ -19,6 +19,7 @@ const steps = [
   ['api-contract', ['run', 'check:api']],
   ['stable-evidence-policy', ['run', 'check:stable:selftest']],
   ['browser-process-cleanup', ['exec', 'node', 'apps/playground/scripts/selftest-browser-smoke-cleanup.mjs']],
+  ['consumer-cleanup-evidence', ['exec', 'node', 'scripts/selftest-consumer-browser-cleanup.mjs']],
   ['core-tests', ['--filter', '@cerebro3d/core', 'run', 'test']],
   ...[
     'provider-report', 'provider-browser', 'model-loader-extension',

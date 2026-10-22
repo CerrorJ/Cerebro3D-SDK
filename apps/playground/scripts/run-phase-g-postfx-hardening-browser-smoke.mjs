@@ -93,12 +93,10 @@ async function main() {
       client.close()
     }
   } finally {
-    if (!options.keepBrowser) {
-      await cleanup()
-    }
-
-    if (options.serve) {
-      await serverCleanup()
+    try {
+      if (!options.keepBrowser) await cleanup()
+    } finally {
+      if (options.serve) await serverCleanup()
     }
   }
 }

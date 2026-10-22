@@ -17,9 +17,10 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
   const state = createChildProcessState(server)
   let browser
   let managedBrowser
+  let primaryFailure = null
   const report = { ok: false, startedAt: new Date().toISOString(),
     sourceFingerprint: options.sourceFingerprint, tarballSha256: options.tarballSha256,
-    options, runs: [], error: null }
+    options, runs: [], error: null, cleanupErrors: [] }
   try {
     await waitForHttpOk(url, 30_000, state)
     if (options.engine) {
@@ -40,12 +41,20 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
         // Preserve the unmodified environment's actual failure rather than
         // inferring its cause from the SDK's outer lifecycle error.
         const baselineBrowser = await engines.firefox.launch({ headless: true })
+        let baselineFailed = false
         try {
           const baselinePage = await baselineBrowser.newPage()
           report.baselineConsole = []
           captureConsole(baselinePage, report.baselineConsole)
           report.baselineWebGL = await baselinePage.evaluate(probeWebGL)
-        } finally { await baselineBrowser.close() }
+        } catch (error) { baselineFailed = true; throw error }
+        finally {
+          try { await baselineBrowser.close() }
+          catch (error) {
+            recordCleanupError(report, 'firefox-baseline-browser', error)
+            if (!baselineFailed) throw error
+          }
+        }
       }
       managedBrowser = await engines[options.engine].launch(launchOptions)
       report.browserVersion = managedBrowser.version()
@@ -57,6 +66,7 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
         report.runs.push(attempt)
         page.on('pageerror', (error) => runtimeErrors.push(error.message))
         captureConsole(page, consoleMessages)
+        let pageFailed = false
         try {
           page.setDefaultTimeout((options.soakMs ?? 0) + (options.cycles ?? 1) * 10_000 + 60_000)
           await page.goto(new URL(entry, url).toString())
@@ -93,10 +103,17 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
           if (runtimeErrors.length) throw new Error(`Unhandled browser errors: ${runtimeErrors.join('; ')}`)
           Object.assign(attempt, run)
         } catch (error) {
+          pageFailed = true
           attempt.error = error.message
           console.error(`Consumer ${options.engine} failure evidence: ${JSON.stringify(attempt)}`)
           throw error
-        } finally { await page.close() }
+        } finally {
+          try { await page.close() }
+          catch (error) {
+            recordCleanupError(report, `playwright-page:${entry}`, error)
+            if (!pageFailed) throw error
+          }
+        }
       }
       report.ok = true
       return report
@@ -110,6 +127,7 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
       const attempt = { entry, runtimeErrors, consoleMessages, ok: false }
       report.runs.push(attempt)
       let client
+      let pageFailed = false
       try {
         const page = await withDeadline(openCdpPage(browser.debuggingUrl, 'about:blank'), 10_000, 'Open CDP page')
         client = await withDeadline(CdpClient.connect(page.webSocketDebuggerUrl), 10_000, 'Connect CDP page')
@@ -162,34 +180,82 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
         if (runtimeErrors.length) throw new Error(`Unhandled browser errors: ${runtimeErrors.join('; ')}`)
         Object.assign(attempt, run)
       } catch (error) {
+        pageFailed = true
         attempt.error = error.message
         console.error(`Consumer CDP failure evidence: ${JSON.stringify(attempt)}`)
         throw error
       } finally {
         if (client) {
-          await withDeadline(client.send('Page.close'), 2_000, 'Close consumer page').catch(() => {})
-          client.close()
+          // Closing a CDP target can disconnect its own command transport.
+          // The later browser cleanup verifies actual owned-process exit.
+          await withDeadline(client.send('Page.close'), 2_000, 'Close consumer page')
+            .catch((error) => { attempt.pageCloseDiagnostic = error.message })
+          try { await client.close() }
+          catch (error) {
+            recordCleanupError(report, `cdp-client:${entry}`, error)
+            if (!pageFailed) throw error
+          }
         }
       }
     }
     report.ok = true
     return report
   } catch (error) {
-    report.error = error.message
+    primaryFailure = { error }
+    report.error = error instanceof Error ? error.message : String(error)
     throw error
   } finally {
-    report.finishedAt = new Date().toISOString()
-    try {
-      await mkdir(artifactRoot, { recursive: true })
-      await writeFile(resolve(artifactRoot, options.reportName ?? 'consumer-browser.json'), JSON.stringify(report, null, 2))
-    } finally {
-      try { await browser?.cleanup() }
-      finally {
-        try { await managedBrowser?.close() }
-        finally { await terminateChildProcess(server, state) }
-      }
-    }
+    await finalizeConsumerReport(report, artifactRoot, options.reportName ?? 'consumer-browser.json', [
+      { stage: 'cdp-browser', run: () => browser?.cleanup() },
+      { stage: 'playwright-browser', run: () => managedBrowser?.close() },
+      { stage: 'preview-server', run: () => terminateChildProcess(server, state) },
+    ], primaryFailure)
   }
+}
+
+/** Persist acceptance only after all owned resource cleanup has been attempted. */
+export async function finalizeConsumerReport(report, artifactRoot, reportName, cleanupSteps, primaryFailure = null) {
+  report.cleanupErrors ??= []
+  const failures = []
+  for (const { stage, run } of cleanupSteps) {
+    try { await run() }
+    catch (error) { failures.push(error); recordCleanupError(report, stage, error) }
+  }
+  if (primaryFailure || report.cleanupErrors.length) report.ok = false
+  if (primaryFailure) report.error = primaryFailure.error instanceof Error ? primaryFailure.error.message : String(primaryFailure.error)
+  else if (report.cleanupErrors.length) report.error = `Consumer cleanup failed: ${report.cleanupErrors.map((error) => `${error.stage}: ${error.message}`).join('; ')}`
+  report.finishedAt = new Date().toISOString()
+  try {
+    await mkdir(artifactRoot, { recursive: true })
+    await writeFile(resolve(artifactRoot, reportName), JSON.stringify(report, null, 2))
+  } catch (error) {
+    report.ok = false
+    failures.push(error)
+    recordCleanupError(report, 'report-write', error)
+    report.error ??= `Consumer evidence persistence failed: ${error instanceof Error ? error.message : String(error)}`
+  }
+  if (primaryFailure) {
+    const error = primaryFailure.error
+    // Preserve the exact fixture error/cause, including frozen or primitive
+    // errors. Structured cleanup evidence remains available in the report.
+    if (report.cleanupErrors.length && error && (typeof error === 'object' || typeof error === 'function')) {
+      try {
+        if (!Object.hasOwn(error, 'cleanupErrors')) Object.defineProperty(error, 'cleanupErrors', {
+          value: report.cleanupErrors, configurable: true, enumerable: true,
+        })
+      } catch { /* Frozen errors retain their exact identity; the report owns the evidence. */ }
+    }
+    throw error
+  }
+  if (report.cleanupErrors.length) throw new AggregateError(failures,
+    report.error ?? 'Consumer browser cleanup or evidence persistence failed.', { cause: failures[0] })
+  return report
+}
+
+function recordCleanupError(report, stage, error) {
+  report.cleanupErrors.push({ stage, name: error instanceof Error ? error.name : typeof error,
+    message: error instanceof Error ? error.message : String(error),
+    ...(error instanceof Error && error.stack ? { stack: error.stack } : {}) })
 }
 
 /** Node-side deadline independent of a stalled renderer's pending evaluate. */

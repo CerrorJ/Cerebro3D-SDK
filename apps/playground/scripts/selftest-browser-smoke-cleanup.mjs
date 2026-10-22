@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import {
-  CdpClient, createChildProcessState, parseTaskkillTerminatedPids, removeBrowserProfile, terminateChildProcess, validateTaskkillResult,
+  CdpClient, createChildProcessState, parseProcessSnapshot, parseTaskkillTerminatedPids,
+  removeBrowserProfile, snapshotWindowsProcesses, terminateChildProcess, validateTaskkillResult, verifyWindowsCleanupEvidence,
 } from './browser-smoke-utils.mjs'
 
 const startedAt = Date.now()
@@ -41,16 +42,40 @@ assert.deepEqual(validateTaskkillResult({ ...race,
   stderr: `错误: 无法终止 PID 为 ${parserChildPid} (属于 PID 为 ${parserRootPid} 的子进程)的进程。\r\n原因: 没有此任务的运行实例。\r\n`,
 }, parserRootPid), [parserRootPid, parserChildPid])
 for (const change of [
-  { code: 1 }, { truncated: true }, { signal: 'SIGTERM' }, { stdout: '' }, { stderr: '' },
+  { code: null }, { truncated: true }, { signal: 'SIGTERM' }, { stdout: '' },
   { stdout: rootReceipt.replace('SUCCESS:', 'ERROR:') },
-  { stderr: raceError.replace('There is no running instance of the task.', 'Access is denied.') },
-  { stderr: raceError.replace('There is no running instance of the task.', 'Unknown error.') },
+  { stderr: raceError.replace('Reason:', 'Unparseable:') },
   { stderr: raceError.split('\r\n')[0] }, { stderr: `${raceError}unexpected warning\n` },
   { stderr: raceError.replace(`PID ${parserChildPid}`, `PID ${parserRootPid}`) },
   { stderr: `原因: 没有此任务的运行实例。\n` },
 ]) assert.throws(() => validateTaskkillResult({ ...race, ...change }, parserRootPid))
-assert.throws(() => validateTaskkillResult({ ...race, code: 0 }, parserRootPid))
 assert.throws(() => validateTaskkillResult({ ...race, code: 0, stderr: '', stdout: `garbage PID ${parserRootPid} unknown\n` }, parserRootPid))
+for (const code of [0, 1, 128, 255]) {
+  assert.deepEqual(validateTaskkillResult({ ...race, code,
+    stderr: raceError.replace('There is no running instance of the task.', 'Access is denied.'),
+  }, parserRootPid), [parserRootPid, parserChildPid])
+}
+// Replay the actual 255 / "operation unsupported" receipt syntax captured in
+// verified-exit-full-release.log; PIDs are remapped to avoid this test's PID.
+assert.deepEqual(validateTaskkillResult({ ...race, code: 255,
+  stdout: `成功: 已终止 PID ${parserRootPid} (属于 PID ${process.pid} 子进程)的进程。\r\n`,
+  stderr: `错误: 无法终止 PID ${parserChildPid} (属于 PID ${parserRootPid} 子进程)的进程。\r\n原因: 操作不被支持。\r\r\n`,
+}, parserRootPid), [parserRootPid, parserChildPid])
+assert.throws(() => validateTaskkillResult({ ...race,
+  stderr: raceError.replace(`child process of PID ${parserRootPid}`, `child process of PID ${parserChildPid}`),
+}, parserRootPid), /cyclic|unowned/)
+assert.throws(() => validateTaskkillResult(race, parserRootPid,
+  [[parserChildPid, process.pid]]), /Conflicting/)
+checks += 1
+
+assert.deepEqual(parseProcessSnapshot('0 0\r\n123 0\r\n456 123\r\n'), [[0, 0], [123, 0], [456, 123]])
+for (const invalid of ['', 'garbage', '123 0\n123 4', '-1 0', '999999999999999999 0']) {
+  assert.throws(() => parseProcessSnapshot(invalid))
+}
+if (process.platform === 'win32') {
+  const rows = await snapshotWindowsProcesses()
+  assert.ok(rows.some(([pid]) => pid === process.pid))
+}
 checks += 1
 
 class FakeSocket extends EventTarget {
@@ -98,6 +123,21 @@ const sentinel = spawn(process.execPath, ['-e', 'console.log("ready"); setInterv
 const sentinelState = createChildProcessState(sentinel)
 try {
   await once(sentinel.stdout, 'data')
+  const exited = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true })
+  await once(exited, 'close')
+  const objectiveResult = { code: 255, signal: null, truncated: false,
+    stdout: `SUCCESS: The process with PID ${exited.pid} (child process of PID ${process.pid}) has been terminated.\n`,
+    stderr: `ERROR: The process with PID ${sentinel.pid} (child process of PID ${exited.pid}) could not be terminated.\nReason: The request is not supported.\n`,
+  }
+  assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid], [sentinel.pid, exited.pid]], objectiveResult, []), /surviving PIDs/)
+  assert.doesNotThrow(() => process.kill(sentinel.pid, 0))
+  const rootOnly = { ...objectiveResult, stderr: '' }
+  assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid]], rootOnly, [[sentinel.pid, exited.pid]]), /post-snapshot/)
+  assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid]], rootOnly, []), [exited.pid])
+  checks += 1
   for (const closed of [true, false]) {
     const stale = fakeChild(sentinel.pid)
     const staleState = createChildProcessState(stale)
