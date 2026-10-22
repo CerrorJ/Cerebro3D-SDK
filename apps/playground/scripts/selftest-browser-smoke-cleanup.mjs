@@ -13,7 +13,7 @@ import {
   CdpClient, cleanupOwnedProcessSteps, collectWindowsProcessIdentities, createChildProcessState, parseProcessSnapshot, parseTaskkillTerminatedPids,
   launchBrowser, removeBrowserProfile, snapshotWindowsProcesses, terminateChildProcess, validateTaskkillResult, verifyWindowsCleanupEvidence,
   verifyWindowsCleanupWithWait,
-  quiesceOwnedBrowserPages,
+  verifyOwnedBrowserInstance,
   requestOwnedBrowserClose, attemptOwnedBrowserGracefulExit,
 } from './browser-smoke-utils.mjs'
 
@@ -32,89 +32,74 @@ checks += 1
 
 const originalFetch = globalThis.fetch
 const originalCdpConnect = CdpClient.connect
-const pageCommands = []
-const pageClosures = []
-let listedTargets = []
+const browserCommands = []
+const closedInstances = []
 const ownedEndpoint = 'http://127.0.0.1:19473'
 const ownedRootPid = 123456
 let browserReportedPid = ownedRootPid
-let pageListingRequests = 0
+let browserSocket = 'ws://127.0.0.1:19473/devtools/browser/owned-browser'
 let simulateCloseDisconnect = false
-const pageTarget = (id, url = `http://127.0.0.1/fixture-${id}`) => ({ id, type: 'page', url,
-  webSocketDebuggerUrl: `ws://127.0.0.1:19473/devtools/page/${id}` })
+let simulateIdentityHang = false
+let versionRequests = 0
 try {
   globalThis.fetch = async (url) => {
-    if (String(url) === `${ownedEndpoint}/json/version`) return { ok: true,
-      json: async () => ({ webSocketDebuggerUrl: 'ws://127.0.0.1:19473/devtools/browser/owned-browser' }) }
-    assert.equal(String(url), `${ownedEndpoint}/json/list`)
-    pageListingRequests += 1
-    return { ok: true, json: async () => listedTargets }
+    assert.equal(String(url), `${ownedEndpoint}/json/version`, 'identity check must never list or navigate page targets')
+    versionRequests += 1
+    return { ok: true, json: async () => ({ webSocketDebuggerUrl: browserSocket }) }
   }
-  CdpClient.connect = async (url) => {
-    const id = new URL(url).pathname.split('/').at(-1)
-    let loadResolve
-    let loadReject
-    return {
-      send: async (method, params) => {
-        pageCommands.push([id, method, params])
-        if (method === 'SystemInfo.getProcessInfo') return { processInfo: [{ type: 'browser', id: browserReportedPid }] }
-        if (method === 'Browser.close' && simulateCloseDisconnect) throw new Error('transport disconnected during Browser.close')
-        if (id === 'slow') return new Promise(() => {})
-        if (id === 'bad') throw new Error('intentional Page.enable failure')
-        if (method === 'Page.navigate') {
-          assert.equal(params.url, 'about:blank')
-          assert.ok(loadResolve, 'load listener must be installed before navigation')
-          loadResolve({})
-        }
-        return {}
-      },
-      waitForEvent: (event) => {
-        assert.equal(event, 'Page.loadEventFired')
-        return new Promise((resolve, reject) => { loadResolve = resolve; loadReject = reject })
-      },
-      close: async () => { pageClosures.push(id); loadReject?.(new Error('closed')) },
-    }
-  }
-  listedTargets = [pageTarget('blank', 'about:blank'), { ...pageTarget('worker'), type: 'worker' }, pageTarget('good')]
+  CdpClient.connect = async (url) => ({
+    send: async (method) => {
+      browserCommands.push([url, method])
+      assert.ok(['SystemInfo.getProcessInfo', 'Browser.close'].includes(method))
+      if (method === 'SystemInfo.getProcessInfo') {
+        if (simulateIdentityHang) return new Promise(() => {})
+        return { processInfo: [{ type: 'browser', id: browserReportedPid }] }
+      }
+      if (simulateCloseDisconnect) throw new Error('transport disconnected during Browser.close')
+      return {}
+    },
+    close: async () => { closedInstances.push(url) },
+  })
   const state = { exited: false, closed: false }
-  await quiesceOwnedBrowserPages(ownedEndpoint, state, { rootPid: ownedRootPid })
-  assert.deepEqual(pageCommands.filter(([, method]) => method.startsWith('Page.')).map(([id, method]) => [id, method]),
-    [['good', 'Page.enable'], ['good', 'Page.navigate']])
-  assert.equal(state.quiesceEvidence.pages[0].loaded, true)
-  assert.equal(state.quiesceEvidence.browserIdentityVerified, true)
-  assert.deepEqual(pageClosures, ['owned-browser', 'good'])
+  await verifyOwnedBrowserInstance(ownedEndpoint, state, { rootPid: ownedRootPid })
+  assert.equal(state.browserIdentityEvidence.browserIdentityVerified, true)
+  assert.equal(state.browserIdentityEvidence.browserInstance, '/devtools/browser/owned-browser')
+  assert.equal(closedInstances.length, 1)
+  browserSocket = 'ws://127.0.0.1:19473/devtools/browser/replacement-instance'
   const gracefulAttempt = await requestOwnedBrowserClose(state, ownedRootPid)
   assert.ok(gracefulAttempt.identityVerified && gracefulAttempt.requested && gracefulAttempt.acknowledged)
+  assert.equal(versionRequests, 1, 'Browser.close must reuse the verified instance without rediscovery')
+  assert.equal(gracefulAttempt.browserInstance, '/devtools/browser/owned-browser')
+  browserSocket = 'ws://127.0.0.1:19473/devtools/browser/owned-browser'
   assert.equal((await requestOwnedBrowserClose(state, ownedRootPid + 1)).requested, false)
   simulateCloseDisconnect = true
   const disconnectAttempt = await requestOwnedBrowserClose(state, ownedRootPid)
   assert.ok(disconnectAttempt.identityVerified && disconnectAttempt.requested && !disconnectAttempt.acknowledged)
   assert.match(disconnectAttempt.transportError, /transport disconnected/)
   simulateCloseDisconnect = false
-  const previousListingRequests = pageListingRequests
-  const previousPageCommands = pageCommands.filter(([, method]) => method.startsWith('Page.')).length
+  const previousCloses = browserCommands.filter(([, method]) => method === 'Browser.close').length
   browserReportedPid += 1
-  await assert.rejects(quiesceOwnedBrowserPages(ownedEndpoint, state, { rootPid: ownedRootPid }), /PID did not match/)
-  assert.equal(pageListingRequests, previousListingRequests)
-  assert.equal(pageCommands.filter(([, method]) => method.startsWith('Page.')).length, previousPageCommands)
-  browserReportedPid = ownedRootPid
-  listedTargets = [pageTarget('bad'), pageTarget('another'),
-    { ...pageTarget('outside'), webSocketDebuggerUrl: 'ws://127.0.0.1:19474/devtools/page/outside' }]
-  const afterQuiesce = []
+  const remainingCleanup = []
   await assert.rejects(cleanupOwnedProcessSteps([
-    () => quiesceOwnedBrowserPages(ownedEndpoint, state, { rootPid: ownedRootPid }),
-    () => afterQuiesce.push('terminate'), () => afterQuiesce.push('profile'), () => afterQuiesce.push('lease'),
-  ]), /quiesce failed/)
-  assert.deepEqual(afterQuiesce, ['terminate', 'profile', 'lease'])
-  assert.ok(state.quiesceEvidence.pages.find(({ targetId }) => targetId === 'another').loaded)
-  assert.ok(!pageCommands.some(([id]) => id === 'outside'))
-  assert.ok(pageClosures.includes('bad') && pageClosures.includes('another'))
-  listedTargets = [pageTarget('slow')]
+    () => verifyOwnedBrowserInstance(ownedEndpoint, state, { rootPid: ownedRootPid }),
+    () => remainingCleanup.push('terminate'), () => remainingCleanup.push('profile'), () => remainingCleanup.push('lease'),
+  ]), /PID did not match/)
+  assert.deepEqual(remainingCleanup, ['terminate', 'profile', 'lease'])
+  assert.equal((await requestOwnedBrowserClose(state, ownedRootPid)).requested, false)
+  assert.equal(browserCommands.filter(([, method]) => method === 'Browser.close').length, previousCloses)
+  browserReportedPid = ownedRootPid
+  browserSocket = 'ws://127.0.0.1:19474/devtools/browser/another-instance'
+  const previousCommands = browserCommands.length
+  await assert.rejects(verifyOwnedBrowserInstance(ownedEndpoint, state, { rootPid: ownedRootPid }), /outside the owned debug endpoint/)
+  assert.equal(browserCommands.length, previousCommands)
+  await assert.rejects(verifyOwnedBrowserInstance('http://example.invalid:19473', state,
+    { rootPid: ownedRootPid }), /loopback debug endpoint/)
+  browserSocket = 'ws://127.0.0.1:19473/devtools/browser/owned-browser'
+  simulateIdentityHang = true
   const deadlineStarted = Date.now()
-  await assert.rejects(quiesceOwnedBrowserPages(ownedEndpoint, state, { timeoutMs: 1_100, rootPid: ownedRootPid }), /quiesce failed/)
+  await assert.rejects(verifyOwnedBrowserInstance(ownedEndpoint, state, { timeoutMs: 1_100, rootPid: ownedRootPid }), /identity deadline/)
   assert.ok(Date.now() - deadlineStarted < 2_000)
-  assert.ok(pageClosures.includes('slow'))
-  await assert.rejects(quiesceOwnedBrowserPages(ownedEndpoint, { exited: true }), /stale debug-port/)
+  await assert.rejects(verifyOwnedBrowserInstance(ownedEndpoint, { exited: true }), /stale debug-port/)
   checks += 1
 } finally { globalThis.fetch = originalFetch; CdpClient.connect = originalCdpConnect }
 

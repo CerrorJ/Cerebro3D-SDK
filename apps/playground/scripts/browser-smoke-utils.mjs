@@ -60,7 +60,7 @@ export async function launchBrowser(options, config) {
   let cdpReady = false
   const debuggingUrl = `http://127.0.0.1:${options.debugPort}`
   const steps = [
-    () => cdpReady && quiesceOwnedBrowserPages(debuggingUrl, state, { rootPid: child.pid }),
+    () => cdpReady && verifyOwnedBrowserInstance(debuggingUrl, state, { rootPid: child.pid }),
     () => child && terminateChildProcess(child, state),
     () => userDataDir && removeBrowserProfile(userDataDir, config.tempPrefix),
     () => lease?.release(),
@@ -78,34 +78,35 @@ export async function launchBrowser(options, config) {
   return { debuggingUrl, state, cleanup: () => cleanupPromise ??= cleanupOwnedProcessSteps(steps) }
 }
 
-export async function quiesceOwnedBrowserPages(debuggingUrl, state, { timeoutMs = 10_000, rootPid } = {}) {
+export async function verifyOwnedBrowserInstance(debuggingUrl, state, { timeoutMs = 10_000, rootPid } = {}) {
   const started = Date.now()
-  // Reserve one second for all page CDP connections to close concurrently.
+  // Reserve one second for the identity CDP connection to close.
   const deadline = started + Math.max(1, timeoutMs - 1_000)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), Math.max(1, deadline - Date.now()))
-  const pages = []
+  let browserInstance
   let browserIdentityVerified = false
+  if (state) verifiedBrowserSockets.delete(state)
   let failure
   const remaining = () => {
     const ms = deadline - Date.now()
-    if (ms <= 0) throw new Error('Owned browser page quiesce deadline exceeded.')
+    if (ms <= 0) throw new Error('Owned browser identity deadline exceeded.')
     return ms
   }
   const bounded = async (promise) => {
     let commandTimer
     try {
       return await Promise.race([promise, new Promise((_, reject) => {
-        commandTimer = setTimeout(() => reject(new Error('Owned browser page quiesce deadline exceeded.')), remaining())
+        commandTimer = setTimeout(() => reject(new Error('Owned browser identity deadline exceeded.')), remaining())
       })])
     } finally { clearTimeout(commandTimer) }
   }
   try {
     if (!state || state.exited || state.closed) throw new Error('Owned browser is no longer live; refusing stale debug-port access.')
-    if (!Number.isSafeInteger(rootPid) || rootPid <= 0) throw new Error('Owned browser root PID is required before page access.')
+    if (!Number.isSafeInteger(rootPid) || rootPid <= 0) throw new Error('Owned browser root PID is required before instance access.')
     const endpoint = new URL(debuggingUrl)
     if (endpoint.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname)) {
-      throw new Error('Owned browser quiesce requires its loopback debug endpoint.')
+      throw new Error('Owned browser identity verification requires its loopback debug endpoint.')
     }
     const version = await fetch(new URL('/json/version', endpoint), { signal: controller.signal })
     if (!version.ok) throw new Error(`Owned browser identity listing failed: ${version.status}.`)
@@ -120,50 +121,20 @@ export async function quiesceOwnedBrowserPages(debuggingUrl, state, { timeoutMs 
       identityClient = await CdpClient.connect(browserSocket.toString(), remaining())
       const identity = await bounded(identityClient.send('SystemInfo.getProcessInfo'))
       if (!Array.isArray(identity.processInfo) || !identity.processInfo.some(({ type, id }) => type === 'browser' && id === rootPid)) {
-        throw new Error('Debug endpoint browser PID did not match the owned child; refusing page access.')
+        throw new Error('Debug endpoint browser PID did not match the owned child; refusing browser access.')
       }
       browserIdentityVerified = true
+      browserInstance = browserSocket.pathname
       verifiedBrowserSockets.set(state, { rootPid, socketUrl: browserSocket.toString() })
     } catch (error) { identityFailure = error; throw error }
     finally { await cleanupOwnedProcessSteps([() => identityClient?.close()], identityFailure) }
-    if (state.exited || state.closed) throw new Error('Owned browser exited before target listing.')
-    const response = await fetch(new URL('/json/list', endpoint), { signal: controller.signal })
-    if (!response.ok) throw new Error(`Owned browser target listing failed: ${response.status}.`)
-    const targets = await response.json()
-    if (!Array.isArray(targets)) throw new Error('Owned browser target listing was not an array.')
-    const results = await Promise.allSettled(targets.filter((target) => target.type === 'page' && target.url !== 'about:blank')
-      .map(async (target) => {
-        const attempt = { targetId: target.id, previousUrl: target.url, navigated: false, loaded: false }
-        pages.push(attempt)
-        let client
-        let primary
-        try {
-          if (state.exited || state.closed) throw new Error('Owned browser exited before page quiesce.')
-          const socket = new URL(target.webSocketDebuggerUrl)
-          if (socket.protocol !== 'ws:' || socket.hostname !== endpoint.hostname || socket.port !== endpoint.port ||
-            socket.pathname !== `/devtools/page/${target.id}`) {
-            throw new Error('Refusing a page target outside the owned browser debug endpoint.')
-          }
-          client = await CdpClient.connect(socket.toString(), remaining())
-          await bounded(client.send('Page.enable'))
-          if (state.exited || state.closed) throw new Error('Owned browser exited before page navigation.')
-          const loaded = client.waitForEvent('Page.loadEventFired', remaining())
-          await bounded(Promise.all([loaded, client.send('Page.navigate', { url: 'about:blank' }).then((result) => {
-            if (result.errorText) throw new Error(`Owned page navigation failed: ${result.errorText}`)
-            attempt.navigated = true
-          })]))
-          attempt.loaded = true
-        } catch (error) { primary = error; attempt.error = error.message; throw error }
-        finally { await cleanupOwnedProcessSteps([() => client?.close()], primary) }
-      }))
-    const errors = results.filter(({ status }) => status === 'rejected').map(({ reason }) => reason)
-    if (errors.length) throw new AggregateError(errors, 'Owned browser page quiesce failed.', { cause: errors[0] })
+    if (state.exited || state.closed) throw new Error('Owned browser exited during identity verification.')
   } catch (error) { failure = error; throw error }
   finally {
     clearTimeout(timer)
-    if (state) state.quiesceEvidence = { ok: !failure, rootPid, browserIdentityVerified,
-      elapsedMs: Date.now() - started, timeoutMs, pages, error: failure?.message ?? null }
-    console.log(`[owned-browser-quiesce] ${JSON.stringify(state?.quiesceEvidence)}`)
+    if (state) state.browserIdentityEvidence = { ok: !failure, rootPid, browserIdentityVerified,
+      browserInstance: browserInstance ?? null, elapsedMs: Date.now() - started, timeoutMs, error: failure?.message ?? null }
+    console.log(`[owned-browser-identity] ${JSON.stringify(state?.browserIdentityEvidence)}`)
   }
 }
 
@@ -177,10 +148,11 @@ export async function requestOwnedBrowserClose(state, rootPid, { timeoutMs = 3_0
     if (!cached || cached.rootPid !== rootPid || state.exited || state.closed) {
       throw new Error('No live, verified owned browser instance is available for Browser.close.')
     }
-    // This exact browser-instance websocket was PID-verified during quiesce.
+    // This exact browser-instance websocket was PID-verified during the identity check.
     // Never rediscover another instance at a potentially reused debug port.
     client = await CdpClient.connect(cached.socketUrl, timeoutMs)
     attempt.identityVerified = true
+    attempt.browserInstance = new URL(cached.socketUrl).pathname
     const remaining = Math.max(1, timeoutMs - (Date.now() - started))
     attempt.requested = true
     await Promise.race([client.send('Browser.close'), new Promise((_, reject) => {
@@ -626,7 +598,7 @@ async function terminateOwnedProcessTree(child, state) {
   if (pid !== undefined && !state.exited) throw new Error('Owned root closed without a confirmed process exit.')
   state.cleanupVerification = { rootPid: pid ?? null, ownedPids, closed: true,
     inventory: process.platform === 'win32' ? `toolhelp32-pre-post+${state.gracefulTerminationResult ? 'browser-graceful-close' : 'taskkill'}` : 'ps-parent-tree',
-    snapshotEvidence: state.nativeSnapshotEvidence ?? null,
+    snapshotEvidence: state.nativeSnapshotEvidence ?? null, browserIdentityEvidence: state.browserIdentityEvidence ?? null,
     terminationOutput, terminationResult: state.terminationResult ?? null,
     gracefulTerminationResult: state.gracefulTerminationResult ?? null, gracefulCloseAttempt: state.gracefulCloseAttempt ?? null,
     verifiedAt: new Date().toISOString() }
