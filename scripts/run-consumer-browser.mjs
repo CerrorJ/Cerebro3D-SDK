@@ -5,16 +5,16 @@ import {
   CdpClient, createChildProcessState, launchBrowser, openCdpPage,
   terminateChildProcess, waitForHttpOk,
 } from '../apps/playground/scripts/browser-smoke-utils.mjs'
+import { acquireWindowsSnapshotCli } from '../apps/playground/scripts/windows-snapshot-cli.mjs'
 
 export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {}) {
   const port = options.port ?? 5184
   const debugPort = options.debugPort ?? 9240
   const url = `http://127.0.0.1:${port}/release.html`
   const viteBin = resolve(consumerRoot, 'node_modules/vite/bin/vite.js')
-  const server = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
-    cwd: consumerRoot, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-  })
-  const state = createChildProcessState(server)
+  let server
+  let state
+  let snapshotLease
   let browser
   let managedBrowser
   let primaryFailure = null
@@ -22,6 +22,11 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
     sourceFingerprint: options.sourceFingerprint, tarballSha256: options.tarballSha256,
     options, runs: [], error: null, cleanupErrors: [] }
   try {
+    if (process.platform === 'win32') snapshotLease = await acquireWindowsSnapshotCli()
+    server = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+      cwd: consumerRoot, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    })
+    state = createChildProcessState(server)
     await waitForHttpOk(url, 30_000, state)
     if (options.engine) {
       const engines = await import('playwright')
@@ -208,7 +213,8 @@ export async function runConsumerBrowser(consumerRoot, artifactRoot, options = {
     await finalizeConsumerReport(report, artifactRoot, options.reportName ?? 'consumer-browser.json', [
       { stage: 'cdp-browser', run: () => browser?.cleanup() },
       { stage: 'playwright-browser', run: () => managedBrowser?.close() },
-      { stage: 'preview-server', run: () => terminateChildProcess(server, state) },
+      { stage: 'preview-server', run: () => server && terminateChildProcess(server, state) },
+      { stage: 'snapshot-cli', run: () => snapshotLease?.release() },
     ], primaryFailure)
   }
 }

@@ -1,17 +1,32 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { once, EventEmitter } from 'node:events'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { acquireWindowsSnapshotCli } from './windows-snapshot-cli.mjs'
+import { runWindowsSnapshotCliSelftests } from './selftest-windows-snapshot-cli.mjs'
 import { PassThrough } from 'node:stream'
 import {
-  CdpClient, collectWindowsProcessIdentities, createChildProcessState, parseProcessSnapshot, parseTaskkillTerminatedPids,
-  removeBrowserProfile, snapshotWindowsProcesses, terminateChildProcess, validateTaskkillResult, verifyWindowsCleanupEvidence,
+  CdpClient, cleanupOwnedProcessSteps, collectWindowsProcessIdentities, createChildProcessState, parseProcessSnapshot, parseTaskkillTerminatedPids,
+  launchBrowser, removeBrowserProfile, snapshotWindowsProcesses, terminateChildProcess, validateTaskkillResult, verifyWindowsCleanupEvidence,
+  verifyWindowsCleanupWithWait,
 } from './browser-smoke-utils.mjs'
 
 const startedAt = Date.now()
 let checks = 0
+const cliSelftest = process.platform === 'win32' ? await runWindowsSnapshotCliSelftests() : null
+checks += cliSelftest?.checks ?? 0
+const immutableCleanupPrimary = Object.freeze(new Error('immutable cleanup primary'))
+const cleanupAttempts = []
+await assert.rejects(cleanupOwnedProcessSteps([
+  () => { cleanupAttempts.push('first'); throw new Error('first cleanup failed') },
+  () => { cleanupAttempts.push('second'); throw new Error('second cleanup failed') },
+], immutableCleanupPrimary), (error) => error === immutableCleanupPrimary)
+assert.deepEqual(cleanupAttempts, ['first', 'second'])
+checks += 1
 
 const parserRootPid = process.pid + 1
 const parserChildPid = process.pid + 2
@@ -74,8 +89,47 @@ for (const invalid of ['', 'garbage', '123 0 1\n123 4 2', '-1 0 1', '99999999999
   assert.throws(() => parseProcessSnapshot(invalid))
 }
 if (process.platform === 'win32') {
-  const rows = await snapshotWindowsProcesses()
+  const liveDiagnostics = []
+  const rows = await snapshotWindowsProcesses({ onDiagnostic: (chunk) => liveDiagnostics.push(chunk) })
   assert.ok(rows.some(([pid]) => pid === process.pid))
+  assert.deepEqual(rows.snapshotDiagnostics, liveDiagnostics)
+  const stages = liveDiagnostics.join('').trim().split(/\r?\n/).map((line) => JSON.parse(line))
+  assert.deepEqual(stages.map(({ stage }) => stage), ['native-body-start', 'native-capture-complete'])
+  assert.equal(stages[1].rows, rows.length)
+  for (const item of stages) {
+    assert.ok(item.cpuMs >= 0 && item.elapsedMs >= 0)
+  }
+  assert.ok(stages[1].elapsedMs >= stages[0].elapsedMs)
+  assert.deepEqual(rows.cliDiagnostics.map(({ phase }) => phase),
+    ['compile-start', 'compile-complete', 'warmup-start', 'warmup-complete'])
+  const fallback = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', fileURLToPath(new URL('./windows-process-snapshot.ps1', import.meta.url))], { encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+  assert.equal(fallback.status, 0)
+  assert.ok(parseProcessSnapshot(fallback.stdout).some(([pid]) => pid === process.pid))
+  assert.deepEqual(fallback.stderr.trim().split(/\r?\n/).map((line) => JSON.parse(line).stage),
+    ['PS-body-start', 'Add-Type-complete', 'native-capture-complete'])
+  const [lease1, lease2] = await Promise.all([acquireWindowsSnapshotCli(), acquireWindowsSnapshotCli()])
+  const executablePath = lease1.executablePath
+  const directory = dirname(executablePath)
+  assert.equal(lease2.executablePath, executablePath)
+  assert.ok(existsSync(executablePath))
+  await lease1.release()
+  await lease1.release()
+  assert.ok(existsSync(executablePath))
+  let argsCalled = false
+  await assert.rejects(launchBrowser({ browser: 'must-not-spawn', debugPort: 1, timeoutMs: 1 }, {
+    tempPrefix: 'cerebro3d-lease-selftest-', createArgs: () => {
+      argsCalled = true
+      assert.ok(existsSync(executablePath))
+      assert.ok(lease2.diagnostics.some(({ phase }) => phase === 'warmup-complete'))
+      throw new Error('intentional args failure after prewarm')
+    },
+  }), /intentional args failure after prewarm/)
+  assert.ok(argsCalled && existsSync(executablePath))
+  await lease2.release()
+  await lease2.release()
+  assert.equal(existsSync(directory), false)
+  checks += 1
 }
 const timeRoot = '134371399288731389'
 const identityTree = [[123, 1, timeRoot], [456, 123, '134371399288731388'],
@@ -162,6 +216,36 @@ try {
     [[sentinel.pid, exited.pid, '200']]), /surviving PIDs/)
   assert.doesNotThrow(() => process.kill(sentinel.pid, 0))
   const rootOnly = { ...objectiveResult, stderr: '' }
+  const settlingChild = spawn(process.execPath, ['-e', 'console.log("ready"); setTimeout(() => {}, 250)'], {
+    stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+  })
+  const settlingClosed = once(settlingChild, 'close')
+  await once(settlingChild.stdout, 'data')
+  const settlingEvidence = {}
+  await verifyWindowsCleanupWithWait(exited.pid, [[exited.pid, process.pid, '100']], rootOnly, settlingEvidence,
+    async () => [[settlingChild.pid, exited.pid, '200']])
+  await settlingClosed
+  assert.ok(settlingEvidence.readOnlyWaitSamples.length > 0)
+  assert.ok(settlingEvidence.liveness.some(({ pid, status, identitySource }) =>
+    pid === settlingChild.pid && status === 'exited' && identitySource === 'post-discovered'))
+  // A subsequent snapshot omitting a discovered live PID must not forget its
+  // identity. Missing creation evidence is unknown, so it rejects immediately.
+  let omissionReads = 0
+  const omittedEvidence = {}
+  await assert.rejects(verifyWindowsCleanupWithWait(exited.pid, [[exited.pid, process.pid, '100']], rootOnly, omittedEvidence,
+    async () => ++omissionReads === 1 ? [[sentinel.pid, exited.pid, '200']] : []), /could not determine PID liveness or identity/)
+  assert.equal(omissionReads, 2)
+  assert.ok(omittedEvidence.liveness.some(({ pid, status, identitySource }) =>
+    pid === sentinel.pid && status === 'unknown' && identitySource === 'post-discovered'))
+  let reuseReads = 0
+  const discoveredReuse = {}
+  await verifyWindowsCleanupWithWait(exited.pid, [[exited.pid, process.pid, '100']], rootOnly, discoveredReuse,
+    async () => ++reuseReads === 1 ? [[sentinel.pid, exited.pid, '200']] :
+      [[sentinel.pid, exited.pid, '300'], [process.pid, sentinel.pid, '400']])
+  assert.ok(discoveredReuse.reusedRows.some(({ pid, identitySource }) =>
+    pid === sentinel.pid && identitySource === 'post-discovered'))
+  assert.ok(!discoveredReuse.knownPids.includes(process.pid))
+  checks += 1
   // An old process can retain a PPID that has since been reused by this newer
   // root. Its earlier FILETIME proves that it is unrelated, despite being live.
   const olderSentinel = [[exited.pid, process.pid, '200'], [sentinel.pid, exited.pid, '100']]
@@ -335,4 +419,4 @@ assert.ok(missingClose.stdout.destroyed && missingClose.stderr.destroyed)
 checks += 1
 
 console.log(JSON.stringify({ ok: true, checks, nodeVersion: process.version, elapsedMs: Date.now() - startedAt,
-  actualOwnedTree: parentState.cleanupVerification }))
+  cliSelftest, actualOwnedTree: parentState.cleanupVerification }))

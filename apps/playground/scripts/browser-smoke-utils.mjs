@@ -3,69 +3,73 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { acquireWindowsSnapshotCli, runWindowsSnapshotCommand } from './windows-snapshot-cli.mjs'
 
 const trackedChildren = new WeakMap()
 const childCleanups = new WeakMap()
 
+export async function cleanupOwnedProcessSteps(steps, primary = null) {
+  const errors = []
+  for (const step of steps) {
+    try { await step() } catch (error) { errors.push(error) }
+  }
+  if (primary) {
+    if (errors.length) {
+      try { primary.cleanupErrors = [...(primary.cleanupErrors ?? []), ...errors] }
+      catch {
+        console.error('[owned-cleanup] Primary error is immutable; cleanup failures:',
+          errors.map((error) => String(error?.message ?? error)))
+      }
+    }
+    throw primary
+  }
+  if (errors.length === 1) throw errors[0]
+  if (errors.length) throw new AggregateError(errors, 'Owned process cleanup failed.')
+}
+
 export async function launchPlaygroundServer(options, playgroundRoot) {
   const viteBin = resolve(playgroundRoot, 'node_modules/vite/bin/vite.js')
-
-  if (!existsSync(viteBin)) {
-    throw new Error(`Unable to locate Vite CLI at ${viteBin}.`)
-  }
-
+  if (!existsSync(viteBin)) throw new Error(`Unable to locate Vite CLI at ${viteBin}.`)
   const serverUrl = new URL(options.url)
   const host = serverUrl.hostname || '127.0.0.1'
   const port = serverUrl.port || (serverUrl.protocol === 'https:' ? '443' : '80')
-  const child = spawn(process.execPath, [viteBin, '--host', host, '--port', port, '--strictPort'], {
-    cwd: playgroundRoot,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  })
-  const state = createChildProcessState(child)
-
-  return {
-    state,
-    cleanup: async () => {
-      await terminateChildProcess(child, state)
-    },
-  }
+  const lease = process.platform === 'win32' ? await acquireWindowsSnapshotCli() : null
+  let child
+  let state
+  try {
+    child = spawn(process.execPath, [viteBin, '--host', host, '--port', port, '--strictPort'], {
+      cwd: playgroundRoot, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    })
+    state = createChildProcessState(child)
+  } catch (error) { await cleanupOwnedProcessSteps([() => lease?.release()], error) }
+  let cleanupPromise
+  return { state, cleanup: () => cleanupPromise ??= cleanupOwnedProcessSteps([
+    () => terminateChildProcess(child, state), () => lease?.release(),
+  ]) }
 }
 
 export async function launchBrowser(options, config) {
   const browserPath = options.browser ?? findBrowserExecutable()
-
-  if (!browserPath) {
-    throw new Error('Unable to locate Chrome or Edge. Pass --browser <path> or --debugging-url <url>.')
-  }
-
-  const userDataDir = await mkdtemp(join(tmpdir(), config.tempPrefix))
+  if (!browserPath) throw new Error('Unable to locate Chrome or Edge. Pass --browser <path> or --debugging-url <url>.')
+  const lease = process.platform === 'win32' ? await acquireWindowsSnapshotCli() : null
+  let userDataDir
+  let child
+  let state
   const debuggingUrl = `http://127.0.0.1:${options.debugPort}`
-  const args = (config.createArgs ?? createBrowserLaunchArgs)(options, userDataDir)
-
-  const child = spawn(browserPath, args, {
-    stdio: ['ignore', 'ignore', 'pipe'],
-    windowsHide: true,
-  })
-  const state = createChildProcessState(child)
-
+  const steps = [
+    () => child && terminateChildProcess(child, state),
+    () => userDataDir && removeBrowserProfile(userDataDir, config.tempPrefix),
+    () => lease?.release(),
+  ]
   try {
+    userDataDir = await mkdtemp(join(tmpdir(), config.tempPrefix))
+    const args = (config.createArgs ?? createBrowserLaunchArgs)(options, userDataDir)
+    child = spawn(browserPath, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+    state = createChildProcessState(child)
     await waitForCdp(debuggingUrl, options.timeoutMs, state)
-  } catch (error) {
-    try { await terminateChildProcess(child, state) }
-    finally { await removeBrowserProfile(userDataDir, config.tempPrefix) }
-    throw error
-  }
-
-  return {
-    debuggingUrl,
-    state,
-    cleanup: async () => {
-      await terminateChildProcess(child, state)
-      await removeBrowserProfile(userDataDir, config.tempPrefix)
-    },
-  }
+  } catch (error) { await cleanupOwnedProcessSteps(steps, error) }
+  let cleanupPromise
+  return { debuggingUrl, state, cleanup: () => cleanupPromise ??= cleanupOwnedProcessSteps(steps) }
 }
 
 export async function openCdpPage(debuggingUrl, url) {
@@ -431,9 +435,9 @@ async function terminateOwnedProcessTree(child, state) {
       }
       if (survivors.length) throw new Error(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
       if (process.platform === 'win32') {
-        const postSnapshot = await snapshotWindowsProcesses({ phase: 'post', rootPid: pid })
-        state.nativeSnapshotEvidence = { boundary: 'native-pre-post-snapshot' }
-        verifyWindowsCleanupEvidence(pid, windowsPreSnapshot, state.terminationResult, postSnapshot, state.nativeSnapshotEvidence)
+        state.nativeSnapshotEvidence = { boundary: 'native-pre-post-snapshot',
+          preDiagnostics: windowsPreSnapshot.snapshotDiagnostics }
+        await verifyWindowsCleanupWithWait(pid, windowsPreSnapshot, state.terminationResult, state.nativeSnapshotEvidence)
       }
     }
   } catch (error) {
@@ -502,23 +506,52 @@ export function parseTaskkillTerminatedPids(output, rootPid) {
   return [...pids]
 }
 
-export async function snapshotWindowsProcesses({ phase = 'standalone', rootPid = null } = {}) {
+export async function snapshotWindowsProcesses({ phase = 'standalone', rootPid = null, onDiagnostic = () => {} } = {}) {
   if (process.platform !== 'win32') throw new Error('Toolhelp32 snapshots require Windows.')
-  const script = fileURLToPath(new URL('./windows-process-snapshot.ps1', import.meta.url))
   const started = Date.now()
   const timeoutMs = 60_000
+  const diagnostics = []
+  let lease
+  let result
+  let primary
   console.log(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'start', timeoutMs })}`)
   try {
-    const output = await cleanupCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
-      timeoutMs, onSpawn: (snapshotPid) => console.log(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'process-created', snapshotPid, elapsedMs: Date.now() - started })}`),
+    lease = await acquireWindowsSnapshotCli()
+    result = await runWindowsSnapshotCommand(lease.executablePath, [], {
+      phase: `snapshot-${phase}`, timeoutMs, maxOutputBytes: 2 * 1024 * 1024,
+      onSpawn: (snapshotChild) => console.log(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'process-created', snapshotPid: snapshotChild.pid, elapsedMs: Date.now() - started })}`),
+      onStderr: (chunk) => {
+        const diagnostic = chunk.toString('utf8')
+        diagnostics.push(diagnostic)
+        console.error(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'native-diagnostic', elapsedMs: Date.now() - started, diagnostic })}`)
+        onDiagnostic(diagnostic)
+      },
     })
-    const rows = parseProcessSnapshot(output)
+    if (result.code !== 0 || result.signal || result.exited !== true || result.closed !== true || result.truncated) {
+      throw Object.assign(new Error('Native snapshot executable did not exit and close successfully.'), { result })
+    }
+    const rows = parseProcessSnapshot(result.stdout)
+    rows.snapshotDiagnostics = diagnostics
+    rows.cliDiagnostics = lease.diagnostics
     console.log(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'complete', elapsedMs: Date.now() - started, rows: rows.length })}`)
     return rows
   } catch (error) {
-    error.message = `Native snapshot ${phase} root=${rootPid} elapsed=${Date.now() - started}ms timeout=${timeoutMs}ms: ${error.message}`
-    console.error(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'failed', elapsedMs: Date.now() - started, timeoutMs, error: error.message })}`)
+    primary = error
+    result ??= error.result
+    const message = `Native snapshot ${phase} root=${rootPid} elapsed=${Date.now() - started}ms timeout=${timeoutMs}ms: ${error?.message ?? error}`
+    try { error.snapshotDiagnostics = diagnostics; error.message = message } catch { /* Preserve immutable primary identity. */ }
+    console.error(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'failed', elapsedMs: Date.now() - started, timeoutMs, diagnostics, error: message })}`)
     throw error
+  } finally {
+    // An unclosed executable still owns its lease. Fail closed and retain its
+    // directory rather than remove code whose process closure is unverified.
+    if (lease && (!result?.pid || (result.closed === true && result.exited === true))) {
+      await cleanupOwnedProcessSteps([() => lease.release()], primary)
+    } else if (lease) {
+      lease.markUnclosedExecution()
+      console.error(`[owned-snapshot] ${JSON.stringify({ phase, rootPid, event: 'lease-retained', snapshotPid: result?.pid,
+        exited: result?.exited, closed: result?.closed, reason: 'Executable process closure is unverified.' })}`)
+    }
   }
 }
 
@@ -649,17 +682,18 @@ export function validateTaskkillResult(result, rootPid, preSnapshot = []) {
   return [...reported]
 }
 
-export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postSnapshot, evidence = {}) {
+export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postSnapshot, evidence = {}, postDiscovered = new Map()) {
   const preRoot = preSnapshot.find(([pid]) => pid === rootPid)
   const rootTime = requireCreationTime(preRoot)
   const preOwned = collectWindowsProcessIdentities(preSnapshot, new Map([[rootPid, rootTime]]))
   const reported = validateTaskkillResult(result, rootPid, preSnapshot)
   const known = new Map(preOwned)
+  for (const [pid, created] of postDiscovered) if (!known.has(pid)) known.set(pid, created)
   const preByPid = new Map(preSnapshot.map((row) => [row[0], row]))
   const postByPid = new Map(postSnapshot.map((row) => [row[0], row]))
   const reportedUnownedRows = []
   for (const pid of reported) {
-    if (preOwned.has(pid)) continue
+    if (known.has(pid)) continue
     const row = preByPid.get(pid)
     if (row) {
       // A receipt's PPID does not override independent creation identity.
@@ -667,7 +701,8 @@ export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postS
       else { requireCreationTime(row); reportedUnownedRows.push(row) }
     } else known.set(pid, null)
   }
-  const postOwned = collectWindowsProcessIdentities(postSnapshot, preOwned)
+  const postOwned = collectWindowsProcessIdentities(postSnapshot,
+    new Map([...known].filter(([, created]) => created !== null)))
   const postRows = postSnapshot.filter(([pid, , created]) => created !== null && postOwned.get(pid) === created)
   const liveness = []
   const query = (pid, expectedCreated, row, origin) => {
@@ -686,14 +721,15 @@ export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postS
       return { ...entry, status: 'unknown', queryError: { code: error.code ?? null, message: error.message } }
     }
   }
-  for (const [pid, created] of known) liveness.push(query(pid, created, postByPid.get(pid), 'known'))
+  for (const [pid, created] of known) liveness.push({ ...query(pid, created, postByPid.get(pid), 'known'),
+    identitySource: preOwned.has(pid) ? 'pre' : postDiscovered.has(pid) ? 'post-discovered' : 'reported' })
   for (const row of postRows) {
     const [pid, , created] = row
     if (known.get(pid) !== created) liveness.push(query(pid, created, row, 'post'))
   }
   const postStatus = (row) => liveness.find((entry) => entry.pid === row[0] && entry.expectedCreated === row[2])?.status
   Object.assign(evidence, {
-    preRoot, knownPids: [...known.keys()], knownIdentities: [...known],
+    preRoot, knownPids: [...known.keys()], knownIdentities: [...known], postDiscoveredIdentities: [...postDiscovered],
     preOwnedRows: preSnapshot.filter(([pid]) => preOwned.has(pid)), postOwnedRows: postRows,
     preIgnoredExitedRows: preOwned.ignoredExitedRows, postIgnoredExitedRows: postOwned.ignoredExitedRows,
     reportedUnownedRows, liveness,
@@ -713,6 +749,36 @@ export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postS
   if (survivors.length) fail(`Owned process cleanup failed; surviving PIDs: ${survivors.map((entry) => entry.pid).join(', ')}.`)
   if (evidence.postLiveRows.length) fail(`Native post-snapshot retained live owned descendants: ${evidence.postLiveRows.map(([pid]) => pid).join(', ')}.`)
   return [...known.keys()]
+}
+
+export async function verifyWindowsCleanupWithWait(rootPid, preSnapshot, result, evidence = {},
+  readSnapshot = () => snapshotWindowsProcesses({ phase: 'post', rootPid })) {
+  const started = Date.now()
+  const deadline = started + 2_000
+  const samples = []
+  const discovered = new Map()
+  while (true) {
+    const postSnapshot = await readSnapshot()
+    evidence.postDiagnostics = postSnapshot.snapshotDiagnostics
+    evidence.readOnlyWaitSamples = samples
+    try { return verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postSnapshot, evidence, discovered) }
+    catch (error) {
+      const verified = error.cleanupEvidence
+      // Only complete, independently identified live processes get an exit
+      // grace period. Unknown identity/liveness or malformed evidence fails
+      // immediately. This loop never signals any process or retries taskkill.
+      const canWait = verified && !verified.reportedUnownedRows.length &&
+        !verified.liveness.some(({ status }) => status === 'unknown') &&
+        verified.liveness.some(({ status }) => status === 'live') && Date.now() < deadline
+      if (!canWait) throw error
+      for (const [pid, , created] of verified.postOwnedRows) {
+        if (!discovered.has(pid) && !verified.knownPids.includes(pid)) discovered.set(pid, created)
+      }
+      samples.push({ elapsedMs: Date.now() - started, postOwnedRows: verified.postOwnedRows,
+        liveness: verified.liveness, diagnostics: postSnapshot.snapshotDiagnostics })
+      await wait(Math.min(50, Math.max(0, deadline - Date.now())))
+    }
+  }
 }
 
 function processExists(pid) {
