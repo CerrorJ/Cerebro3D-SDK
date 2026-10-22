@@ -13,6 +13,7 @@ import {
   CdpClient, cleanupOwnedProcessSteps, collectWindowsProcessIdentities, createChildProcessState, parseProcessSnapshot, parseTaskkillTerminatedPids,
   launchBrowser, removeBrowserProfile, snapshotWindowsProcesses, terminateChildProcess, validateTaskkillResult, verifyWindowsCleanupEvidence,
   verifyWindowsCleanupWithWait,
+  quiesceOwnedBrowserPages,
 } from './browser-smoke-utils.mjs'
 
 const startedAt = Date.now()
@@ -27,6 +28,84 @@ await assert.rejects(cleanupOwnedProcessSteps([
 ], immutableCleanupPrimary), (error) => error === immutableCleanupPrimary)
 assert.deepEqual(cleanupAttempts, ['first', 'second'])
 checks += 1
+
+const originalFetch = globalThis.fetch
+const originalCdpConnect = CdpClient.connect
+const pageCommands = []
+const pageClosures = []
+let listedTargets = []
+const ownedEndpoint = 'http://127.0.0.1:19473'
+const ownedRootPid = 123456
+let browserReportedPid = ownedRootPid
+let pageListingRequests = 0
+const pageTarget = (id, url = `http://127.0.0.1/fixture-${id}`) => ({ id, type: 'page', url,
+  webSocketDebuggerUrl: `ws://127.0.0.1:19473/devtools/page/${id}` })
+try {
+  globalThis.fetch = async (url) => {
+    if (String(url) === `${ownedEndpoint}/json/version`) return { ok: true,
+      json: async () => ({ webSocketDebuggerUrl: 'ws://127.0.0.1:19473/devtools/browser/owned-browser' }) }
+    assert.equal(String(url), `${ownedEndpoint}/json/list`)
+    pageListingRequests += 1
+    return { ok: true, json: async () => listedTargets }
+  }
+  CdpClient.connect = async (url) => {
+    const id = new URL(url).pathname.split('/').at(-1)
+    let loadResolve
+    let loadReject
+    return {
+      send: async (method, params) => {
+        pageCommands.push([id, method, params])
+        if (method === 'SystemInfo.getProcessInfo') return { processInfo: [{ type: 'browser', id: browserReportedPid }] }
+        if (id === 'slow') return new Promise(() => {})
+        if (id === 'bad') throw new Error('intentional Page.enable failure')
+        if (method === 'Page.navigate') {
+          assert.equal(params.url, 'about:blank')
+          assert.ok(loadResolve, 'load listener must be installed before navigation')
+          loadResolve({})
+        }
+        return {}
+      },
+      waitForEvent: (event) => {
+        assert.equal(event, 'Page.loadEventFired')
+        return new Promise((resolve, reject) => { loadResolve = resolve; loadReject = reject })
+      },
+      close: async () => { pageClosures.push(id); loadReject?.(new Error('closed')) },
+    }
+  }
+  listedTargets = [pageTarget('blank', 'about:blank'), { ...pageTarget('worker'), type: 'worker' }, pageTarget('good')]
+  const state = { exited: false, closed: false }
+  await quiesceOwnedBrowserPages(ownedEndpoint, state, { rootPid: ownedRootPid })
+  assert.deepEqual(pageCommands.filter(([, method]) => method.startsWith('Page.')).map(([id, method]) => [id, method]),
+    [['good', 'Page.enable'], ['good', 'Page.navigate']])
+  assert.equal(state.quiesceEvidence.pages[0].loaded, true)
+  assert.equal(state.quiesceEvidence.browserIdentityVerified, true)
+  assert.deepEqual(pageClosures, ['owned-browser', 'good'])
+  const previousListingRequests = pageListingRequests
+  const previousPageCommands = pageCommands.filter(([, method]) => method.startsWith('Page.')).length
+  browserReportedPid += 1
+  await assert.rejects(quiesceOwnedBrowserPages(ownedEndpoint, state, { rootPid: ownedRootPid }), /PID did not match/)
+  assert.equal(pageListingRequests, previousListingRequests)
+  assert.equal(pageCommands.filter(([, method]) => method.startsWith('Page.')).length, previousPageCommands)
+  browserReportedPid = ownedRootPid
+  listedTargets = [pageTarget('bad'), pageTarget('another'),
+    { ...pageTarget('outside'), webSocketDebuggerUrl: 'ws://127.0.0.1:19474/devtools/page/outside' }]
+  const afterQuiesce = []
+  await assert.rejects(cleanupOwnedProcessSteps([
+    () => quiesceOwnedBrowserPages(ownedEndpoint, state, { rootPid: ownedRootPid }),
+    () => afterQuiesce.push('terminate'), () => afterQuiesce.push('profile'), () => afterQuiesce.push('lease'),
+  ]), /quiesce failed/)
+  assert.deepEqual(afterQuiesce, ['terminate', 'profile', 'lease'])
+  assert.ok(state.quiesceEvidence.pages.find(({ targetId }) => targetId === 'another').loaded)
+  assert.ok(!pageCommands.some(([id]) => id === 'outside'))
+  assert.ok(pageClosures.includes('bad') && pageClosures.includes('another'))
+  listedTargets = [pageTarget('slow')]
+  const deadlineStarted = Date.now()
+  await assert.rejects(quiesceOwnedBrowserPages(ownedEndpoint, state, { timeoutMs: 1_100, rootPid: ownedRootPid }), /quiesce failed/)
+  assert.ok(Date.now() - deadlineStarted < 2_000)
+  assert.ok(pageClosures.includes('slow'))
+  await assert.rejects(quiesceOwnedBrowserPages(ownedEndpoint, { exited: true }), /stale debug-port/)
+  checks += 1
+} finally { globalThis.fetch = originalFetch; CdpClient.connect = originalCdpConnect }
 
 const parserRootPid = process.pid + 1
 const parserChildPid = process.pid + 2
@@ -216,7 +295,7 @@ try {
     [[sentinel.pid, exited.pid, '200']]), /surviving PIDs/)
   assert.doesNotThrow(() => process.kill(sentinel.pid, 0))
   const rootOnly = { ...objectiveResult, stderr: '' }
-  const settlingChild = spawn(process.execPath, ['-e', 'console.log("ready"); setTimeout(() => {}, 250)'], {
+  const settlingChild = spawn(process.execPath, ['-e', 'console.log("ready"); setTimeout(() => {}, 2500)'], {
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   })
   const settlingClosed = once(settlingChild, 'close')
@@ -226,6 +305,7 @@ try {
     async () => [[settlingChild.pid, exited.pid, '200']])
   await settlingClosed
   assert.ok(settlingEvidence.readOnlyWaitSamples.length > 0)
+  assert.ok(settlingEvidence.readOnlyWaitSamples.some(({ elapsedMs }) => elapsedMs >= 2_000))
   assert.ok(settlingEvidence.liveness.some(({ pid, status, identitySource }) =>
     pid === settlingChild.pid && status === 'exited' && identitySource === 'post-discovered'))
   // A subsequent snapshot omitting a discovered live PID must not forget its

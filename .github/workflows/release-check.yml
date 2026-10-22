@@ -32,8 +32,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force artifacts/release | Out-Null
-          pnpm check:release --browser 2>&1 | Tee-Object -FilePath artifacts/release/ci-release-check.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmd.exe /d /c "pnpm check:release --browser >artifacts\release\ci-release-check.log 2>&1"
+          $releaseExit = $LASTEXITCODE
+          Get-Content -LiteralPath artifacts/release/ci-release-check.log -Tail 60
+          if ($releaseExit -ne 0) { exit $releaseExit }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
