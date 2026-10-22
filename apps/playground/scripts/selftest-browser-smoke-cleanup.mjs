@@ -14,6 +14,7 @@ import {
   launchBrowser, removeBrowserProfile, snapshotWindowsProcesses, terminateChildProcess, validateTaskkillResult, verifyWindowsCleanupEvidence,
   verifyWindowsCleanupWithWait,
   quiesceOwnedBrowserPages,
+  requestOwnedBrowserClose, attemptOwnedBrowserGracefulExit,
 } from './browser-smoke-utils.mjs'
 
 const startedAt = Date.now()
@@ -38,6 +39,7 @@ const ownedEndpoint = 'http://127.0.0.1:19473'
 const ownedRootPid = 123456
 let browserReportedPid = ownedRootPid
 let pageListingRequests = 0
+let simulateCloseDisconnect = false
 const pageTarget = (id, url = `http://127.0.0.1/fixture-${id}`) => ({ id, type: 'page', url,
   webSocketDebuggerUrl: `ws://127.0.0.1:19473/devtools/page/${id}` })
 try {
@@ -56,6 +58,7 @@ try {
       send: async (method, params) => {
         pageCommands.push([id, method, params])
         if (method === 'SystemInfo.getProcessInfo') return { processInfo: [{ type: 'browser', id: browserReportedPid }] }
+        if (method === 'Browser.close' && simulateCloseDisconnect) throw new Error('transport disconnected during Browser.close')
         if (id === 'slow') return new Promise(() => {})
         if (id === 'bad') throw new Error('intentional Page.enable failure')
         if (method === 'Page.navigate') {
@@ -80,6 +83,14 @@ try {
   assert.equal(state.quiesceEvidence.pages[0].loaded, true)
   assert.equal(state.quiesceEvidence.browserIdentityVerified, true)
   assert.deepEqual(pageClosures, ['owned-browser', 'good'])
+  const gracefulAttempt = await requestOwnedBrowserClose(state, ownedRootPid)
+  assert.ok(gracefulAttempt.identityVerified && gracefulAttempt.requested && gracefulAttempt.acknowledged)
+  assert.equal((await requestOwnedBrowserClose(state, ownedRootPid + 1)).requested, false)
+  simulateCloseDisconnect = true
+  const disconnectAttempt = await requestOwnedBrowserClose(state, ownedRootPid)
+  assert.ok(disconnectAttempt.identityVerified && disconnectAttempt.requested && !disconnectAttempt.acknowledged)
+  assert.match(disconnectAttempt.transportError, /transport disconnected/)
+  simulateCloseDisconnect = false
   const previousListingRequests = pageListingRequests
   const previousPageCommands = pageCommands.filter(([, method]) => method.startsWith('Page.')).length
   browserReportedPid += 1
@@ -295,6 +306,38 @@ try {
     [[sentinel.pid, exited.pid, '200']]), /surviving PIDs/)
   assert.doesNotThrow(() => process.kill(sentinel.pid, 0))
   const rootOnly = { ...objectiveResult, stderr: '' }
+  const verifiedRequest = { identityVerified: true, requested: true, acknowledged: false, transportError: 'expected self-disconnect' }
+  const gracefullyExited = fakeChild(exited.pid)
+  const gracefullyExitedState = createChildProcessState(gracefullyExited)
+  const gracefulResult = await attemptOwnedBrowserGracefulExit(gracefullyExited, gracefullyExitedState, async () => {
+    gracefullyExited.emit('exit', 0, null); gracefullyExited.emit('close', 0)
+    return verifiedRequest
+  }, { timeoutMs: 20 })
+  const gracefulEvidence = { ...gracefulResult, rootCreated: '100' }
+  assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid, [[exited.pid, process.pid, '100']], gracefulEvidence, []), [exited.pid])
+  assert.equal(gracefullyExited.killCalls, 0)
+  for (const patch of [{ closed: false }, { identityVerified: false }, { rootCreated: '101' }, { exitCode: 1 }, { signal: 'SIGTERM' }]) {
+    assert.throws(() => verifyWindowsCleanupEvidence(exited.pid, [[exited.pid, process.pid, '100']], { ...gracefulEvidence, ...patch }, []), /graceful browser exit evidence/)
+  }
+  assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid, '100'], [sentinel.pid, exited.pid, '200']], gracefulEvidence,
+    [[sentinel.pid, exited.pid, '200']]), /surviving PIDs/)
+  const acknowledgedAlive = fakeChild(sentinel.pid)
+  const acknowledgedAliveState = createChildProcessState(acknowledgedAlive)
+  assert.equal(await attemptOwnedBrowserGracefulExit(acknowledgedAlive, acknowledgedAliveState,
+    async () => ({ ...verifiedRequest, acknowledged: true }), { timeoutMs: 20 }), null)
+  assert.equal(acknowledgedAlive.killCalls, 0)
+  for (const mode of ['exit-only', 'wrong-identity', 'abnormal-exit']) {
+    const model = fakeChild(exited.pid)
+    const modelState = createChildProcessState(model)
+    await assert.rejects(attemptOwnedBrowserGracefulExit(model, modelState, async () => {
+      model.emit('exit', mode === 'abnormal-exit' ? 1 : 0, null)
+      if (mode !== 'exit-only') model.emit('close', 0)
+      return { ...verifiedRequest, identityVerified: mode !== 'wrong-identity' }
+    }, { timeoutMs: 20 }), /complete verified graceful|abnormal exit/)
+    assert.equal(model.killCalls, 0)
+  }
+  checks += 1
   const settlingChild = spawn(process.execPath, ['-e', 'console.log("ready"); setTimeout(() => {}, 2500)'], {
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   })

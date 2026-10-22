@@ -7,6 +7,8 @@ import { acquireWindowsSnapshotCli, runWindowsSnapshotCommand } from './windows-
 
 const trackedChildren = new WeakMap()
 const childCleanups = new WeakMap()
+const verifiedBrowserSockets = new WeakMap()
+const browserGracefulCallbacks = new WeakMap()
 
 export async function cleanupOwnedProcessSteps(steps, primary = null) {
   const errors = []
@@ -70,6 +72,7 @@ export async function launchBrowser(options, config) {
     state = createChildProcessState(child)
     await waitForCdp(debuggingUrl, options.timeoutMs, state)
     cdpReady = true
+    browserGracefulCallbacks.set(state, () => requestOwnedBrowserClose(state, child.pid))
   } catch (error) { await cleanupOwnedProcessSteps(steps, error) }
   let cleanupPromise
   return { debuggingUrl, state, cleanup: () => cleanupPromise ??= cleanupOwnedProcessSteps(steps) }
@@ -120,6 +123,7 @@ export async function quiesceOwnedBrowserPages(debuggingUrl, state, { timeoutMs 
         throw new Error('Debug endpoint browser PID did not match the owned child; refusing page access.')
       }
       browserIdentityVerified = true
+      verifiedBrowserSockets.set(state, { rootPid, socketUrl: browserSocket.toString() })
     } catch (error) { identityFailure = error; throw error }
     finally { await cleanupOwnedProcessSteps([() => identityClient?.close()], identityFailure) }
     if (state.exited || state.closed) throw new Error('Owned browser exited before target listing.')
@@ -161,6 +165,58 @@ export async function quiesceOwnedBrowserPages(debuggingUrl, state, { timeoutMs 
       elapsedMs: Date.now() - started, timeoutMs, pages, error: failure?.message ?? null }
     console.log(`[owned-browser-quiesce] ${JSON.stringify(state?.quiesceEvidence)}`)
   }
+}
+
+export async function requestOwnedBrowserClose(state, rootPid, { timeoutMs = 3_000 } = {}) {
+  const started = Date.now()
+  const attempt = { rootPid, identityVerified: false, requested: false, acknowledged: false, transportError: null }
+  let client
+  let timer
+  try {
+    const cached = verifiedBrowserSockets.get(state)
+    if (!cached || cached.rootPid !== rootPid || state.exited || state.closed) {
+      throw new Error('No live, verified owned browser instance is available for Browser.close.')
+    }
+    // This exact browser-instance websocket was PID-verified during quiesce.
+    // Never rediscover another instance at a potentially reused debug port.
+    client = await CdpClient.connect(cached.socketUrl, timeoutMs)
+    attempt.identityVerified = true
+    const remaining = Math.max(1, timeoutMs - (Date.now() - started))
+    attempt.requested = true
+    await Promise.race([client.send('Browser.close'), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Owned Browser.close request deadline exceeded.')), remaining)
+    })])
+    attempt.acknowledged = true
+  } catch (error) { attempt.transportError = String(error?.message ?? error) }
+  finally { clearTimeout(timer); await client?.close() }
+  attempt.elapsedMs = Date.now() - started
+  return attempt
+}
+
+export async function attemptOwnedBrowserGracefulExit(child, state, request, { timeoutMs = 5_000 } = {}) {
+  if (trackedChildren.get(child) !== state || state.exited || state.closed) {
+    throw new Error('Owned browser is not live before graceful termination.')
+  }
+  let attempt
+  try { attempt = await request() }
+  catch (error) { attempt = { identityVerified: false, requested: false, transportError: String(error?.message ?? error) } }
+  state.gracefulCloseAttempt = attempt
+  if (attempt?.identityVerified && attempt.requested) await waitForProcessClose(child, state, timeoutMs)
+  if (state.exited || state.closed) {
+    return completedBrowserGracefulExit(child, state, attempt)
+  }
+  // Only the currently live tracked child may enter the taskkill fallback.
+  if (!processExists(child.pid)) throw new Error('Owned browser disappeared before graceful fallback; refusing stale-PID termination.')
+  return null
+}
+
+function completedBrowserGracefulExit(child, state, attempt) {
+  if (!state.exited || !state.closed || !attempt?.identityVerified || !attempt.requested) {
+    throw new Error('Owned browser exited without complete verified graceful exit and close evidence.')
+  }
+  if (state.exitCode !== 0 || state.signal) throw new Error('Owned browser graceful exit reported an abnormal exit code or signal.')
+  return { kind: 'browser-graceful-close', rootPid: child.pid, identityVerified: true,
+    exited: true, closed: true, exitCode: state.exitCode, signal: state.signal, attempt }
 }
 
 export async function openCdpPage(debuggingUrl, url) {
@@ -484,6 +540,7 @@ async function terminateOwnedProcessTree(child, state) {
   let terminationOutput = null
   let windowsPreSnapshot = null
   let windowsPreIdentities = null
+  let allowTrackedKill = true
   try {
     if (pid !== undefined) {
       if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) throw new Error('Invalid owned child PID.')
@@ -497,16 +554,33 @@ async function terminateOwnedProcessTree(child, state) {
         windowsPreIdentities = collectWindowsProcessIdentities(windowsPreSnapshot, new Map([
           [pid, requireCreationTime(windowsPreSnapshot.find(([entryPid]) => entryPid === pid))],
         ]))
-        const result = await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F'], { captureResult: true })
-        state.terminationResult = result
-        terminationOutput = result.stdout
-        try {
-          const reported = validateTaskkillResult(result, pid, windowsPreSnapshot)
-          ownedPids = [...new Set([...windowsPreIdentities.keys(), ...reported])]
+        const gracefulRequest = browserGracefulCallbacks.get(state)
+        if (gracefulRequest) {
+          allowTrackedKill = false
+          let graceful = await attemptOwnedBrowserGracefulExit(child, state, gracefulRequest)
+          if (!graceful && (state.exited || state.closed)) graceful = completedBrowserGracefulExit(child, state, state.gracefulCloseAttempt)
+          if (graceful) {
+            state.gracefulTerminationResult = { ...graceful, rootCreated: windowsPreIdentities.get(pid) }
+            ownedPids = [...windowsPreIdentities.keys()]
+            console.log(`[owned-browser-graceful] ${JSON.stringify(state.gracefulTerminationResult)}`)
+          } else {
+            if (state.exited || state.closed || !processExists(pid)) throw new Error('Owned browser is no longer live before taskkill fallback.')
+            allowTrackedKill = true
+          }
         }
-        catch (error) {
-          error.message += ` Native taskkill result: ${JSON.stringify(result)}`
-          throw error
+        if (!state.gracefulTerminationResult) {
+          if (state.exited || state.closed) throw new Error('Owned root exited before taskkill; refusing stale-PID termination.')
+          const result = await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F'], { captureResult: true })
+          state.terminationResult = result
+          terminationOutput = result.stdout
+          try {
+            const reported = validateTaskkillResult(result, pid, windowsPreSnapshot)
+            ownedPids = [...new Set([...windowsPreIdentities.keys(), ...reported])]
+          }
+          catch (error) {
+            error.message += ` Native taskkill result: ${JSON.stringify(result)}`
+            throw error
+          }
         }
       } else {
         ownedPids = await snapshotProcessTree(pid)
@@ -528,13 +602,14 @@ async function terminateOwnedProcessTree(child, state) {
       if (process.platform === 'win32') {
         state.nativeSnapshotEvidence = { boundary: 'native-pre-post-snapshot',
           preDiagnostics: windowsPreSnapshot.snapshotDiagnostics }
-        await verifyWindowsCleanupWithWait(pid, windowsPreSnapshot, state.terminationResult, state.nativeSnapshotEvidence)
+        await verifyWindowsCleanupWithWait(pid, windowsPreSnapshot,
+          state.gracefulTerminationResult ?? state.terminationResult, state.nativeSnapshotEvidence)
       }
     }
   } catch (error) {
     failure = error
     // A failed inventory must not skip killing the known, still-owned child.
-    if (!state.exited) {
+    if (allowTrackedKill && !state.exited && !state.closed) {
       try { child.kill('SIGKILL') } catch { /* Preserve the cleanup failure. */ }
     }
   } finally {
@@ -550,9 +625,11 @@ async function terminateOwnedProcessTree(child, state) {
   if (failure) throw failure
   if (pid !== undefined && !state.exited) throw new Error('Owned root closed without a confirmed process exit.')
   state.cleanupVerification = { rootPid: pid ?? null, ownedPids, closed: true,
-    inventory: process.platform === 'win32' ? 'toolhelp32-pre-post+taskkill' : 'ps-parent-tree',
+    inventory: process.platform === 'win32' ? `toolhelp32-pre-post+${state.gracefulTerminationResult ? 'browser-graceful-close' : 'taskkill'}` : 'ps-parent-tree',
     snapshotEvidence: state.nativeSnapshotEvidence ?? null,
-    terminationOutput, terminationResult: state.terminationResult ?? null, verifiedAt: new Date().toISOString() }
+    terminationOutput, terminationResult: state.terminationResult ?? null,
+    gracefulTerminationResult: state.gracefulTerminationResult ?? null, gracefulCloseAttempt: state.gracefulCloseAttempt ?? null,
+    verifiedAt: new Date().toISOString() }
 }
 
 function destroyChildStdio(child) {
@@ -777,7 +854,13 @@ export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postS
   const preRoot = preSnapshot.find(([pid]) => pid === rootPid)
   const rootTime = requireCreationTime(preRoot)
   const preOwned = collectWindowsProcessIdentities(preSnapshot, new Map([[rootPid, rootTime]]))
-  const reported = validateTaskkillResult(result, rootPid, preSnapshot)
+  const graceful = result?.kind === 'browser-graceful-close'
+  if (graceful && (result.rootPid !== rootPid || result.rootCreated !== rootTime || result.identityVerified !== true ||
+    result.exited !== true || result.closed !== true || result.exitCode !== 0 || result.signal !== null ||
+    result.attempt?.identityVerified !== true || result.attempt?.requested !== true)) {
+    throw new Error('Native cleanup lacked complete verified graceful browser exit evidence.')
+  }
+  const reported = graceful ? [] : validateTaskkillResult(result, rootPid, preSnapshot)
   const known = new Map(preOwned)
   for (const [pid, created] of postDiscovered) if (!known.has(pid)) known.set(pid, created)
   const preByPid = new Map(preSnapshot.map((row) => [row[0], row]))
@@ -820,7 +903,8 @@ export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postS
   }
   const postStatus = (row) => liveness.find((entry) => entry.pid === row[0] && entry.expectedCreated === row[2])?.status
   Object.assign(evidence, {
-    preRoot, knownPids: [...known.keys()], knownIdentities: [...known], postDiscoveredIdentities: [...postDiscovered],
+    preRoot, terminationMethod: graceful ? 'browser-graceful-close' : 'taskkill',
+    knownPids: [...known.keys()], knownIdentities: [...known], postDiscoveredIdentities: [...postDiscovered],
     preOwnedRows: preSnapshot.filter(([pid]) => preOwned.has(pid)), postOwnedRows: postRows,
     preIgnoredExitedRows: preOwned.ignoredExitedRows, postIgnoredExitedRows: postOwned.ignoredExitedRows,
     reportedUnownedRows, liveness,
