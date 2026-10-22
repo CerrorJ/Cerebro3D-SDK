@@ -137,6 +137,35 @@ try {
     [[exited.pid, process.pid]], rootOnly, [[sentinel.pid, exited.pid]]), /post-snapshot/)
   assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
     [[exited.pid, process.pid]], rootOnly, []), [exited.pid])
+  // Toolhelp can retain exited process objects. A row is a candidate to query,
+  // not proof of liveness; both known and newly discovered exited rows are safe.
+  const exitedEvidence = {}
+  assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid]], rootOnly, [[exited.pid, process.pid]], exitedEvidence), [exited.pid])
+  assert.deepEqual(exitedEvidence.postSnapshotExitedRows, [[exited.pid, process.pid]])
+  assert.deepEqual(exitedEvidence.postLiveRows, [])
+  const anotherExited = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true })
+  await once(anotherExited, 'close')
+  const discoveredExited = {}
+  assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid]], rootOnly, [[anotherExited.pid, exited.pid]], discoveredExited), [exited.pid])
+  assert.deepEqual(discoveredExited.postSnapshotExitedRows, [[anotherExited.pid, exited.pid]])
+  const liveEvidence = {}
+  assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
+    [[exited.pid, process.pid]], rootOnly, [[sentinel.pid, exited.pid]], liveEvidence), /live owned descendants/)
+  assert.deepEqual(liveEvidence.postLiveRows, [[sentinel.pid, exited.pid]])
+  const originalKill = process.kill
+  const unknownEvidence = {}
+  try {
+    process.kill = (pid, signal) => {
+      if (pid === exited.pid && signal === 0) throw Object.assign(new Error('query denied'), { code: 'EPERM' })
+      return originalKill(pid, signal)
+    }
+    assert.throws(() => verifyWindowsCleanupEvidence(exited.pid,
+      [[exited.pid, process.pid]], rootOnly, [[exited.pid, process.pid]], unknownEvidence), /could not determine PID liveness/)
+  } finally { process.kill = originalKill }
+  assert.equal(unknownEvidence.liveness[0].status, 'unknown')
+  assert.equal(unknownEvidence.liveness[0].queryError.code, 'EPERM')
   checks += 1
   for (const closed of [true, false]) {
     const stale = fakeChild(sentinel.pid)

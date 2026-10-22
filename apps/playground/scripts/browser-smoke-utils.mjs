@@ -426,12 +426,8 @@ async function terminateOwnedProcessTree(child, state) {
       if (survivors.length) throw new Error(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
       if (process.platform === 'win32') {
         const postSnapshot = await snapshotWindowsProcesses()
-        verifyWindowsCleanupEvidence(pid, windowsPreSnapshot, state.terminationResult, postSnapshot)
-        state.nativeSnapshotEvidence = {
-          boundary: 'native-pre-post-snapshot',
-          preOwnedRows: windowsPreSnapshot.filter(([entryPid]) => ownedPids.includes(entryPid)),
-          postOwnedRows: postSnapshot.filter(([entryPid]) => ownedPids.includes(entryPid)),
-        }
+        state.nativeSnapshotEvidence = { boundary: 'native-pre-post-snapshot' }
+        verifyWindowsCleanupEvidence(pid, windowsPreSnapshot, state.terminationResult, postSnapshot, state.nativeSnapshotEvidence)
       }
     }
   } catch (error) {
@@ -590,15 +586,38 @@ export function validateTaskkillResult(result, rootPid, preSnapshot = []) {
   return [...reported]
 }
 
-export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postSnapshot) {
+export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postSnapshot, evidence = {}) {
   if (!preSnapshot.some(([pid]) => pid === rootPid)) throw new Error('Owned root was missing from the native pre-termination snapshot.')
   const reported = validateTaskkillResult(result, rootPid, preSnapshot)
   const known = [...new Set([...collectDescendantPids(preSnapshot, [rootPid]), ...reported])]
-  const survivors = known.filter(processExists)
-  if (survivors.length) throw new Error(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
   const descendants = new Set(collectDescendantPids(postSnapshot, known))
   const postOwned = postSnapshot.filter(([pid]) => descendants.has(pid))
-  if (postOwned.length) throw new Error(`Native post-snapshot retained owned processes or descendants: ${postOwned.map(([pid]) => pid).join(', ')}.`)
+  // A Toolhelp row may refer to an exited process object retained by Windows.
+  // Query each known PID and every discovered descendant; neither row presence
+  // nor row absence substitutes for a liveness query.
+  const candidates = [...new Set([...known, ...postOwned.map(([pid]) => pid)])]
+  const liveness = candidates.map((pid) => {
+    try { return { pid, status: processExists(pid) ? 'live' : 'exited' } }
+    catch (error) { return { pid, status: 'unknown', queryError: { code: error.code ?? null, message: error.message } } }
+  })
+  const statusByPid = new Map(liveness.map((item) => [item.pid, item.status]))
+  Object.assign(evidence, {
+    preRoot: preSnapshot.find(([pid]) => pid === rootPid), knownPids: known,
+    preOwnedRows: preSnapshot.filter(([pid]) => known.includes(pid)), postOwnedRows: postOwned,
+    liveness,
+    postSnapshotExitedRows: postOwned.filter(([pid]) => statusByPid.get(pid) === 'exited'),
+    postLiveRows: postOwned.filter(([pid]) => statusByPid.get(pid) === 'live'),
+    postUnknownRows: postOwned.filter(([pid]) => statusByPid.get(pid) === 'unknown'),
+  })
+  const fail = (message) => {
+    const error = new Error(`${message} Owned cleanup evidence: ${JSON.stringify(evidence)}`)
+    error.cleanupEvidence = evidence
+    throw error
+  }
+  if (liveness.some((item) => item.status === 'unknown')) fail('Owned process cleanup could not determine PID liveness.')
+  const survivors = known.filter((pid) => statusByPid.get(pid) === 'live')
+  if (survivors.length) fail(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
+  if (evidence.postLiveRows.length) fail(`Native post-snapshot retained live owned descendants: ${evidence.postLiveRows.map(([pid]) => pid).join(', ')}.`)
   return known
 }
 
