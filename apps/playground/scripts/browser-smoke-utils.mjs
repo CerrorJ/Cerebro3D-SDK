@@ -396,8 +396,14 @@ async function terminateOwnedProcessTree(child, state) {
         // receipts, then verify every reported terminated PID is actually gone.
         // https://learn.microsoft.com/windows-server/administration/windows-commands/taskkill
         if (state.exited) throw new Error('Owned child exited before native tree termination; refusing stale-PID cleanup.')
-        terminationOutput = await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F'])
-        ownedPids = parseTaskkillTerminatedPids(terminationOutput, pid)
+        const result = await cleanupCommand('taskkill', ['/PID', String(pid), '/T', '/F'], { captureResult: true })
+        state.terminationResult = result
+        terminationOutput = result.stdout
+        try { ownedPids = validateTaskkillResult(result, pid) }
+        catch (error) {
+          error.message += ` Native taskkill result: ${JSON.stringify(result)}`
+          throw error
+        }
       } else {
         ownedPids = await snapshotProcessTree(pid)
         if (state.exited) throw new Error('Owned child exited during process-tree inventory; refusing stale-PID cleanup.')
@@ -431,9 +437,10 @@ async function terminateOwnedProcessTree(child, state) {
     throw failure ?? new Error(`Owned process ${pid ?? 'spawn failure'} did not close after termination.`)
   }
   if (failure) throw failure
+  if (pid !== undefined && !state.exited) throw new Error('Owned root closed without a confirmed process exit.')
   state.cleanupVerification = { rootPid: pid ?? null, ownedPids, closed: true,
     inventory: process.platform === 'win32' ? 'taskkill-native-tree' : 'ps-parent-tree',
-    terminationOutput, verifiedAt: new Date().toISOString() }
+    terminationOutput, terminationResult: state.terminationResult ?? null, verifiedAt: new Date().toISOString() }
 }
 
 function destroyChildStdio(child) {
@@ -478,6 +485,45 @@ export function parseTaskkillTerminatedPids(output, rootPid) {
   return [...pids]
 }
 
+export function validateTaskkillResult(result, rootPid) {
+  if (result.truncated || ![0, 128].includes(result.code) || result.signal) {
+    throw new Error('Native taskkill failed or returned incomplete output.')
+  }
+  const successfulPids = parseTaskkillTerminatedPids(result.stdout, rootPid)
+  const receipts = result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  if (!receipts.every((line) => /^(?:SUCCESS|成功)\s*[:：]/i.test(line))) {
+    throw new Error('Native taskkill output lacked a classified success receipt.')
+  }
+  const errors = result.stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  if (result.code === 0) {
+    if (errors.length) throw new Error('Native taskkill returned unexpected error output.')
+    return successfulPids
+  }
+  // 128 is acceptable only for already-exited CHILDREN alongside an explicit
+  // successful root receipt. This is a syntax check; the caller must still
+  // verify every enumerated PID is gone, root exit, and owned stdio close.
+  if (!errors.length || errors.length % 2 !== 0) {
+    throw new Error('Native taskkill 128 lacked a complete success/already-exited receipt.')
+  }
+  const pids = new Set(successfulPids)
+  for (let index = 0; index < errors.length; index += 2) {
+    const header = errors[index]
+    const reason = errors[index + 1]
+    const englishHeader = /^ERROR:\s*The process(?: ".*?")? with PID \d+(?: \(child process of PID \d+\))? could not be terminated\.$/i
+    const chineseHeader = /^错误[:：]\s*(?:无法|未能)终止\s+PID\s*(?:为\s*)?\d+(?:\s*\(属于\s+PID\s*(?:为\s*)?\d+\s*(?:的)?子进程\))?\s*的进程[。.]$/
+    const knownReason = /^(?:Reason:\s*There is no running instance of the task\.|原因[:：]\s*(?:没有此任务的运行实例|没有运行的任务实例|该任务没有运行的实例|不存在运行的任务实例)[。.])$/i
+    if ((!englishHeader.test(header) && !chineseHeader.test(header)) || !knownReason.test(reason)) {
+      throw new Error('Native taskkill 128 contained an unknown termination failure.')
+    }
+    const pid = Number(/\bPID\b(?:[ \t]|[^\x00-\x7F])*(\d+)(?=[ \t(]|$)/i.exec(header)?.[1])
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === rootPid || pid === process.pid) {
+      throw new Error('Native taskkill 128 did not identify an already-exited child PID.')
+    }
+    pids.add(pid)
+  }
+  return [...pids]
+}
+
 function processExists(pid) {
   try { process.kill(pid, 0); return true }
   catch (error) { if (error.code === 'ESRCH') return false; throw error }
@@ -502,11 +548,13 @@ function waitForProcessClose(child, state, timeoutMs) {
   })
 }
 
-function cleanupCommand(command, args) {
+function cleanupCommand(command, args, { captureResult = false } = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-    let output = ''
-    let errorOutput = ''
+    const output = []
+    const errorOutput = []
+    let outputBytes = 0
+    let errorBytes = 0
     let outputTruncated = false
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
@@ -515,17 +563,30 @@ function cleanupCommand(command, args) {
       rejectPromise(new Error(`Cleanup command ${command} timed out.`))
     }, 10_000)
     child.stdout.on('data', (chunk) => {
-      const next = output + chunk
-      if (next.length > 1_000_000) outputTruncated = true
-      output = next.slice(-1_000_000)
+      outputBytes += chunk.length
+      if (outputBytes > 1_000_000) outputTruncated = true
+      else output.push(chunk)
     })
-    child.stderr.on('data', (chunk) => { errorOutput = (errorOutput + chunk).slice(-8_000) })
+    child.stderr.on('data', (chunk) => {
+      errorBytes += chunk.length
+      if (errorBytes > 1_000_000) outputTruncated = true
+      else errorOutput.push(chunk)
+    })
     child.on('error', (error) => { clearTimeout(timer); rejectPromise(error) })
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       clearTimeout(timer)
-      if (code === 0 && !outputTruncated) resolvePromise(output)
+      const decode = (chunks) => {
+        const bytes = Buffer.concat(chunks)
+        try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+        catch { return new TextDecoder('gbk').decode(bytes) }
+      }
+      const result = { code, signal, stdout: decode(output), stderr: decode(errorOutput),
+        stdoutBase64: Buffer.concat(output).toString('base64'), stderrBase64: Buffer.concat(errorOutput).toString('base64'),
+        truncated: outputTruncated }
+      if (captureResult) resolvePromise(result)
+      else if (code === 0 && !outputTruncated) resolvePromise(result.stdout)
       else if (outputTruncated) rejectPromise(new Error(`Cleanup command ${command} output exceeded the verification limit.`))
-      else rejectPromise(new Error(`Cleanup command ${command} exited ${code}: ${errorOutput}`))
+      else rejectPromise(new Error(`Cleanup command ${command} exited ${code}: ${result.stderr}`))
     })
   })
 }

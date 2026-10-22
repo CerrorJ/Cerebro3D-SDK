@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import {
-  CdpClient, createChildProcessState, parseTaskkillTerminatedPids, removeBrowserProfile, terminateChildProcess,
+  CdpClient, createChildProcessState, parseTaskkillTerminatedPids, removeBrowserProfile, terminateChildProcess, validateTaskkillResult,
 } from './browser-smoke-utils.mjs'
 
 const startedAt = Date.now()
@@ -25,6 +25,32 @@ for (const output of ['', 'SUCCESS', `SUCCESS: PID ${parserChildPid} terminated.
   `SUCCESS: PID -${parserRootPid} terminated.`, `SUCCESS: PID ${parserRootPid}.5 terminated.`]) {
   assert.throws(() => parseTaskkillTerminatedPids(output, parserRootPid), /Cannot verify|did not confirm/)
 }
+checks += 1
+
+const rootReceipt = `SUCCESS: The process with PID ${parserRootPid} (child process of PID ${process.pid}) has been terminated.\r\n`
+// Exact English error syntax observed in native-ci-node24.log. A root success
+// receipt is supplied separately, because the previous helper dropped stdout.
+const raceError = `ERROR: The process with PID ${parserChildPid} (child process of PID ${parserRootPid}) could not be terminated.\r\nReason: There is no running instance of the task.\r\n`
+const race = { code: 128, signal: null, stdout: rootReceipt, stderr: raceError, truncated: false }
+assert.deepEqual(validateTaskkillResult(race, parserRootPid), [parserRootPid, parserChildPid])
+assert.deepEqual(validateTaskkillResult({ ...race,
+  stdout: `成功: 已终止 PID ${parserRootPid} (属于 PID ${process.pid} 子进程)的进程。\r\n`,
+  stderr: `错误: 无法终止 PID ${parserChildPid} (属于 PID ${parserRootPid} 子进程)的进程。\r\n原因: 没有此任务的运行实例。\r\n`,
+}, parserRootPid), [parserRootPid, parserChildPid])
+assert.deepEqual(validateTaskkillResult({ ...race,
+  stderr: `错误: 无法终止 PID 为 ${parserChildPid} (属于 PID 为 ${parserRootPid} 的子进程)的进程。\r\n原因: 没有此任务的运行实例。\r\n`,
+}, parserRootPid), [parserRootPid, parserChildPid])
+for (const change of [
+  { code: 1 }, { truncated: true }, { signal: 'SIGTERM' }, { stdout: '' }, { stderr: '' },
+  { stdout: rootReceipt.replace('SUCCESS:', 'ERROR:') },
+  { stderr: raceError.replace('There is no running instance of the task.', 'Access is denied.') },
+  { stderr: raceError.replace('There is no running instance of the task.', 'Unknown error.') },
+  { stderr: raceError.split('\r\n')[0] }, { stderr: `${raceError}unexpected warning\n` },
+  { stderr: raceError.replace(`PID ${parserChildPid}`, `PID ${parserRootPid}`) },
+  { stderr: `原因: 没有此任务的运行实例。\n` },
+]) assert.throws(() => validateTaskkillResult({ ...race, ...change }, parserRootPid))
+assert.throws(() => validateTaskkillResult({ ...race, code: 0 }, parserRootPid))
+assert.throws(() => validateTaskkillResult({ ...race, code: 0, stderr: '', stdout: `garbage PID ${parserRootPid} unknown\n` }, parserRootPid))
 checks += 1
 
 class FakeSocket extends EventTarget {
