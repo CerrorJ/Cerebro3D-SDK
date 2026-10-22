@@ -65,6 +65,8 @@ async function main() {
       const output = {
         url: smokeUrl,
         requestedBackend: options.backend ?? null,
+        renderingProfile: options.debuggingUrl ? 'external-browser' : process.platform === 'win32' ? 'angle-d3d11-warp-software-experiment' : 'existing-disable-gpu',
+        rendererDiagnostic: result.rendererDiagnostic,
         outputSchemaVersion: OUTPUT_SCHEMA_VERSION,
         bridgeVersion: result.bridgeVersion,
         statusMessage: result.statusMessage,
@@ -114,14 +116,19 @@ async function launchPlaygroundServer(options) {
 async function launchBrowser(options) {
   return launchManagedBrowser({ ...options, browser: options.browser ?? findBrowserExecutable() }, {
     tempPrefix: 'cerebro3d-physics-hardening-',
-    createArgs: (launchOptions, userDataDir) => [
-      `--remote-debugging-port=${launchOptions.debugPort}`,
-      '--remote-debugging-address=127.0.0.1', `--user-data-dir=${userDataDir}`,
-      '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-      '--disable-extensions', '--disable-gpu',
-      ...(!launchOptions.headed ? ['--headless=new'] : []), 'about:blank',
-    ],
+    createArgs: createPhysicsBrowserLaunchArgs,
   })
+}
+
+function createPhysicsBrowserLaunchArgs(options, userDataDir, platform = process.platform) {
+  return [
+    `--remote-debugging-port=${options.debugPort}`,
+    '--remote-debugging-address=127.0.0.1', `--user-data-dir=${userDataDir}`,
+    '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+    '--disable-extensions',
+    ...(platform === 'win32' ? ['--use-gl=angle', '--use-angle=d3d11-warp'] : ['--disable-gpu']),
+    ...(!options.headed ? ['--headless=new'] : []), 'about:blank',
+  ]
 }
 
 async function openCdpPage(debuggingUrl, url) {
@@ -159,16 +166,26 @@ async function runPhysicsHardeningInPage(client, options, url) {
       const startedAt = Date.now()
       const timeoutMs = ${JSON.stringify(options.timeoutMs)}
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+      const readRenderer = () => {
+        const canvas = document.querySelector('canvas[data-engine="Cerebro3D Engine v2-alpha"]')
+        const gl = canvas?.getAttribute('data-render-backend') !== 'webgpu' ? canvas?.getContext('webgl2') : null
+        if (!gl) return { available: false, scope: 'existing-scene-context', renderer: null, isWarp: false }
+        const debug = gl.getExtension('WEBGL_debug_renderer_info')
+        const renderer = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+        return { available: true, scope: 'existing-scene-webgl2-context', renderer, version: gl.getParameter(gl.VERSION),
+          isWarp: /Microsoft Basic Render Driver|WARP/i.test(renderer) }
+      }
 
       while (Date.now() - startedAt < timeoutMs) {
         const bridge = window.__CEREBRO3D_PLAYGROUND_AUTOMATION__
         if (bridge?.getSnapshot && bridge?.runPhysicsHardening) {
           const snapshot = bridge.getSnapshot()
           if (snapshot.engineReady) {
-            return JSON.stringify(await bridge.runPhysicsHardening({
+            const result = await bridge.runPhysicsHardening({
               loadModelUrl: ${JSON.stringify(options.loadModelUrl)},
               loadModelExtension: ${JSON.stringify(options.loadModelExtension)}
-            }))
+            })
+            return JSON.stringify({ ...result, rendererDiagnostic: readRenderer() })
           }
         }
 
@@ -339,6 +356,8 @@ function createSummaryOutput(output) {
   return {
     url: output.url,
     requestedBackend: output.requestedBackend,
+    renderingProfile: output.renderingProfile,
+    rendererDiagnostic: output.rendererDiagnostic,
     outputSchemaVersion: output.outputSchemaVersion,
     bridgeVersion: output.bridgeVersion,
     statusMessage: output.statusMessage,
@@ -557,6 +576,7 @@ export {
   readModelExtension,
   resolvePhysicsHardeningRunOutcome,
   createSummaryOutput,
+  createPhysicsBrowserLaunchArgs,
 }
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {

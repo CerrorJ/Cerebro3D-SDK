@@ -10,6 +10,7 @@ import {
 import {
   readModelExtension as readPhysicsModelExtension,
   SUPPORTED_MODEL_EXTENSIONS as PHYSICS_MODEL_EXTENSIONS,
+  createPhysicsBrowserLaunchArgs,
 } from './run-phase-g-physics-hardening-browser-smoke.mjs'
 import {
   readModelExtension as readTSLModelExtension,
@@ -24,6 +25,24 @@ const manifestPaths = [
   'smoke/phase-g-tsl-hardening-smoke.manifest.json',
   'smoke/phase-g-physics-hardening-smoke.manifest.json',
 ]
+
+const launchOptions = { debugPort: 19473, headed: false }
+const winArgs = createPhysicsBrowserLaunchArgs(launchOptions, 'owned-profile', 'win32')
+assertEqual(winArgs.includes('--disable-gpu'), false, 'Windows WARP must not be overridden by --disable-gpu.')
+assertEqual(winArgs.includes('--use-gl=angle'), true, 'Windows physics must explicitly select ANGLE.')
+assertEqual(winArgs.includes('--use-angle=d3d11-warp'), true, 'Windows physics must select the supported D3D11 WARP backend.')
+assertEqual(winArgs.includes('--use-angle=warp'), false, 'Do not use the unsupported legacy WARP spelling.')
+const originalNonWindowsArgs = [
+  '--remote-debugging-port=19473', '--remote-debugging-address=127.0.0.1', '--user-data-dir=owned-profile',
+  '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+  '--disable-extensions', '--disable-gpu', '--headless=new', 'about:blank',
+]
+for (const platform of ['linux', 'darwin']) {
+  assertArrayEqual(createPhysicsBrowserLaunchArgs(launchOptions, 'owned-profile', platform), originalNonWindowsArgs,
+    `Expected ${platform} physics launch arguments to remain unchanged.`)
+}
+assertEqual(createPhysicsBrowserLaunchArgs({ ...launchOptions, headed: true }, 'owned-profile', 'win32')
+  .includes('--headless=new'), false, 'Headed physics must remain headed.')
 
 assertArrayEqual(
   PROVIDER_MODEL_EXTENSIONS,
