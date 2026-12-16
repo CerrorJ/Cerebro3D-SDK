@@ -178,7 +178,11 @@ export async function attemptOwnedBrowserGracefulExit(child, state, request, { t
     return completedBrowserGracefulExit(child, state, attempt)
   }
   // Only the currently live tracked child may enter the taskkill fallback.
-  if (!processExists(child.pid)) throw new Error('Owned browser disappeared before graceful fallback; refusing stale-PID termination.')
+  if (!processExists(child.pid)) {
+    // The OS can report exit before Node emits the child close event.
+    await waitForProcessClose(child, state, timeoutMs)
+    return completedBrowserGracefulExit(child, state, attempt)
+  }
   return null
 }
 
@@ -918,12 +922,13 @@ export async function verifyWindowsCleanupWithWait(rootPid, preSnapshot, result,
     try { return verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postSnapshot, evidence, discovered) }
     catch (error) {
       const verified = error.cleanupEvidence
-      // Only complete, independently identified live processes get an exit
-      // grace period. Unknown identity/liveness or malformed evidence fails
-      // immediately. This loop never signals any process or retries taskkill.
-      const canWait = verified && !verified.reportedUnownedRows.length &&
-        !verified.liveness.some(({ status }) => status === 'unknown') &&
-        verified.liveness.some(({ status }) => status === 'live') && Date.now() < deadline
+      // A read-only Windows liveness query can briefly return EPERM during
+      // shutdown. Request fresh evidence within the existing exit deadline.
+      const unsettled = verified?.liveness.filter(({ status }) => status === 'live' || status === 'unknown')
+      const canWait = unsettled?.length > 0 && !verified.reportedUnownedRows.length &&
+        unsettled.every(({ status, expectedCreated, queryError }) =>
+          status === 'live' || (expectedCreated && queryError?.code === 'EPERM')) &&
+        Date.now() < deadline
       if (!canWait) throw error
       for (const [pid, , created] of verified.postOwnedRows) {
         if (!discovered.has(pid) && !verified.knownPids.includes(pid)) discovered.set(pid, created)

@@ -301,6 +301,25 @@ try {
   const gracefulEvidence = { ...gracefulResult, rootCreated: '100' }
   assert.deepEqual(verifyWindowsCleanupEvidence(exited.pid, [[exited.pid, process.pid, '100']], gracefulEvidence, []), [exited.pid])
   assert.equal(gracefullyExited.killCalls, 0)
+  const delayedClose = fakeChild(exited.pid)
+  const delayedCloseState = createChildProcessState(delayedClose)
+  const beforeDelayedClose = process.kill
+  try {
+    process.kill = (pid, signal) => {
+      if (pid === exited.pid && signal === 0) {
+        setImmediate(() => {
+          delayedClose.emit('exit', 0, null)
+          delayedClose.emit('close', 0)
+        })
+        throw Object.assign(new Error('already exited in the OS'), { code: 'ESRCH' })
+      }
+      return beforeDelayedClose(pid, signal)
+    }
+    const result = await attemptOwnedBrowserGracefulExit(delayedClose, delayedCloseState,
+      async () => verifiedRequest, { timeoutMs: 20 })
+    assert.equal(result.kind, 'browser-graceful-close')
+    assert.equal(delayedClose.killCalls, 0)
+  } finally { process.kill = beforeDelayedClose }
   for (const patch of [{ closed: false }, { identityVerified: false }, { rootCreated: '101' }, { exitCode: 1 }, { signal: 'SIGTERM' }]) {
     assert.throws(() => verifyWindowsCleanupEvidence(exited.pid, [[exited.pid, process.pid, '100']], { ...gracefulEvidence, ...patch }, []), /graceful browser exit evidence/)
   }
@@ -429,6 +448,21 @@ try {
   } finally { process.kill = originalKill }
   assert.equal(unknownEvidence.liveness[0].status, 'unknown')
   assert.equal(unknownEvidence.liveness[0].queryError.code, 'EPERM')
+  const retryEvidence = {}
+  let livenessReads = 0
+  try {
+    process.kill = (pid, signal) => {
+      if (pid === exited.pid && signal === 0 && ++livenessReads === 1) {
+        throw Object.assign(new Error('liveness temporarily unavailable'), { code: 'EPERM' })
+      }
+      return originalKill(pid, signal)
+    }
+    await verifyWindowsCleanupWithWait(exited.pid, [[exited.pid, process.pid, '100']], rootOnly,
+      retryEvidence, async () => [])
+  } finally { process.kill = originalKill }
+  assert.equal(livenessReads, 2)
+  assert.equal(retryEvidence.readOnlyWaitSamples[0].liveness[0].status, 'unknown')
+  assert.equal(retryEvidence.liveness[0].status, 'exited')
   checks += 1
   for (const closed of [true, false]) {
     const stale = fakeChild(sentinel.pid)

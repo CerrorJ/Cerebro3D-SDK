@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { arch, cpus, platform, release, totalmem } from 'node:os'
 import { sdkFingerprint } from '../../../scripts/release-evidence.mjs'
 import {
-  CdpClient, launchBrowser, launchPlaygroundServer, openCdpPage, waitForHttpOk,
+  CdpClient, cleanupOwnedProcessSteps, launchBrowser, launchPlaygroundServer, openCdpPage, waitForHttpOk,
 } from '../../../apps/playground/scripts/browser-smoke-utils.mjs'
 
 const args = process.argv.slice(2)
@@ -57,10 +57,19 @@ try {
   process.exitCode = 1
   console.error(error)
 } finally {
+  try {
+    await cleanupOwnedProcessSteps([
+      () => client?.close(),
+      () => browser?.cleanup(),
+      () => server?.cleanup(),
+    ])
+  } catch (error) {
+    report.passed = false
+    report.cleanupError = error.message
+    process.exitCode = 1
+    console.error(error)
+  }
   report.finishedAt = new Date().toISOString()
   await mkdir(resolve(output, '..'), { recursive: true })
   await writeFile(output, JSON.stringify(report, null, 2) + '\n')
-  client?.close()
-  await browser?.cleanup()
-  await server?.cleanup()
 }
