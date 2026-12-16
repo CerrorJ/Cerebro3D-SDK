@@ -260,7 +260,7 @@ Approve the browser's device permission prompt. A missing device, denied
 permission or absent XR frame must fail this check. It must not be replaced
 with the basic runtime provider. The generated device report still needs the
 current release source fingerprint when imported into release evidence; see
-the [release plan](../zh/stable-release-plan.md).
+[RELEASE_NOTES.md](../../RELEASE_NOTES.md) for current hardware coverage boundaries.
 
 The software acceptance commands are `pnpm check:api`, `pnpm check:package
 --webgpu` and `pnpm check:release --full`. They exercise actual native Compute,

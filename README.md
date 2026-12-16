@@ -91,7 +91,7 @@ glTF 支持 Draco 压缩，并可选配 KTX2 纹理与 Meshopt 解码（解码�
 - [接入与迁移指南](./docs/zh/stable-migration-guide.md)
 - [公开 API / schema 兼容契约](./docs/api/compatibility-contract.md)
 - [原生 GPU / TSL / XR 接入示例](./docs/api/runtime-providers.md)
-- [完整文档导航](./docs/zh/README.md)
+- [文档目录](./docs/README.md)
 
 ## 许可证
 

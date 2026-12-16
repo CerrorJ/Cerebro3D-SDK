@@ -86,7 +86,7 @@ try {
     runPnpm(['run', 'check:stable'], root)
     report.stableReleaseApproved = true
   }
-  console.log('\nRelease engineering checks passed. See docs/zh/stable-release-plan.md for stable-release readiness.')
+  console.log('\nRelease engineering checks passed. See RELEASE_NOTES.md for scope and hardware boundaries.')
 } catch (error) {
   report.ok = false
   console.error(error.message)

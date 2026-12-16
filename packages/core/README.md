@@ -55,5 +55,5 @@ application, checks public declarations, and builds that consumer. Use
 These suites allow documented capability blocks; they do not certify all
 advanced features for stable use.
 
-See the [release readiness plan](https://github.com/CerrorJ/Cerebro3D-SDK/blob/main/docs/zh/stable-release-plan.md)
-for the remaining stable-release gates.
+See [RELEASE_NOTES.md](https://github.com/CerrorJ/Cerebro3D-SDK/blob/main/RELEASE_NOTES.md)
+for version highlights and hardware coverage boundaries.

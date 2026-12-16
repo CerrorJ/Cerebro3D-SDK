@@ -38,7 +38,7 @@
 - Exercise the installed tarball in native TS and mounted Vue consumers across Chrome, Edge, Firefox and WebKit, including repeated create/load/clear/dispose cycles.
 - Complete a real 30-minute native WebGPU soak with 357 resource/frame samples and 29 repeated Physics/Compute/PostFX/TSL checks; keep physical-device and RC evidence separate.
 - Retain partial release reports, browser progress, actual software-renderer pixels and process-exit diagnostics so interrupted CI cannot inherit an earlier passing report.
-- Gate stable publication on software, physical XR/second-GPU, remote CI and RC validation of the frozen final candidate. The current package remains alpha; see the [full stable-release plan](./docs/zh/stable-release-plan.md) for progress, candidate preparation and remaining estimates.
+- Gate stable publication on software, physical XR/second-GPU, remote CI and RC validation of the frozen final candidate.
 
 `1.0.0-alpha.0` is the first alpha release candidate for the Cerebro3D SDK. It is intended for integration testing, dogfood workflows, and validating the public facade shape before a stable 1.0 release.
 

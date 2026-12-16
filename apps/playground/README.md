@@ -171,5 +171,5 @@ pnpm --filter playground run smoke:provider-browser:webgpu-fixture
 
 ## 相关文档
 
-- `docs/zh/cerebro3d-phase-e-playground-dogfood-guide.md`
-- `docs/zh/cerebro3d-phase-f-provider-smoke-guide.md`
+- [文档目录](../../docs/README.md)
+- [接入与迁移指南](../../docs/zh/stable-migration-guide.md)

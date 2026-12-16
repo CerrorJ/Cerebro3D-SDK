@@ -1,10 +1,10 @@
 # 外部消费者迁移指南
 
-本文适用于当前 alpha 稳定化分支，说明已经实现的接入约定；它不是稳定版发布公告。版本和未完成的发布条件以[稳定发布计划](stable-release-plan.md)及机器验收报告为准。
+本文说明 `1.0.0` 的接入和迁移约定。运行环境与设备覆盖范围见[发布说明](../../RELEASE_NOTES.md)。
 
 ## 包入口与构建
 
-外部应用安装打包后的 `@cerebro3d/core`，只从包根导入：
+按[快速上手](../../README.md#快速上手)打包并安装 `@cerebro3d/core`。应用只从包根导入。
 
 ```ts
 import { CerebroEngine, CerebroError, type EngineOptions } from '@cerebro3d/core'
@@ -221,6 +221,6 @@ try {
 
 SDK 管理 provider 创建的任务资源；传入的 `GPUDevice` 仍由业务持有并在任务全部结束后销毁。示例中的设备与渲染器设备可以不同，不应直接跨设备交换 GPU 资源。有关真实 Three TSL 材质工厂和原生 WebGPU 互操作，以[公开兼容性契约](../api/compatibility-contract.md)的对应章节为准；基础 provider 合约通过不代表任意 NodeMaterial 在所有后端可用。
 
-异步任务销毁和不可强制取消的外部初始化需要遵循[Compute 生命周期契约](compute-lifecycle-contract.md)：已建立资源可以撤销，仍在等待的 acquire/create 则保留晚到回滚义务，不能把 `dispose()` 完成理解为所有第三方 Promise 已经结束。
+异步任务销毁和不可强制取消的外部初始化遵循以下边界：已建立资源可以撤销，仍在等待的 acquire/create 则保留晚到回滚义务，不能把 `dispose()` 完成理解为所有第三方 Promise 已经结束。
 
-目前本机浏览器、实际 GPU 读回、软件适配器、无设备阻塞和真实硬件测试分别记录。软件适配器的通过结果不能代表独立显卡驱动、第二 GPU 组合、移动设备或真实 XR 头显的稳定证明。故障处理与本机生命周期证据见[生命周期可靠性与验证](lifecycle-reliability.md)。
+软件适配器或单卡实测的通过结果不能代表独立显卡驱动、第二 GPU 组合、移动设备或真实 XR 头显的稳定证明；硬件覆盖边界详见[发布说明](../../RELEASE_NOTES.md)。

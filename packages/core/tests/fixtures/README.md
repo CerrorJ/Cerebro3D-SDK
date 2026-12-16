@@ -43,6 +43,5 @@ CesiumMan, BoxAnimated and CC0 Avocado samples using the fixed-commit/SHA256
 `complex-assets/manifest.json`. Third-party model binaries and their original
 READMEs/licenses remain in the ignored `artifacts/release/complex-assets-cache/`;
 they are not committed with this fixture directory or shipped in the SDK package.
-It writes `artifacts/release/complex-assets.json` and independent screenshots.
-See `docs/zh/complex-asset-validation.md` for the actual model sizes, observed
-animation/texture/cleanup evidence and failure/recovery cases.
+It writes `artifacts/release/complex-assets.json` and independent screenshots
+recording model sizes, animation/texture/cleanup evidence, and failure/recovery cases.

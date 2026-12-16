@@ -91,7 +91,7 @@ glTF supports Draco compression, with optional KTX2 textures and Meshopt decodin
 - [Public API and scene snapshot contract](./docs/api/compatibility-contract.md)
 - [Runtime provider examples (GPU / TSL / XR)](./docs/api/runtime-providers.md)
 - [Integration and migration guide](./docs/zh/stable-migration-guide.md) (Chinese)
-- [Documentation index](./docs/en/README.md)
+- [Documentation index](./docs/README.md)
 
 ## License
 

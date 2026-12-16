@@ -40,10 +40,9 @@ comments are excluded.
 When changing a public API, review additions, removals, input requirements, output
 shapes and literal unions, then run
 `node scripts/check-api-contract.mjs --write`. Commit the changed baseline with
-the implementation and its compatibility explanation. A baseline update records
-a decision; it does not prove a change is backwards compatible. The current
-baseline is the candidate contract for the alpha SDK and must still pass the
-release acceptance process before a stable release is declared.
+the implementation and its compatibility explanation. Review runtime behavior
+alongside each baseline update. The `1.0.0` baseline records the package-root
+contract for the frozen SDK.
 
 For a stable major version, removing or renaming an export or member, adding a
 required input, narrowing an accepted input, or changing a persisted field's
