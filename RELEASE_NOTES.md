@@ -4,7 +4,7 @@
 
 ## Highlights
 
-- **Stable Package Distribution**: Ships compiled ESM and TypeScript declarations (`prepack` builds on pack), package usage docs, and ISC license, verified by installing and building the actual `.tgz` tarball in isolated native TS and Vue consumers.
+- **Stable Package Distribution**: Ships compiled ESM and TypeScript declarations (`prepack` builds on pack), package usage docs, and MIT license, verified by installing and building the actual `.tgz` tarball in isolated native TS and Vue consumers.
 - **Core 3D & Application Facades**: Unified `CerebroEngine` entry point for scene, camera, orbit controls, picking/selection/highlight, materials, textures, lighting/environment, shadows, post-processing, transform & gizmo, animation & sequences, distance/angle/area measurements, world/object annotations, CSS3D/HUD overlays, inspector, performance profiler, diagnostics, and scene JSON snapshot export.
 - **Broad Model Format & Security Coverage**: Real browser verification across `gltf`, `glb`, `fbx`, `obj`, `stl`, `ply`, `dae`, `3mf`, and `vtk`, including Draco, optional KTX2/Meshopt decoders, official skeletal/transform/PBR models, failed-load recovery, and bounded ZIP32/DEFLATE archive guards on the Three 3MF loader.
 - **Lifecycle & Resource Reliability**: Deterministic `dispose()` preserving host DOM, concurrent/late-async cleanup safety, native WebGL context-loss and RAF-error termination recovery, and cleanup continuation after callback errors across Compute, Physics, TSL, PostFX, and XR managers.
@@ -16,7 +16,7 @@
 - **Scene JSON (revision 1)** is an inspection/export snapshot; it does not contain mesh vertex buffers, texture pixels, animation clips, or live provider callbacks and does not provide lossless scene import.
 - **KTX2 and Meshopt** require the consuming application to host the configured decoder/transcoder assets.
 - **Hardware coverage**: Native WebGPU was validated on Windows / Intel UHD 770 (no second physical GPU/driver tested). WebXR scene rendering targets the WebGL backend and was validated in software/provider suites without a physical XR headset. Cross-browser WebKit automation does not certify Safari on physical macOS/iOS devices.
-- **Remote CI note**: Firefox and WebKit remote workflows passed; Windows GitHub Actions Node 22/24 jobs previously hit a post-test native process-snapshot cleanup timeout after all 10 Physics business checks passed.
+- The tagged `v1.0.0` commit passed the Windows Node 22 and 24 release jobs and the Firefox and WebKit package consumer jobs. [GitHub Actions run](https://github.com/CerrorJ/Cerebro3D-SDK/actions/runs/49748744255)
 
 ---
 

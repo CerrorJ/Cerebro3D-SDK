@@ -27,6 +27,15 @@ Cerebro3D SDK 是基于 Three.js 的浏览器端 3D 能力底座。它把场景�
 
 ## 快速上手
 
+在 SDK 仓库根目录使用 Node.js 22.12+ 和 pnpm 10.23.0 打包，再将生成的 `packages/core/cerebro3d-core-1.0.0.tgz` 复制到应用目录。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm -C packages/core pack
+```
+
+在应用目录运行 `pnpm add ./cerebro3d-core-1.0.0.tgz`，然后将模型放在应用可以通过 `/models/factory.glb` 访问的位置。
+
 ```ts
 import { CerebroEngine } from '@cerebro3d/core'
 
@@ -46,12 +55,9 @@ engine.events.on('selectionChanged', (selection) => {
 // 业务工具：测量两点距离，添加一个世界坐标标注
 engine.measurements.measureDistanceBetweenPoints([0, 0, 0], [2, 0, 0])
 engine.annotations.addWorldLabel('进料口', [0, 1.5, 0])
-
-// 组件卸载或路由切换时回收
-await engine.dispose()
 ```
 
-容器需要有明确的宽高。只从包根 `@cerebro3d/core` 导入，内部模块不属于公开 API。
+容器需要有明确的宽高。只从包根 `@cerebro3d/core` 导入。组件卸载或路由切换时，调用并等待 `engine.dispose()`。
 
 ## 能力一览
 
@@ -89,4 +95,4 @@ glTF 支持 Draco 压缩，并可选配 KTX2 纹理与 Meshopt 解码（解码�
 
 ## 许可证
 
-[ISC](./packages/core/LICENSE)
+[MIT](./LICENSE)

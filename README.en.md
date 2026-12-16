@@ -27,6 +27,15 @@ Cerebro3D SDK is a browser 3D foundation built on Three.js. It wraps scenes, ren
 
 ## Quick start
 
+From the SDK repository root, build the package with Node.js 22.12+ and pnpm 10.23.0. Copy the resulting `packages/core/cerebro3d-core-1.0.0.tgz` into your application directory.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm -C packages/core pack
+```
+
+Run `pnpm add ./cerebro3d-core-1.0.0.tgz` from the application directory and serve your model at `/models/factory.glb`.
+
 ```ts
 import { CerebroEngine } from '@cerebro3d/core'
 
@@ -46,12 +55,9 @@ engine.events.on('selectionChanged', (selection) => {
 // Application tools: measure between two points, add a world-space label
 engine.measurements.measureDistanceBetweenPoints([0, 0, 0], [2, 0, 0])
 engine.annotations.addWorldLabel('Inlet', [0, 1.5, 0])
-
-// Clean up when the component unmounts or the route changes
-await engine.dispose()
 ```
 
-Give the container an explicit size. Import only from the package root, `@cerebro3d/core`; internal modules are not public API.
+Give the container an explicit size and import from the package root, `@cerebro3d/core`. Call and await `engine.dispose()` when the component unmounts or the route changes.
 
 ## Capabilities
 
@@ -89,4 +95,4 @@ glTF supports Draco compression, with optional KTX2 textures and Meshopt decodin
 
 ## License
 
-[ISC](./packages/core/LICENSE)
+[MIT](./LICENSE)
