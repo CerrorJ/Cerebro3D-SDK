@@ -1,7 +1,8 @@
 # @cerebro3d/core
 
 Three.js-based 3D SDK with a single `CerebroEngine` facade. This package is
-currently **1.0.0-alpha.0**; its API and scene snapshot schema are not frozen.
+released as **1.0.0** with a root-exported public API and versioned scene
+snapshot schema (revision 1).
 
 ## Usage
 
@@ -27,11 +28,12 @@ Creation requires a browser DOM and a supported graphics context; the SDK is not
 a server-side renderer. `auto` currently prefers WebGL. Explicit WebGPU requests
 depend on browser and adapter capabilities.
 
-WebGPU, compute, TSL, PostFX, physics providers, and XR are advanced integration
-paths still undergoing hardening. Provider fixture results do not establish
-physical GPU or headset compatibility. KTX2 and Meshopt require decoder assets
-configured by the application. Scene JSON is a diagnostic snapshot, not a full
-lossless scene archive or an import format.
+WebGPU, compute, TSL, PostFX, physics providers, and XR depend on browser and
+hardware runtime support. Software and single-GPU validation do not establish
+physical XR headset, multi-GPU, or physical Apple-device Safari compatibility.
+KTX2 and Meshopt require decoder assets configured by the application. Scene
+JSON is a diagnostic snapshot, not a full lossless scene archive or an import
+format.
 
 ## Development
 

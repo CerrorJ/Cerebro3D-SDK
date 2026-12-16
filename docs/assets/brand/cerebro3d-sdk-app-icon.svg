@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Cerebro3D SDK"><title>Cerebro3D SDK</title>
+  <rect width="512" height="512" rx="118" fill="#14161F"/>
+  <g transform="translate(61 61) scale(3.9)">
+  <g fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"><polyline points="26,22 6,50 26,78"/><polyline points="74,22 94,50 74,78"/></g>
+  <polygon points="50,30 34,50 50,50" fill="#F5AC86"/>
+  <polygon points="50,30 66,50 50,50" fill="#EE793D"/>
+  <polygon points="34,50 50,70 50,50" fill="#EA580C"/>
+  <polygon points="66,50 50,70 50,50" fill="#983908"/>
+  </g>
+</svg>

@@ -1,4 +1,4 @@
-# Cerebro3D Phase F Provider Smoke Guide
+# Cerebro3D SDK Phase F Provider Smoke Guide
 
 本文档聚焦阶段 `F6 Examples / Automation` 的第一条 provider smoke 路径。
 

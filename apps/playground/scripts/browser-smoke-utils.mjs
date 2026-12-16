@@ -410,6 +410,12 @@ export function createBrowserLaunchArgs(options, userDataDir) {
     `--user-data-dir=${userDataDir}`,
     '--no-first-run',
     '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-component-extensions-with-background-pages',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-sync',
   ]
 
   if (options.backend === 'webgpu') {
@@ -572,6 +578,7 @@ async function terminateOwnedProcessTree(child, state) {
       }
       if (survivors.length) throw new Error(`Owned process cleanup failed; surviving PIDs: ${survivors.join(', ')}.`)
       if (process.platform === 'win32') {
+        if (state.gracefulTerminationResult) await wait(300)
         state.nativeSnapshotEvidence = { boundary: 'native-pre-post-snapshot',
           preDiagnostics: windowsPreSnapshot.snapshotDiagnostics }
         await verifyWindowsCleanupWithWait(pid, windowsPreSnapshot,
@@ -901,7 +908,7 @@ export function verifyWindowsCleanupEvidence(rootPid, preSnapshot, result, postS
 export async function verifyWindowsCleanupWithWait(rootPid, preSnapshot, result, evidence = {},
   readSnapshot = () => snapshotWindowsProcesses({ phase: 'post', rootPid })) {
   const started = Date.now()
-  const deadline = started + 10_000
+  const deadline = started + 20_000
   const samples = []
   const discovered = new Map()
   while (true) {

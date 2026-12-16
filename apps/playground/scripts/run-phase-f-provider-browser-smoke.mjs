@@ -22,7 +22,7 @@ import {
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const playgroundRoot = resolve(scriptDir, '..')
 const DEFAULT_PLAYGROUND_URL = 'http://127.0.0.1:5173'
-const DEFAULT_DEBUG_PORT = 9222
+const DEFAULT_DEBUG_PORT = 9226
 const DEFAULT_TIMEOUT_MS = 120_000
 const DEFAULT_FIXTURE_MODEL_URL = '/fixtures/phase-f-provider-smoke.obj'
 const DEFAULT_FIXTURE_SELECTION_NAME = 'PhaseFProviderSmokeFixture'
@@ -140,8 +140,9 @@ function createProviderBrowserLaunchArgs(options, userDataDir) {
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-background-networking',
+    '--disable-component-update',
     '--disable-extensions',
-    '--disable-gpu',
+    options.backend === 'webgpu' ? '--enable-unsafe-webgpu' : '--disable-gpu',
   ]
   if (!options.headed) args.push('--headless=new')
   args.push('about:blank')

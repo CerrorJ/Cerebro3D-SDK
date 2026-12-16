@@ -30,7 +30,7 @@ async function main() {
     const summaryOutput = resolve(artifactDir, `${step.id}.summary.json`)
     const result = await runWorkflowStep(
       workflowManifest,
-      { ...step, requireUnblocked: options.strict, backend: options.backend, browser: options.browser },
+      { ...step, requireUnblocked: options.strict, backend: options.backend, browser: options.browser, url: options.url },
       fullOutput,
       summaryOutput
     )
@@ -83,6 +83,7 @@ async function runWorkflowStep(workflowManifest, step, fullOutput, summaryOutput
     ...((step.requireUnblocked && step.strictRunnerArgs) || step.runnerArgs || []),
     ...(step.backend ? ['--backend', step.backend] : []),
     ...(step.browser ? ['--browser', step.browser] : []),
+    ...(step.url ? ['--url', step.url] : []),
     '--output',
     fullOutput,
     '--summary-output',
@@ -341,6 +342,7 @@ function parseArgs(args) {
     strict: false,
     backend: null,
     browser: null,
+    url: null,
   }
 
   for (let index = 0; index < args.length; index += 1) {
@@ -361,6 +363,8 @@ function parseArgs(args) {
       if (!['auto', 'webgl', 'webgpu'].includes(options.backend)) throw new Error('Invalid --backend')
     } else if (arg === '--browser') {
       options.browser = readArgValue(args, (index += 1), arg)
+    } else if (arg === '--url') {
+      options.url = readArgValue(args, (index += 1), arg)
     } else if (arg === '--help' || arg === '-h') {
       printHelp()
       process.exit(0)

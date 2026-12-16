@@ -1,6 +1,6 @@
 {
   "name": "cerebro3d-sdk",
-  "version": "1.0.0-alpha.0",
+  "version": "1.0.0",
   "description": "Cerebro3D-SDK Monorepo Workspace",
   "private": true,
   "main": "index.js",

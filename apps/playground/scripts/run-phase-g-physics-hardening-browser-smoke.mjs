@@ -167,7 +167,7 @@ async function runPhysicsHardeningInPage(client, options, url) {
       const timeoutMs = ${JSON.stringify(options.timeoutMs)}
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
       const readRenderer = () => {
-        const canvas = document.querySelector('canvas[data-engine="Cerebro3D Engine v2-alpha"]')
+        const canvas = document.querySelector('canvas[data-engine="Cerebro3D Engine"]')
         const gl = canvas?.getAttribute('data-render-backend') !== 'webgpu' ? canvas?.getContext('webgl2') : null
         if (!gl) return { available: false, scope: 'existing-scene-context', renderer: null, isWarp: false }
         const debug = gl.getExtension('WEBGL_debug_renderer_info')

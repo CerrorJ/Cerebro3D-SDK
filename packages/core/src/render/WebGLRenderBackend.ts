@@ -25,7 +25,7 @@ export class WebGLRenderBackend implements IRenderBackend {
       })
       // Store ownership before DOM operations so a partial init can be disposed.
       this.renderer = renderer
-      renderer.domElement.setAttribute('data-engine', 'Cerebro3D Engine v2-alpha')
+      renderer.domElement.setAttribute('data-engine', 'Cerebro3D Engine')
       renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost)
       this.context.container.appendChild(renderer.domElement)
     } catch (error) {

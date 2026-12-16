@@ -27,7 +27,7 @@ const steps = [
   ].map((name) => [`${name}-selftest`, ['-C', 'apps/playground', 'run', `smoke:${name}:selftest`]]),
   ['package-consumer', ['run', 'check:package', ...(includeBrowser ? ['--browser', '--advanced', '--cycles', '100'] : [])]],
   ['playground-build', ['run', 'build:app']],
-  ...(includeBrowser ? [['browser-smokes', ['-C', 'apps/playground', 'run', 'smoke:ci-adjacent', '--summary-output', join(root, 'artifacts/release/browser-workflow.json')]]] : []),
+  ...(includeBrowser ? [['browser-smokes', ['-C', 'apps/playground', 'run', 'smoke:ci-adjacent', '--url', 'http://127.0.0.1:5183', '--summary-output', join(root, 'artifacts/release/browser-workflow.json')]]] : []),
   ...(includeBrowser ? [
     ['real-models-and-decoders', ['run', 'check:models']],
     ['native-context-loss', ['run', 'check:lifecycle']],
@@ -39,7 +39,7 @@ const steps = [
     ...(process.platform === 'win32' ? [['edge-consumer', ['run', 'check:package', '--browser', '--advanced', '--cycles', '20', '--browser-path', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']]] : []),
     ['firefox-consumer', ['run', 'check:package', '--engine', 'firefox', '--advanced', '--cycles', '20']],
     ['webkit-consumer', ['run', 'check:package', '--engine', 'webkit', '--advanced', '--cycles', '20']],
-    ['strict-webgpu-contract', ['-C', 'apps/playground', 'run', 'smoke:ci-adjacent', '--strict', '--backend', 'webgpu', '--continue-on-failure', '--artifact-dir', 'smoke/artifacts/strict-webgpu', '--summary-output', join(root, 'artifacts/release/strict-webgpu.json')]],
+    ['strict-webgpu-contract', ['-C', 'apps/playground', 'run', 'smoke:ci-adjacent', '--strict', '--backend', 'webgpu', '--url', 'http://127.0.0.1:5183', '--continue-on-failure', '--artifact-dir', 'smoke/artifacts/strict-webgpu', '--summary-output', join(root, 'artifacts/release/strict-webgpu.json')]],
   ] : []),
 ]
 const report = {

@@ -1,4 +1,4 @@
-# Cerebro3D Directory and Template Guidelines
+# Cerebro3D SDK Directory and Template Guidelines
 
 Language / 语言: [简体中文](../../../docs/zh/standards/cerebro3d-directory-template-guidelines.md) | English
 

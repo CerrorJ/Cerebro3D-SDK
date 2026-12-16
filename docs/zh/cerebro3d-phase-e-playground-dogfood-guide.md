@@ -1,4 +1,4 @@
-# Cerebro3D Phase E Playground Dogfood Guide
+# Cerebro3D SDK Phase E Playground Dogfood Guide
 
 本文档聚焦 `apps/playground` 中阶段 `E` 的 dogfood 面板，目标不是演示“高级能力一定可用”，而是帮助我们稳定消费以下 facade：
 

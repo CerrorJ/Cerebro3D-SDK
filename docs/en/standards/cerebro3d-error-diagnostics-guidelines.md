@@ -1,4 +1,4 @@
-# Cerebro3D Error Code and Diagnostics Guidelines
+# Cerebro3D SDK Error Code and Diagnostics Guidelines
 
 Language / 语言: [简体中文](../../../docs/zh/standards/cerebro3d-error-diagnostics-guidelines.md) | English
 

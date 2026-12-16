@@ -2028,7 +2028,7 @@ describe('EngineKernel high-risk boundaries', () => {
     })
     expect(JSON.parse(artifact.text)).toMatchObject({
       schemaVersion: 1,
-      sdkVersion: '1.0.0-alpha.0',
+      sdkVersion: '1.0.0',
       summary: {
         rootChildren: 1,
         totalObjects: 2,

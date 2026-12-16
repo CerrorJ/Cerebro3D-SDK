@@ -1339,7 +1339,7 @@
     {
       "name": "SDK_VERSION",
       "source": "core/constants.d.ts",
-      "declaration": "SDK_VERSION = \"1.0.0-alpha.0\""
+      "declaration": "SDK_VERSION = \"1.0.0\""
     },
     {
       "name": "SelectionFacade",

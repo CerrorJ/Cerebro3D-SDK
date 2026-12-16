@@ -1,4 +1,4 @@
-# Cerebro3D Coding Standards
+# Cerebro3D SDK Coding Standards
 
 Language / 语言: [简体中文](../../../docs/zh/standards/cerebro3d-coding-standards.md) | English
 

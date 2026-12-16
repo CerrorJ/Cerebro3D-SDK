@@ -1,179 +1,92 @@
-﻿# Cerebro3D-SDK
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/brand/cerebro3d-sdk-lockup-on-dark.svg">
+    <img src="./docs/assets/brand/cerebro3d-sdk-lockup.svg" alt="Cerebro3D SDK" width="400">
+  </picture>
+</p>
 
-语言 / Language: 简体中文 | [English](./README.en.md)
+<p align="center"><strong>面向业务团队的 Web 3D SDK：一个入口，加载、浏览、测量、标注 3D 模型。</strong></p>
 
-`Cerebro3D-SDK` 是一个面向业务研发团队的工业级 3D SDK 仓库，目标是把当前基于 Three.js 的模型浏览能力，逐步演进为一个接入简单、API 稳定、内部可演进、可灰度、可降级、可观测、可诊断的统一 3D 能力底座。
+<p align="center">简体中文 | <a href="./README.en.md">English</a></p>
 
-当前项目以 monorepo 形式组织，包含 SDK 核心包与 playground，用于承载核心能力开发、架构演进和接入验证。
+---
 
-## 项目目标
+## Cerebro3D SDK 是什么
 
-本项目不是单纯把 Three.js 原样封装一层，而是希望构建一个更适合业务团队使用的 SDK：
+Cerebro3D SDK 是基于 Three.js 的浏览器端 3D 能力底座。它把场景、渲染、相机、交互、资源加载等底层细节收进一个统一入口 `CerebroEngine`，让不熟悉 Three.js 的业务开发者也能用几行代码在页面里放上一个可交互的 3D 视图，并在需要时逐步用上更高级的渲染能力。
 
-- 面向不擅长 Three.js 的业务开发者
-- 提供统一门面和稳定 API
-- 内部采用模块化架构，支持持续扩展
-- 逐步支持 WebGL 与 WebGPU 双后端
-- 具备错误码、日志、诊断和降级能力
+## 核心特点
 
-## 当前状态
+- **一个入口，稳定 API**：所有能力都通过 `CerebroEngine` 上的门面访问，例如 `engine.assets`、`engine.camera`、`engine.selection`、`engine.measurements`。内部实现可以演进，业务代码无需跟着改。
+- **开箱即用**：加载模型后自动调光、自动聚焦，内置轨道控制、网格与坐标轴辅助。
+- **WebGL / WebGPU 双后端**：按策略选择渲染后端，不支持时自动降级，并提供能力矩阵供查询。
+- **业务工具齐全**：点击即选中并高亮、材质与纹理替换、距离测量、世界/对象标注、覆盖层、Gizmo 变换、动画播放与序列。
+- **可观测、可诊断**：统一错误码（`CerebroError`）、类型化事件、诊断快照和性能统计，问题可以定位而不是靠猜。
+- **生命周期安全**：`dispose()` 完整回收渲染资源，只移除自己创建的画布，保留宿主 DOM；适配组件挂载、卸载与路由切换。
+- **框架无关**：发布为 ESM + TypeScript 声明，可直接用于原生 TypeScript，也可在 Vue 等框架中使用。
 
-当前版本为 `1.0.0-alpha.0`。阶段 A–F 的主线和阶段 G 的首轮 hardening 已建立，正在推进稳定版发布验收。发布范围、剩余阻塞、验收条件与工期见 [稳定版发布计划](./docs/zh/stable-release-plan.md)。
+## 快速上手
 
-当前基础流程包括：
+```ts
+import { CerebroEngine } from '@cerebro3d/core'
 
-- 初始化场景
-- 按策略初始化渲染后端
-- 初始化相机与轨道控制
-- 初始化灯光
-- 加载模型
-- 模型加入场景后自动调光和自动聚焦
-- 启动渲染循环
+const container = document.querySelector<HTMLElement>('#viewer')!
+const engine = await CerebroEngine.create(container, {
+  renderer: { backend: 'auto' },
+})
 
-当前 `packages/core` 已具备以下阶段性成果：
+// 加载模型：自动调光、自动聚焦
+await engine.assets.loadModelFromURL('/models/factory.glb')
 
-- 阶段 A：基础架构收敛已完成
-- 阶段 B：交互、选择、材质、纹理、环境、资源缓存已形成最小闭环
-- 阶段 C：时间、动画、阴影、后处理、高亮、Gizmo 已形成最小闭环
-- 阶段 D：双后端、fallback、能力矩阵与诊断契约
-- 阶段 E / F：业务门面、场景快照、测量/标注/覆盖层与 provider alpha 路径
-- 阶段 G：Physics / Compute / TSL / PostFX / XR 的首轮 hardening 与六路浏览器 smoke
+// 点击部件即自动选中并高亮；监听选择变化做业务联动
+engine.events.on('selectionChanged', (selection) => {
+  console.log('选中部件：', selection?.name)
+})
 
-核心包已构建为 ESM JavaScript 与 TypeScript 声明，使用真实 tarball 在原生 TS 与 Vue 中验证。已补 API/schema 基线、真实格式/压缩资源、复杂动画/PBR、原生 WebGPU 像素验证、生命周期清理与跨浏览器回归。`pnpm check:release --full` 执行完整软件矩阵；`pnpm check:stable` 独立检查全量发布条件。默认 alpha smoke 的预期阻塞不能替代稳定门禁。
+// 业务工具：测量两点距离，添加一个世界坐标标注
+engine.measurements.measureDistanceBetweenPoints([0, 0, 0], [2, 0, 0])
+engine.annotations.addWorldLabel('进料口', [0, 1.5, 0])
 
-## 仓库结构
-
-```text
-.
-├── apps/
-│   └── playground/        # SDK 接入验证与开发演示
-├── docs/                  # 架构、规划、规范与脚手架文档
-├── packages/
-│   └── core/              # SDK 核心包
-├── package.json
-├── pnpm-lock.yaml
-└── pnpm-workspace.yaml
+// 组件卸载或路由切换时回收
+await engine.dispose()
 ```
 
-当前核心源码主要位于：
+容器需要有明确的宽高。只从包根 `@cerebro3d/core` 导入，内部模块不属于公开 API。
 
-- [packages/core/src/index.ts](./packages/core/src/index.ts)
-- [packages/core/src/core](./packages/core/src/core)
-- [packages/core/src/events/EventBus.ts](./packages/core/src/events/EventBus.ts)
+## 能力一览
 
-## 快速开始
+| 分类 | 能力 |
+| --- | --- |
+| 场景与资源 | 模型加载（URL / 本地文件）、资源缓存、场景树摘要、场景 JSON 快照导出 |
+| 相机与交互 | 轨道控制、悬停/点击/双击拾取、选择、高亮、Gizmo 变换 |
+| 视觉表现 | 灯光与环境、材质与纹理、阴影、后处理、动画与动画序列 |
+| 业务工具 | 距离测量、世界/对象标注、覆盖层、检查器 |
+| 诊断与性能 | 错误码、事件总线、诊断快照、性能统计、调试面板 |
+| 高级能力（预览） | WebGPU Compute、TSL 节点材质、WebGPU 后处理、物理、WebXR |
 
-### 环境要求
+## 支持的模型格式
 
-- Node.js `22.12+`
-- pnpm `10.23.0`
+`glTF` / `GLB`、`FBX`、`OBJ`、`STL`、`PLY`、`DAE`、`3MF`、`VTK`。
 
-### 安装依赖
+glTF 支持 Draco 压缩，并可选配 KTX2 纹理与 Meshopt 解码（解码器文件由应用自行托管）。
 
-```bash
-pnpm install --frozen-lockfile
-```
+## 运行环境
 
-### 启动 playground
+- 现代桌面浏览器：Chrome、Edge、Firefox，以及基于 WebKit 的 Safari。
+- 默认使用 WebGL；WebGPU 在浏览器与显卡支持时可用。
+- 需要浏览器 DOM，不支持服务端渲染。
 
-```bash
-pnpm dev
-```
+## 当前版本
 
-playground 使用构建后的 SDK 包入口。修改核心源码后，另开终端运行 `pnpm build:core` 更新产物。
+`1.0.0`：正式封版版本，提供稳定的根入口 `CerebroEngine` API 与场景 JSON 快照契约。WebGPU、Compute、TSL、物理与 WebXR 等高级能力依赖浏览器与硬件运行时支持；物理 XR 头显、多卡原生 WebGPU 与 Apple 真机 Safari 兼容性边界详见 [RELEASE_NOTES.md](./RELEASE_NOTES.md)。
 
-### 构建
+## 了解更多
 
-构建核心包：
+- [接入与迁移指南](./docs/zh/stable-migration-guide.md)
+- [公开 API / schema 兼容契约](./docs/api/compatibility-contract.md)
+- [原生 GPU / TSL / XR 接入示例](./docs/api/runtime-providers.md)
+- [完整文档导航](./docs/zh/README.md)
 
-```bash
-pnpm build:core
-```
+## 许可证
 
-构建 playground：
-
-```bash
-pnpm build:app
-```
-
-构建全部：
-
-```bash
-pnpm build:all
-```
-
-发布工程验证（依赖审计、核心回归、安装包外部接入、应用构建）：
-
-```bash
-pnpm check:release
-pnpm check:release --browser
-pnpm exec playwright install firefox webkit
-pnpm check:release --full
-pnpm check:stable
-```
-
-第二条命令还执行六路真实浏览器 smoke，需要本机安装 Chrome 或 Edge。报告与候选 `.tgz` 保存在 `artifacts/release/`，稳定版剩余门禁见发布计划。
-
-## 文档导航
-
-如果你是第一次进入这个仓库，推荐按下面顺序阅读：
-
-- [中文文档导航](./docs/zh/README.md)
-- [English Docs Navigation](./docs/en/README.md)
-
-1. [docs/zh/cerebro3d-task-plan.md](./docs/zh/cerebro3d-task-plan.md)
-2. [docs/zh/cerebro3d-architecture-v2.md](./docs/zh/cerebro3d-architecture-v2.md)
-3. [docs/zh/cerebro3d-technical-handoff.md](./docs/zh/cerebro3d-technical-handoff.md)
-4. [docs/zh/standards/cerebro3d-sdk-development-guidelines.md](./docs/zh/standards/cerebro3d-sdk-development-guidelines.md)
-5. [docs/zh/standards/cerebro3d-coding-standards.md](./docs/zh/standards/cerebro3d-coding-standards.md)
-6. [docs/zh/standards/cerebro3d-directory-template-guidelines.md](./docs/zh/standards/cerebro3d-directory-template-guidelines.md)
-7. [docs/zh/standards/cerebro3d-error-diagnostics-guidelines.md](./docs/zh/standards/cerebro3d-error-diagnostics-guidelines.md)
-8. [docs/zh/cerebro3d-phase-a-scaffold-checklist.md](./docs/zh/cerebro3d-phase-a-scaffold-checklist.md)
-
-规范目录导航：
-
-- [docs/zh/standards/README.md](./docs/zh/standards/README.md)
-- [docs/en/standards/README.md](./docs/en/standards/README.md)
-
-补充参考：
-
-- [docs/zh/threejs-capability-roadmap.md](./docs/zh/threejs-capability-roadmap.md)
-- [docs/zh/threejs-full-capability-checklist.md](./docs/zh/threejs-full-capability-checklist.md)
-
-## 设计原则
-
-当前项目已经明确采用以下方向：
-
-- 对外统一门面
-- 对内模块化装配
-- 高层能力优先产品化封装
-- 高级能力通过 feature 或 plugin 承接
-- 底层能力通过受控扩展口暴露
-- 日志、错误码、诊断和降级能力统一收口
-
-这意味着业务侧未来应尽量通过统一引擎入口接入，而不是直接依赖内部 manager 细节。
-
-## 近期重点
-
-当前优先推进公开 API/schema 冻结、真实模型与压缩资源、生命周期稳定性、严格浏览器门禁、外部接入与 RC 验证。高级能力稳定承诺需要真实 GPU/头显证据。
-
-完整规划见：
-
-- [稳定版发布差距与执行计划](./docs/zh/stable-release-plan.md)
-- [docs/zh/cerebro3d-task-plan.md](./docs/zh/cerebro3d-task-plan.md)
-- [docs/zh/cerebro3d-standards-alignment-check.md](./docs/zh/cerebro3d-standards-alignment-check.md)
-## 开发建议
-
-在开始改代码前，建议先确认：
-
-- 当前变更是否符合任务规划
-- 是否遵循开发规范和编码规范
-- 是否需要补充错误码、日志或诊断信息
-- 是否会影响对外 API 稳定性
-- 是否应先更新脚手架和目录结构
-
-## 说明
-
-当前仓库仍处于从“可跑 demo”走向“工业级 SDK” 的演进过程中，因此部分目录结构、构建链路和代码边界仍会持续调整。规范文档已经优先建立，后续代码会按规划逐步收敛。
-
-
+[ISC](./packages/core/LICENSE)

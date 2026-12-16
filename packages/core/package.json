@@ -1,6 +1,6 @@
 {
   "name": "@cerebro3d/core",
-  "version": "1.0.0-alpha.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "The core 3D engine of Cerebro3D-SDK based on Three.js",
   "main": "./dist/index.js",

@@ -44,7 +44,7 @@ export class WebGPURenderBackend implements IRenderBackend {
     this.pendingRenderer = renderer
 
     try {
-      renderer.domElement.setAttribute('data-engine', 'Cerebro3D Engine v2-alpha')
+      renderer.domElement.setAttribute('data-engine', 'Cerebro3D Engine')
       renderer.domElement.setAttribute('data-render-backend', 'webgpu')
       renderer.onDeviceLost = (info) => {
         if (this.generation !== generation) return

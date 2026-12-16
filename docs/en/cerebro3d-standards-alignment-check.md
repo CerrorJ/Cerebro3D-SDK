@@ -1,4 +1,4 @@
-# Cerebro3D Standards Alignment Check
+# Cerebro3D SDK Standards Alignment Check
 
 Language / 语言: [简体中文](../zh/cerebro3d-standards-alignment-check.md) | English
 
